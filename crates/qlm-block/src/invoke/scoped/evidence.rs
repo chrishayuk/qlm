@@ -25,7 +25,6 @@ impl Bound {
                 Ref::Constant(k) => json!({"constant":k,"value":w.constants[*k]}),
                 Ref::Input(k) => json!({"input":k}),
                 Ref::Step { step, output } => json!({"step":step,"output":output}),
-                _ => unreachable!("rejected during binding"),
             })
             .collect::<Vec<_>>();
         let limits = self.policy.limits;

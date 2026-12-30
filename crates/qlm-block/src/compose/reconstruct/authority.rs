@@ -21,7 +21,6 @@ pub enum Category {
     Derived,
 }
 
-use crate::effects::state::names as effect;
 use crate::quantity::graph::names as quantity;
 
 /// The committed-Result attribute: a Result the selector accepted into the computational state.
@@ -60,7 +59,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 53] = [
+pub const DERIVED_TYPES: [&str; 49] = [
     // an occurrence's lexical form and whether a form is in use: from the Token's word, by the lexical writer
     crate::lexical::FORM,
     crate::lexical::FORM_STATE,
@@ -84,10 +83,7 @@ pub const DERIVED_TYPES: [&str; 53] = [
     quantity::SAID_VALUE,
     quantity::LENGTH,
     quantity::RECORDS,
-    // the effects' and invocations' state (crate::effects, crate::invoke::constant)
-    effect::NUMBER,
-    effect::AFTER,
-    crate::slots::versions::names::UNKNOWN,
+    // the versions' and invocations' state (crate::slots::versions, crate::invoke::constant)
     crate::slots::versions::names::STATE_OF,
     crate::slots::versions::names::VERSION_OF,
     crate::invoke::CONSTANT,
@@ -109,7 +105,6 @@ pub const DERIVED_TYPES: [&str; 53] = [
     crate::slots::versions::names::RELATION,
     crate::slots::versions::names::RETIRED,
     crate::slots::versions::names::RETIRED_AT,
-    crate::slots::versions::names::ENTITY_STATE,
     // Directed bindings rebuilt by END and logged identity edits.
     crate::slots::deferred::HOLDER,
     crate::slots::deferred::TARGET,
@@ -130,9 +125,8 @@ pub const DERIVED_TYPES: [&str; 53] = [
 
 /// Families of derived types, by prefix: the block's rows on Tokens (`block.`), the distributions on a position
 /// (`prediction/`), the slot facts (`slot/<class>`), the open vocabulary's rows (`spell.`), the numeric read's
-/// state (`numeric.`) and quantity mentions (`mention/`), effect roles (`role:`; and `p<k>`, `p<k>b`, matched
-/// apart).
-pub const DERIVED_PREFIXES: [&str; 9] = [
+/// state (`numeric.`) and quantity mentions (`mention/`).
+pub const DERIVED_PREFIXES: [&str; 8] = [
     crate::cycle::identity::IDENTITY_REASON_PREFIX,
     crate::cycle::identity::PENDING_ROLE_PREFIX,
     crate::token_graph::BLOCK_PREFIX,
@@ -141,7 +135,6 @@ pub const DERIVED_PREFIXES: [&str; 9] = [
     crate::compose::spell_step::SPELL_PREFIX,
     crate::compose::numeric_step::NUMERIC_PREFIX,
     crate::compose::numeric_step::MENTION_PREFIX,
-    effect::ROLE_PREFIX,
 ];
 
 /// The category of type `name`: `declared` are the derived types the composition's operators declare
@@ -150,15 +143,9 @@ pub fn category(name: &str, declared: &[String]) -> Option<Category> {
     if AUTHORITATIVE_TYPES.contains(&name) {
         return Some(Category::Authoritative);
     }
-    let effect_role = |s: &str| {
-        s.strip_prefix('p')
-            .map(|r| r.strip_suffix('b').unwrap_or(r))
-            .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
-    };
     let derived = DERIVED_TYPES.contains(&name)
         || declared.iter().any(|d| d == name)
-        || DERIVED_PREFIXES.iter().any(|p| name.starts_with(p))
-        || effect_role(name);
+        || DERIVED_PREFIXES.iter().any(|p| name.starts_with(p));
     derived.then_some(Category::Derived)
 }
 
@@ -250,13 +237,6 @@ mod tests {
             None,
             "a type in no category is a finding"
         );
-        assert_eq!(
-            category("p3", &[]),
-            Some(Category::Derived),
-            "an effect role"
-        );
-        assert_eq!(category("p3b", &[]), Some(Category::Derived));
-        assert_eq!(category("p", &[]), None);
         assert_eq!(
             category("mine", &["mine".into()]),
             Some(Category::Derived),

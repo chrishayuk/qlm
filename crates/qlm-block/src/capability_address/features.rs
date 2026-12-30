@@ -209,7 +209,6 @@ pub fn capability_features(
                     Ref::Input(_) => "input",
                     Ref::Constant(_) => "constant",
                     Ref::Step { .. } => "step",
-                    Ref::State { .. } => "state",
                 })
                 .collect();
             kinds.sort_unstable();
@@ -246,7 +245,6 @@ pub fn capability_features(
 fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Invoke => "invoke",
-        Kind::Effect => "effect",
         Kind::Dense => "dense",
     }
 }

@@ -244,7 +244,7 @@ pub fn write_records_bound(
 
 /// Writes a computed value as a **Result** node: provenance `prov`, the exact value as attribute `types.0`
 /// (`value`), and a `types.1` (`derived_from`) edge to each node in `from`, in order. The one writer of Result
-/// nodes for derivations, invoked capabilities and effect queries; a caller adds what is its own (a level, a
+/// nodes for derivations, and invoked capabilities; a caller adds what is its own (a level, a
 /// goal's `candidate` edge) and checks room first when it needs the write to be atomic.
 pub fn write_result(
     g: &mut Graph,

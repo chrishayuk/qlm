@@ -36,7 +36,6 @@ fn saved_proposals_cannot_consume_expired_support() {
         let other = quantity(&mut g, &t, 4);
         let at = Partial {
             inputs: vec![r, other],
-            initial: vec![None; 2],
             constants: vec![],
             steps: vec![],
             log_score: 0.0,
@@ -98,7 +97,6 @@ fn scoring_requires_live_step_outputs_and_reports_dependency_cycles() {
     let mut at = Partial {
         inputs: vec![quantity(&mut g, &t, 2), quantity(&mut g, &t, 3)],
         constants: vec![],
-        initial: vec![None; 2],
         steps: vec![],
         log_score: 0.0,
     };
@@ -115,7 +113,6 @@ fn scoring_requires_live_step_outputs_and_reports_dependency_cycles() {
         raw: 0.0,
         combined: 0.0,
         content: op,
-        event: None,
         stop_log_prob: None,
     });
     let score = |g: &qlm_block::state::Graph, partial: &Partial| {
@@ -279,7 +276,6 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
         let [old, other, third] = [3, 4, 5].map(|v| quantity(&mut g, &t, v));
         let over = |a, b| Partial {
             inputs: vec![a, b],
-            initial: vec![None; 2],
             constants: vec![],
             steps: vec![],
             log_score: 0.0,

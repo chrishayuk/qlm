@@ -23,7 +23,7 @@ fn graph() -> (Graph, CycleTypes) {
     });
     // one Token (node 0): a saying, where a test needs one
     g.add(1);
-    let t = CycleTypes::intern(&mut g, crate::compose::SESSION_EFFECT_ROLES);
+    let t = CycleTypes::intern(&mut g);
     (g, t)
 }
 

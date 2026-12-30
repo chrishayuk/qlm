@@ -13,7 +13,7 @@
 //! structural: one step per call and its `HALT` (each callee runs under its own allowance and the caller's work
 //! bound).
 //!
-//! **Refused, with the reason named** ([`Refusal`]): an Effect or Dense step (not executable as a program yet); a
+//! **Refused, with the reason named** ([`Refusal`]): a Dense step (not executable as a program yet); a
 //! reference to a missing or later step, to an output other than 0 (a capability has one result), to a missing
 //! constant, or to an entity's state; a step whose result nothing reads (a dead branch); an unknown capability id;
 //! a capability with several results or memory access; a step whose operand count is not its capability's arity;
@@ -161,7 +161,7 @@ pub enum Refusal {
     Wrapper { callee: Id },
     /// The template reads no input (an operation takes at least one argument).
     NoInput,
-    /// An Effect or Dense step: not executable as a program yet.
+    /// A Dense step: not executable as a program yet.
     NotExecutable { step: usize, kind: Kind },
     /// A reference that does not resolve to a program operand.
     BadRef {
@@ -340,9 +340,6 @@ fn check(t: &Template, constants: usize, library: &Library) -> Result<Vec<Operat
                 Ref::Step { output, .. } => {
                     return Err(bad(format!("output {output}: a capability has one result")));
                 }
-                Ref::State { .. } => {
-                    return Err(bad("an entity's state is not a program operand".into()));
-                }
             }
         }
         let op =
@@ -419,7 +416,6 @@ pub fn compile(
                 Ref::Input(k) => arena.leaf(Term::Input(k)),
                 Ref::Constant(c) => arena.leaf(Term::Constant(c)),
                 Ref::Step { step, .. } => term[step].expect("an earlier step, placed first"),
-                Ref::State { .. } => unreachable!("refused by check"),
             })
             .collect();
         let j = callee.iter().position(|c| *c == s.op).unwrap_or_else(|| {

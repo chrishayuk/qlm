@@ -12,7 +12,7 @@ that affect subsequent computation.
 
 | | model graph | working graph |
 |---|---|---|
-| holds | what was learned: representations, statistical transitions, address scorers, the readout, capabilities, semantic effects | what the current document is about: tokens, sentences, entities, quantities, collections, events, goals, results, capability occurrences, and their relations |
+| holds | what was learned: representations, statistical transitions, address scorers, the readout, capabilities | what the current document is about: tokens, sentences, entities, quantities, collections, events, goals, results, capability occurrences, and their relations |
 | lifecycle | immutable at inference; built by pre-training, extended by mid-training, merged by content identity | created per document, mutable, bounded by budgets |
 | identity | content hashes: a capability's `qlm_program::capability::Id` (SHA-256 of its canonical form), a checkpoint's id, its sections | `NodeId`: the node's index in its graph |
 | persistence | a saved model ([persistence](persistence.md)); the capability library is the section `capabilities/1` | the session |

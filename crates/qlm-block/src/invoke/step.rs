@@ -6,7 +6,6 @@ use crate::cycle::DefinitionError;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::{Domain, Transform};
 use crate::slots::is_current;
-use crate::slots::versions::is_state_node;
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 #[cfg(test)]
@@ -341,7 +340,7 @@ pub(crate) fn operand_nodes(
     let (constants, inputs) = g
         .nodes_of(NodeKind::Quantity)
         .into_iter()
-        .filter(|&n| g.attr(n, t.value).is_some() && is_current(g, n) && !is_state_node(g, n))
+        .filter(|&n| g.attr(n, t.value).is_some() && is_current(g, n))
         .partition(|&n| is_constant(g, n));
     let mut results = Vec::new();
     for n in g.nodes_of(NodeKind::Result) {
@@ -363,9 +362,7 @@ pub(crate) fn operand_nodes(
 /// 3. Result nodes, features `kind:result`, `rank:result`;
 ///
 /// each followed by `extra(node)`. Only a current node ([`is_current`]) is an operand: not one the cycle's goal test
-/// rejected (`crate::cycle::REJECTED`), nor a mention an edit has superseded (it stays readable as history). Nor
-/// is an entity's state version (a Quantity node with a `state_of` edge, [`crate::slots::versions::is_state_node`]): entity
-/// state is read through effects, not as a problem quantity.
+/// rejected (`crate::cycle::REJECTED`), nor a mention an edit has superseded (it stays readable as history).
 pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
@@ -429,7 +426,7 @@ pub(crate) fn feature_operands<R, T>(
 /// Counts and value kinds follow the live operand set used by invocation.
 /// Unlike raw node counts, these exclude valueless, rejected or superseded
 /// quantities and stale results. Tables fitted on such graphs may therefore score differently.
-/// Counts are capped. Constants and entity state versions are excluded.
+/// Counts are capped. Constants are excluded.
 pub fn state_features(g: &Graph, t: &QuantityTypes) -> Result<Vec<String>, EligibilityError> {
     let nodes = operand_nodes(g, t)?;
     Ok(state_features_of(g, t, &nodes.inputs, &nodes.results))

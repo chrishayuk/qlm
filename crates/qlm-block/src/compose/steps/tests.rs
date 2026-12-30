@@ -104,7 +104,7 @@ fn retained_aliases_are_visible_only_in_the_requesting_chain() {
         max_edges: 8,
         max_dense_values: 16,
     });
-    let types = CycleTypes::intern(&mut g, 0);
+    let types = CycleTypes::intern(&mut g);
     let names = ["first", "second"];
     let order = names.map(|name| PlacedStep {
         reads: vec![(BASE.into(), name.into())],

@@ -43,12 +43,6 @@ impl Selection {
         items.sort_by(order);
         items.into_iter().take(limit).map(|(_, _, x)| x).collect()
     }
-
-    /// Cycle scores use IEEE total order (including signed zeros).
-    pub(crate) fn operations(scores: &[f64]) -> Vec<usize> {
-        let visible = (0..scores.len()).filter(|&i| scores[i] != f64::NEG_INFINITY);
-        Self::ordered(visible, scores.len(), |&i| scores[i], f64::total_cmp)
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -61,9 +55,5 @@ mod tests {
         for n in 0..=100 {
             assert_eq!(Selection::ranked(0..100, n, |&i| values[i]), order[..n]);
         }
-        assert_eq!(
-            Selection::operations(&[-0., 0., 1., 1., f64::NEG_INFINITY]),
-            [2, 3, 1, 0]
-        );
     }
 }

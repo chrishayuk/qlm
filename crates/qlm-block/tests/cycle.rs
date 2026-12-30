@@ -399,7 +399,6 @@ fn templates_collapse_by_content_not_by_value() {
     let a = Partial {
         inputs: vec![x],
         constants: vec![],
-        initial: vec![None],
         steps: vec![],
         log_score: 0.0,
     };
@@ -499,7 +498,7 @@ fn rejected_storage_is_bounded_and_every_rejection_is_recorded() {
     }
     assert_ne!(out.rejected[0].template_id, out.rejected[1].template_id);
     assert!(out.chains.is_empty());
-    assert_eq!(out.expansions_by_kind, [2, 0, 0]);
+    assert_eq!(out.expansions_by_kind, [2, 0]);
 }
 
 #[test]
@@ -525,7 +524,7 @@ fn a_scored_goal_changes_the_beam_order() {
             accept_at: 0.99,
         };
         let mut cfg = config(2, 2, Bindings::WithRepetition);
-        cfg.max_expansions = [3, 0, 0];
+        cfg.max_expansions = [3, 0];
         let alu = alu();
         let b = BindTable::new(0.5).unwrap();
         let inv = InvokeTransform {
@@ -611,7 +610,7 @@ fn expansions_are_bounded_per_kind_exactly() {
     let (mut g, t) = graph();
     let x = quantity(&mut g, &t, 3);
     let mut cfg = config(3, 100, Bindings::WithRepetition);
-    cfg.max_expansions = [3, 0, 0];
+    cfg.max_expansions = [3, 0];
     let out = run(
         &mut g,
         &t,
@@ -630,7 +629,7 @@ fn expansions_are_bounded_per_kind_exactly() {
         Completeness::Cut(vec![CutBy::Branches { refused: 4 }, CutBy::Spent])
     );
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.expansions_by_kind, [3, 0, 0]);
+    assert_eq!(out.expansions_by_kind, [3, 0]);
     assert_eq!(out.chains.len(), 3);
     assert_eq!(g.nodes_of(NodeKind::Result).len(), 3);
 }
@@ -642,8 +641,8 @@ fn work_is_bounded_per_kind_exactly() {
         let (mut g, t) = graph();
         let x = quantity(&mut g, &t, 3);
         let mut cfg = config(2, 100, Bindings::WithRepetition);
-        cfg.max_expansions = [max_exp, 0, 0];
-        cfg.max_work = [max_work, 0, 0];
+        cfg.max_expansions = [max_exp, 0];
+        cfg.max_work = [max_work, 0];
         let b = BindTable::new(0.5).unwrap();
         let out = run(
             &mut g,
@@ -672,20 +671,20 @@ fn work_is_bounded_per_kind_exactly() {
     // spent there, before a third application
     let (out, results) = go(u64::MAX, w2);
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.work_by_kind, [w2, 0, 0]);
+    assert_eq!(out.work_by_kind, [w2, 0]);
     assert_eq!((out.chains.len(), results), (2, 2));
-    assert_eq!(out.expansions_by_kind, [2, 0, 0]);
+    assert_eq!(out.expansions_by_kind, [2, 0]);
     // one short: the second application is capped at what is left, runs out, and is discarded. The work done
     // is exactly the bound, never past it
     let (out, results) = go(u64::MAX, w2 - 1);
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.work_by_kind, [w2 - 1, 0, 0]);
+    assert_eq!(out.work_by_kind, [w2 - 1, 0]);
     assert_eq!((out.chains.len(), results), (1, 1));
     // a bound proposing cannot finish: spent while proposing, nothing applied, work exactly the bound
     let (out, results) = go(u64::MAX, mul - 1);
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.work_by_kind, [mul - 1, 0, 0]);
-    assert_eq!((out.expansions_by_kind, results), ([0, 0, 0], 0));
+    assert_eq!(out.work_by_kind, [mul - 1, 0]);
+    assert_eq!((out.expansions_by_kind, results), ([0, 0], 0));
 }
 
 #[test]
@@ -711,7 +710,10 @@ fn cancellation_stops_before_the_next_application() {
     .unwrap();
     assert_eq!(out.completeness, Completeness::Cut(vec![CutBy::Cancelled]));
     assert_eq!(out.status, Status::Cancelled);
-    assert_eq!((out.expansions_by_kind, out.chains.len()), ([0; 3], 0));
+    assert_eq!(
+        (out.expansions_by_kind, out.chains.len()),
+        ([0; Kind::COUNT], 0)
+    );
     // cancelled by the first goal test: exactly one step applied
     let flag = AtomicBool::new(false);
     let test: Box<Test<'_>> = Box::new(|_, _, _, _| {
@@ -732,7 +734,7 @@ fn cancellation_stops_before_the_next_application() {
     )
     .unwrap();
     assert_eq!(out.status, Status::Cancelled);
-    assert_eq!((out.expansions_by_kind, out.chains.len()), ([1, 0, 0], 1));
+    assert_eq!((out.expansions_by_kind, out.chains.len()), ([1, 0], 1));
 }
 
 #[test]
@@ -809,10 +811,10 @@ fn a_refused_step_leaves_the_graph_unchanged() {
     .unwrap();
     assert_eq!(out.status, Status::Exhausted);
     assert!(out.chains.is_empty());
-    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(out.refused_by_kind, [2, 0]);
     // the work was done (proposing, then both applications before their writes were refused) and is charged
     let w = exec_work(&c[0], 3) + exec_work(&c[1], 3);
-    assert_eq!(out.work_by_kind, [2 * w, 0, 0]);
+    assert_eq!(out.work_by_kind, [2 * w, 0]);
     assert_eq!(fingerprint(&g), before);
 }
 

@@ -27,13 +27,13 @@ pub struct CycleOutcome {
     pub chains: Vec<Chain>,
     /// Every rejection, in the order it happened.
     pub rejected: Vec<Rejection>,
-    pub expansions_by_kind: [u64; 3],
+    pub expansions_by_kind: [u64; super::Kind::COUNT],
     /// Work charged per kind: proposing and applying, refusals included (see [`CycleConfig::max_work`]).
-    pub work_by_kind: [u64; 3],
+    pub work_by_kind: [u64; super::Kind::COUNT],
     /// Applications refused (their regions discarded), per kind.
-    pub refused_by_kind: [u64; 3],
+    pub refused_by_kind: [u64; super::Kind::COUNT],
     /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
-    pub bound_refused_by_kind: [u64; 3],
+    pub bound_refused_by_kind: [u64; super::Kind::COUNT],
     /// Whether the search covered everything it was given, or which bounds removed something ([`Completeness`]).
     pub completeness: Completeness,
 }

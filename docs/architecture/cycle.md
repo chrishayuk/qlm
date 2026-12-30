@@ -9,12 +9,11 @@ Rust alone; Python has no binding of it.
 ## Shape
 
 - **`Transform`**: one step kind. It *proposes* (log-probabilities normalised within its kind) and *applies* (writes
-  its Results into the region the driver opened). Three implementations:
+  its Results into the region the driver opened). Two implementations:
 
   | kind | transform | op id | outputs (in order) |
   |---|---|---|---|
   | Invoke | `InvokeTransform`: address, arity / domain / definedness filter, counted binding, reuse, constants, exact execution | the capability's content id | one Result node (`derived_from` the operands in slot order; provenance Acquired) |
-  | Effect | `EffectTransform`: `effects::apply_versions_counted` | the effect's content id | an update: the new state nodes in role order, `Keep` roles omitted (the Event node is written, not an output); a query: its Result |
   | Dense | `DistributionSteps`: a chain of named operators, each from one distribution row to the next | the step's content id | one NEW Result node carrying the row (never in place; `derived_from` the node it read; provenance names the model data) |
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
@@ -84,16 +83,7 @@ The driver's own refusals are typed (`SearchError`).
   means every step after the first reads its own derivation). An **accepted** derivation is **connected**: every
   step's output is read by a later step, or is the final result. An Accept on a derivation with a dead branch is taken
   as Continue (it may still be joined).
-- **References** (`Ref`): `Input(k)`, `Constant(c)`, `Step { step, output }` (the step's k-th output in its kind's
-  order, above), `State { entity, version }` with `version` `Initial` (the state current when the cycle started) or
-  `Step { step, output }`. An effect step records the version it read, so replay is defined.
-- **Effect state per derivation.** An effect reads the version its own derivation holds
-  (`effects::apply_versions_counted`) and writes a new version superseding it. Two derivations that change one entity write
-  sibling versions. They all stay in the graph, so that entity's global `current_node` is refused as branched (never
-  resolved by a guess). Each chain reports its steps' Event nodes (`Chain.events`).
-- **State versions are not problem quantities.** A state version is a Quantity node with a `state_of` edge
-  (`effects::is_state_node`). The whole-graph scans (`invoke::operands`, `invoke::state_features`,
-  `CapabilityAddress::score_graph`) skip it: entity state is read through effects.
+- **References** (`Ref`): `Input(k)`, `Constant(c)`, `Step { step, output }` (the step's one output, 0).
 - **Scores.** Each kind's proposals are log-probabilities within the kind. The driver adds the caller's per-kind
   `kind_log_prior` (data: a class-A prior fitted from counts, or 0), drops proposals that repeat a step or exceed
   `max_branches`, and renormalises over the union. A derivation's score is the sum of its steps' combined scores plus
@@ -102,17 +92,14 @@ The driver's own refusals are typed (`SearchError`).
   one that ran out of its work allowance) discards the region: the graph is unchanged. Accept and Continue commit. If
   the graph's budget refuses that commit, the step is discarded and the cycle stops with status `Full`: an accept is
   never dropped silently.
-- **Rejection.** Reject commits every node of the step's region (Results, an update's Event and state versions) marked
+- **Rejection.** Reject commits every node of the step's region (its Result and what it pins) marked
   `rejected` (attribute `REJECTED`) while `max_rejected_nodes` (counted in those nodes) allows; beyond it the region
   is discarded. Every rejection keeps a compact `Rejection` record (template, template id, step, kind, op, verdict,
   the step's raw and combined scores, the derivation's score, Results if stored) in `CycleOutcome.rejected`. A
-  rejected node is never an operand: its derivation is not extended, and `invoke::operands` skips it. A rejected state
-  version is never an entity's current state: `effects::current_node` ignores it (it is not part of the chain), so
-  the entity's state is as before the step.
+  rejected node is never an operand: its derivation is not extended, and `invoke::operands` skips it.
 - **Continue at the last depth.** A step continued at depth `max_steps` can never be extended, so it is not accepted
   and not kept as a chain: it is stored exactly as a rejection (marked, within `max_rejected_nodes`), its record's
-  verdict Continue. So the last depth cannot fill the graph with unextendable Results, nor leave its state versions
-  current.
+  verdict Continue. So the last depth cannot fill the graph with unextendable Results.
   - *Deviation from "oldest-pruned".* Working-graph nodes outside an open region cannot be released (regions are the
     only release mechanism, and a commit is final), so the bound keeps the OLDEST rejected Results and does not store
     later ones; their records are kept.
@@ -121,21 +108,19 @@ The driver's own refusals are typed (`SearchError`).
   (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Under `Search::Proposal` candidates are
   deduplicated by template id before the beam cut; `Search::Exhaustive` keeps them all. There is NO value-level dedup: equal values from different templates are evidence the
   scoring needs.
-- **Determinism.** Candidates are ordered by score, ties by kind (Invoke, Effect, Dense), op id, operand refs, then
+- **Determinism.** Candidates are ordered by score, ties by kind (Invoke, Dense), op id, operand refs, then
   frontier position and template id. Two runs on equal graphs give equal outcomes.
 - **Budgets.** All explicit: `max_steps`, `beam` (under `Search::Proposal`, applications per depth, refusals not
   counted; under `Search::Exhaustive`, the parents extended), `max_branches`,
-  `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
-  `EffectBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
+  `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
   account is spent when the next application of that kind would pass it.
   - **What `max_work` charges** (`work_by_kind`): EVERY execution of the kind. (1) Proposing: the invoke kind executes
-    each candidate binding (`Invocable::apply_within`) and the effect kind evaluates each role binding and number
-    (`Effect::evaluate_on`) to test definedness; their program steps are charged. (2) Applying: the step's own
+    each candidate binding (`Invocable::apply_within`) to test definedness; its program steps are charged. (2) Applying: the step's own
     execution (program steps; a distribution step's declared work), whether it is applied or refused (`StepRefusal.work`),
     and whether or not a later commit succeeds. A candidate applied after it was proposed is executed, and charged,
     twice.
   - **The bound limits the work done.** Each execution (proposing or applying) runs with
-    `min(own bound, max_work[kind] − used)`: the capability's `work`, the effect's `EffectBounds.work`. When the
+    `min(own bound, max_work[kind] − used)`: the capability's `work`. When the
     account would pass, the execution stops at the bound, its work so far is charged, the step (or the depth's
     proposals) is discarded and the cycle stops with status `Spent`. So `work_by_kind[k] ≤ max_work[k]` always.
   - Cancellation (`AtomicBool`) is checked before every application: status `Cancelled`.

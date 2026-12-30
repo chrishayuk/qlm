@@ -10,7 +10,7 @@ mod cycle_support;
 
 use cycle_support::*;
 use qlm_block::cycle::*;
-use qlm_block::invoke::Bindings;
+use qlm_block::invoke::{BindTable, Bindings};
 use qlm_block::state::NodeId;
 use qlm_block::state::{Graph, ModelRef, NodeKind, StateBudgets};
 use qlm_program::capability::Id;
@@ -369,7 +369,7 @@ fn refusals_write_nothing() {
     }];
     let seq = DistributionSteps::new(&steps);
     let mut small = cfg();
-    small.max_work = [2; 3];
+    small.max_work = [2; Kind::COUNT];
     let out = run_cycle(
         &mut g,
         &t,
@@ -428,4 +428,73 @@ fn refusals_write_nothing() {
     )
     .unwrap();
     assert_eq!(out.status, Status::Exhausted);
+}
+
+/// Both kinds propose from one derivation: one normaliser over the union, after the kinds' priors.
+#[test]
+fn a_dense_step_and_an_invocation_share_one_normaliser() {
+    let (mut g, t) = graph();
+    let at = position(&mut g);
+    let (x, y) = (quantity(&mut g, &t, 3), quantity(&mut g, &t, 4));
+    let op = AddEvidence {
+        evidence: "ev",
+        scale: 1.0,
+        fail: false,
+        over: (0, 0),
+    };
+    let chain = [DistributionStep {
+        name: "one",
+        from: "p/base",
+        to: "p/one",
+        op: &op,
+    }];
+    let dense = DistributionSteps::new(&chain);
+    let (c, bind, address) = (
+        caps(&["arithmetic.multiply", "arithmetic.add"]),
+        BindTable::new(0.5).unwrap(),
+        uniform(2),
+    );
+    let alu = alu();
+    let invoke = InvokeTransform {
+        caps: &c,
+        binding: Binding::Counted {
+            address: &address,
+            bind: &bind,
+            extra: None,
+        },
+        alu: &alu,
+    };
+    let mut cfg = config(1, 100, Bindings::Distinct);
+    let share = [0.75f64, 0.25];
+    cfg.kind_log_prior = share.map(f64::ln);
+    let accept = |_: &Graph, _: &CycleTypes, _: &[NodeId], _: &Partial| Verdict::Accept;
+    let steps: [&dyn Transform; 2] = [&dense, &invoke];
+    let out = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &[at, x, y],
+        &[],
+        &steps,
+        &accept,
+        &cfg,
+        None,
+    )
+    .unwrap();
+    // each operation takes the two quantities both ways round; the distribution has its one next step
+    assert_eq!(out.expansions_by_kind, [4, 1]);
+    for kind in Kind::ALL {
+        let mass: f64 = (out.chains.iter())
+            .filter(|c| c.template.steps[0].kind == kind)
+            .map(|c| c.step_log_scores[0].1.exp())
+            .sum();
+        assert!(
+            (mass - share[kind.index()]).abs() < 1e-12,
+            "{kind:?}: {mass}"
+        );
+    }
+    // one transform per kind
+    let twice: [&dyn Transform; 2] = [&dense, &dense];
+    let e = run_cycle(&mut g, &t, None, &[at], &[], &twice, &accept, &cfg, None).unwrap_err();
+    assert_eq!(e, CycleError::Config(ConfigError::DuplicateKind));
 }

@@ -24,7 +24,7 @@ fn setup(vals: &[i64]) -> (Graph, CycleTypes, Partial, NodeId) {
         max_edges: 1000,
         max_dense_values: 0,
     });
-    let t = CycleTypes::intern(&mut g, 2);
+    let t = CycleTypes::intern(&mut g);
     let inputs: Vec<NodeId> = (vals.iter())
         .map(|&v| cycle_support::quantity(&mut g, &t, v))
         .collect();
@@ -86,7 +86,6 @@ fn after(mut at: Partial, proposal: Proposal, result: NodeId) -> Partial {
         raw: proposal.log_prob,
         combined: proposal.log_prob,
         content,
-        event: None,
         stop_log_prob: None,
     });
     at

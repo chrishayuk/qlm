@@ -6,10 +6,9 @@ use super::invoke::check_operand;
 use super::search::{Search, SearchError};
 use super::template::{step_content, template_id};
 use super::types::*;
-use crate::effects::current_node;
 use crate::maths::logsumexp;
+use crate::state::Graph;
 use crate::state::NodeId;
-use crate::state::{Graph, NodeKind};
 use qlm_alu::Value;
 use qlm_program::capability::Id;
 use std::collections::HashSet;
@@ -112,28 +111,23 @@ pub fn run_cycle(
             return Err(ConfigError::NotCurrent { node, cause }.into());
         }
     }
-    let mut initial = Vec::with_capacity(inputs.len());
-    for &n in inputs {
-        initial.push(if g.kind(n) == Some(NodeKind::Entity) {
-            current_node(g, &t.effect, n)?
-        } else {
-            None
-        });
-    }
     let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
 
     let mut frontier = vec![Partial {
         inputs: inputs.to_vec(),
         constants: constants.to_vec(),
-        initial,
         steps: vec![],
         log_score: 0.0,
     }];
     let mut chains: Vec<(Partial, Verdict)> = Vec::new();
     let mut rejected: Vec<Rejection> = Vec::new();
     let mut rejected_nodes = 0usize;
-    let (mut expansions, mut work, mut refused) = ([0u64; 3], [0u64; 3], [0u64; 3]);
-    let mut bound_refused = [0u64; 3];
+    let (mut expansions, mut work, mut refused) = (
+        [0u64; Kind::COUNT],
+        [0u64; Kind::COUNT],
+        [0u64; Kind::COUNT],
+    );
+    let mut bound_refused = [0u64; Kind::COUNT];
     let mut cut = Cuts::default();
     let mut status = None;
     'depths: for depth in 0..cfg.max_steps {
@@ -211,18 +205,16 @@ pub fn run_cycle(
                 Ok(a)
                     if !a.reused
                         && !a.results.is_empty()
-                        && a.results.iter().all(|&r| r >= start)
-                        && a.event.is_none_or(|e| e >= start) =>
+                        && a.results.iter().all(|&r| r >= start) =>
                 {
                     a
                 }
                 // an equivalent computation the graph already held: nothing written in the region, every result
-                // before it, no event (constitution rule 4)
+                // before it (constitution rule 4)
                 Ok(a)
                     if a.reused
                         && !a.results.is_empty()
                         && a.results.iter().all(|&r| r < start)
-                        && a.event.is_none()
                         && g.len() == start =>
                 {
                     a
@@ -274,7 +266,6 @@ pub fn run_cycle(
                 raw: c.raw,
                 combined: c.combined,
                 content: c.content,
-                event: a.event,
                 stop_log_prob: None,
             });
             child.log_score = c.total;
@@ -355,7 +346,6 @@ pub fn run_cycle(
             for r in &mut last.results {
                 *r = kept(*r);
             }
-            last.event = last.event.map(kept);
             if verdict == Verdict::Continue {
                 next.push(child.clone());
             } else {
@@ -506,7 +496,7 @@ fn propose_for(
     cfg: &CycleConfig,
     pi: usize,
     at: &Partial,
-    work: &mut [u64; 3],
+    work: &mut [u64; Kind::COUNT],
     out: &mut Vec<Candidate>,
     cut: &mut Cuts,
 ) -> Result<bool, CycleError> {
@@ -540,11 +530,7 @@ fn propose_for(
             if p.log_prob.is_nan() || p.log_prob == f64::INFINITY {
                 return Err(ProposalError::LogProb.into());
             }
-            let resolves = |r: &Ref| match *r {
-                Ref::State { entity, version } => at.version_node(entity, version).is_some(),
-                _ => at.node(r).is_some(),
-            };
-            if !p.operands.iter().all(resolves) {
+            if !p.operands.iter().all(|r| at.node(r).is_some()) {
                 return Err(ProposalError::MissingOperand {
                     kind: p.kind.name(),
                 }
@@ -601,7 +587,6 @@ fn chain(p: Partial, verdict: Verdict) -> Chain {
         offers: p.steps.iter().map(|s| s.offer).collect(),
         template_id: template_id(&contents),
         results: p.steps.iter().map(|s| s.results.clone()).collect(),
-        events: p.steps.iter().map(|s| s.event).collect(),
         step_log_scores: p.steps.iter().map(|s| (s.raw, s.combined)).collect(),
         stop_log_probs: p.steps.iter().map(|s| s.stop_log_prob).collect(),
         log_score: p.log_score,

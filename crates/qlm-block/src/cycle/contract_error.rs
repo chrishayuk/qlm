@@ -3,7 +3,6 @@
 
 use super::ScorerError;
 use crate::state::NodeId;
-use crate::state::StateError;
 
 /// Why a transform refused to propose.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,10 +15,6 @@ pub enum TransformError {
     Limit(LimitError),
     /// An input the transform needs a value of has none.
     InputWithoutValue(NodeId),
-    /// The graph refused a state read.
-    State(StateError),
-    /// An effect capability is malformed (its own check's refusal).
-    Effect(crate::effects::Refusal),
 }
 
 /// A step definition a transform offers is malformed. `name` is the definition's label.
@@ -56,14 +51,6 @@ pub enum LimitError {
         slots: usize,
         operands: usize,
     },
-    /// More than `limit` role bindings of `roles` roles over `entities` entities.
-    RoleBindings {
-        limit: usize,
-        roles: usize,
-        entities: usize,
-    },
-    /// More than `limit` proposals of one effect.
-    EffectProposals { limit: usize },
 }
 
 /// Why a goal test refused.
@@ -88,8 +75,6 @@ impl std::fmt::Display for TransformError {
             TransformError::Definition(e) => write!(f, "{e}"),
             TransformError::Limit(e) => write!(f, "{e}"),
             TransformError::InputWithoutValue(x) => write!(f, "input {x} has no value"),
-            TransformError::State(e) => write!(f, "{e:?}"),
-            TransformError::Effect(r) => write!(f, "{r:?}"),
         }
     }
 }
@@ -140,17 +125,6 @@ impl std::fmt::Display for LimitError {
                 f,
                 "more than {limit} bindings of {slots} slots over {operands} operands"
             ),
-            LimitError::RoleBindings {
-                limit,
-                roles,
-                entities,
-            } => write!(
-                f,
-                "more than {limit} role bindings of {roles} roles over {entities} entities"
-            ),
-            LimitError::EffectProposals { limit } => {
-                write!(f, "more than {limit} proposals of one effect")
-            }
         }
     }
 }
@@ -189,11 +163,5 @@ impl From<DefinitionError> for TransformError {
 impl From<LimitError> for TransformError {
     fn from(e: LimitError) -> TransformError {
         TransformError::Limit(e)
-    }
-}
-
-impl From<StateError> for TransformError {
-    fn from(e: StateError) -> TransformError {
-        TransformError::State(e)
     }
 }

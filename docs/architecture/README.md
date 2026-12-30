@@ -68,7 +68,7 @@ Read the [native acquisition assessment](native-acquisition.md) and
 | cycle | [cycle.md](cycle.md) | the ONE bounded cycle driver over acquired capabilities, effects and dense transforms: beam, budgets, regions, templates, goal tests and stopping; its declared searches |
 | selection | [selection.md](selection.md) | the ONE selection contract every read's open test, mixture, commit and expiry goes through; per-family policy as declared data |
 | capabilities | [capabilities.md](capabilities.md) | executable knowledge: acquisition, identity, verification, composition, merging, execution modes |
-| effects | [effects.md](effects.md) | executed capabilities change working-graph state as versioned Event nodes in regions (apply and acquisition implemented; role binding from sentences and collections target) |
+| effects | [effects.md](effects.md) | retired on 30 December 2026: what events that change state could do, where the code is, and the requirement for later research |
 | readout | [readout.md](readout.md) | expressing the resulting state as language |
 | learning | [learning.md](learning.md) | how each part is learned, and what is allowed |
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |

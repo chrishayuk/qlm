@@ -25,20 +25,14 @@
 //! limits of a call, and the contract each called program is held to. Content-addressed data, with the outcomes
 //! of a call told apart (success, no contract, malformed, outside domain, undefined, exhausted, failed).
 //!
-//! # Effects ([`effect`])
-//! A capability whose output is a change of state: per role, keep, make unknown, or set to the
-//! result of a program over the event's number and the roles' values, all read from one snapshot;
-//! or a read-only query. Content-addressed with the programs it runs; executed by [`exec`].
-//!
 //! # Templates ([`template`])
-//! What a cycle derivation applied, to what (capabilities, effects or distribution steps by content id, operands relative to
+//! What a cycle derivation applied, to what (capabilities or distribution steps by content id, operands relative to
 //! the derivation), with order-free content identity and a JSON form. Data only: an invoke-only template is compiled
 //! into a program by `qlm_synth::compose`.
 
 pub mod capability;
 pub mod compose;
 pub mod contract;
-pub mod effect;
 pub mod exec;
 pub mod graph;
 pub mod modes;

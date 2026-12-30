@@ -1,7 +1,6 @@
 //! The cycle's vocabulary: step kinds, operand references, proposals, derivations in progress, bounds and outcomes.
 
 use super::search::Search;
-use crate::effects::{self, EffectTypes};
 use crate::invoke::Bindings;
 use crate::quantity::graph::QuantityTypes;
 use crate::state::{Graph, StateBudgets, StateError};
@@ -11,7 +10,7 @@ use qlm_program::capability::Id;
 
 // The template vocabulary (step kinds, operand references, steps, templates) is data shared with acquisition
 // (`qlm_synth::compose` compiles an invoke-only template): it lives in `qlm_program::template`.
-pub use qlm_program::template::{Kind, Ref, Template, TemplateStep, Version};
+pub use qlm_program::template::{Kind, Ref, Template, TemplateStep};
 
 mod outcome;
 mod refusal;
@@ -43,7 +42,7 @@ pub struct Proposed {
     /// The allowance the driver gave ran out before proposing finished: the proposals are incomplete and the
     /// driver stops the cycle, `Spent`.
     pub spent: bool,
-    /// Alternatives the transform's own top-k bound (`top_caps`, `top_effects`) left unexamined: eligible ones
+    /// Alternatives the transform's own top-k bound (`top_caps`) left unexamined: eligible ones
     /// (their score above −∞, their arity met) past the bound. A cut ([`CutBy::TopK`]); a −∞ score is a declared
     /// exclusion, not a cut.
     pub unexamined: usize,
@@ -64,10 +63,8 @@ impl Proposed {
 /// What an applied proposal wrote.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
-    /// The step's Results, in the kind's order (an effect update: the new state nodes in role order).
+    /// The step's Results, in the kind's order.
     pub results: Vec<NodeId>,
-    /// The Event node an effect update wrote (not an output; `None` for every other step).
-    pub event: Option<NodeId>,
     /// The work the step used (program steps; for a distribution step, what its operator charges). At most the allowance the
     /// driver gave.
     pub work: u64,
@@ -99,29 +96,12 @@ pub struct InvokeBounds {
     pub bindings: Bindings,
 }
 
-/// The effect transform's per-step bounds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EffectBounds {
-    /// Effects considered per derivation, best first by their scores.
-    pub top_effects: usize,
-    /// Proposals (role bindings × number choices) per effect (refused beyond).
-    pub max_bindings: usize,
-    /// The most state versions in one entity's chain.
-    pub max_versions: usize,
-    pub store_bits: u64,
-    /// Steps of one event's programs together.
-    pub work: u64,
-    /// The effect's own region inside the step's (the event and its states).
-    pub region: StateBudgets,
-}
-
 /// Every per-step bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepBounds {
     /// The region each step is applied in.
     pub region: StateBudgets,
     pub invoke: InvokeBounds,
-    pub effect: EffectBounds,
 }
 
 /// The cycle's bounds. Every one is the caller's; per-kind arrays are indexed by [`Kind::index`].
@@ -135,18 +115,17 @@ pub struct CycleConfig {
     pub beam: usize,
     /// Independent branches (steps reading only inputs and constants) per derivation; at least 1.
     pub max_branches: usize,
-    /// Nodes of rejected steps kept in the graph (as evidence): every node of the step's region (Results, an
-    /// Event, state versions), all marked rejected. Beyond it a rejected step's region is discarded and only its
+    /// Nodes of rejected steps kept in the graph (as evidence): every node of the step's region (its Results and what they pin), all marked rejected. Beyond it a rejected step's region is discarded and only its
     /// [`Rejection`] record is kept. A Continue at the last depth (`max_steps`) is stored the same way.
     pub max_rejected_nodes: usize,
     /// Applications attempted per kind (refused ones included).
-    pub max_expansions: [u64; 3],
+    pub max_expansions: [u64; Kind::COUNT],
     /// Work per kind: every execution the kind does, proposing (definedness tests) and applying, refused
     /// applications included. Each execution is capped at what is left, so the bound limits the work done.
-    pub max_work: [u64; 3],
+    pub max_work: [u64; Kind::COUNT],
     /// Added to a kind's log-probabilities before renormalising over the union (−∞ disables the kind). Data: a
     /// fitted class-A prior (counts), or 0 for none.
-    pub kind_log_prior: [f64; 3],
+    pub kind_log_prior: [f64; Kind::COUNT],
     pub step: StepBounds,
 }
 
@@ -154,28 +133,28 @@ pub struct CycleConfig {
 #[derive(Clone, Debug)]
 pub struct CycleTypes {
     pub quantity: QuantityTypes,
-    pub effect: EffectTypes,
     /// [`super::REJECTED`]: marks a rejected Result.
     pub rejected: TypeId,
 }
 
 impl CycleTypes {
-    /// The types, with role relations for effects of up to `max_roles` roles.
-    pub fn intern(g: &mut Graph, max_roles: usize) -> CycleTypes {
-        Self::declare_in(&mut crate::state::TypedWrite::direct(g), max_roles)
-            .expect("static type namespace")
+    /// The types, declared outside a transaction.
+    pub fn intern(g: &mut Graph) -> CycleTypes {
+        Self::declare_in(&mut crate::state::TypedWrite::direct(g)).expect("static type namespace")
     }
 
-    /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
+    /// Declare into the caller's transaction so a late name refusal rolls back earlier names. The names of a version
+    /// chain are declared too, because the cycle writes revisions. Without this, the first revision of a document
+    /// would add a name, and the same check would cost more after it than before.
     pub fn declare_in(
         g: &mut crate::state::TypedWrite<'_>,
-        max_roles: usize,
     ) -> Result<Self, crate::state::StateError> {
-        Ok(CycleTypes {
+        let types = CycleTypes {
             quantity: QuantityTypes::declare_in(g)?,
-            effect: EffectTypes::declare_in(g, max_roles)?,
             rejected: g.intern(super::REJECTED)?,
-        })
+        };
+        crate::slots::versions::declare_chain(g)?;
+        Ok(types)
     }
 }
 
@@ -195,20 +174,15 @@ pub struct StepRecord {
     pub combined: f64,
     /// The step's content id ([`super::template`]).
     pub content: Id,
-    /// The Event node an effect update wrote (`None` for every other step).
-    pub event: Option<NodeId>,
     /// The goal test's log P(stop) after this step, if it gave one.
     pub stop_log_prob: Option<f64>,
 }
 
-/// A derivation in progress: the cycle's inputs and constants, each input entity's initial state node, and the
-/// steps applied so far.
+/// A derivation in progress: the cycle's inputs and constants, and the steps applied so far.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Partial {
     pub inputs: Vec<NodeId>,
     pub constants: Vec<NodeId>,
-    /// Per input: its current state node when the cycle started (`None`: not an entity, or no state).
-    pub initial: Vec<Option<NodeId>>,
     pub steps: Vec<StepRecord>,
     /// Σ of the steps' combined scores, plus each stopping term (see [`GoalTest`]).
     pub log_score: f64,
@@ -241,24 +215,12 @@ impl Partial {
         read.iter().take(n.saturating_sub(1)).all(|&r| r)
     }
 
-    /// The node a reference denotes in this derivation (for a state, the version's state node; `None` if there is
-    /// none or the reference is out of range).
+    /// The node a reference denotes in this derivation (`None`: the reference is out of range).
     pub fn node(&self, r: &Ref) -> Option<NodeId> {
         match *r {
             Ref::Input(k) => self.inputs.get(k).copied(),
             Ref::Constant(c) => self.constants.get(c).copied(),
             Ref::Step { step, output } => self.steps.get(step)?.results.get(output).copied(),
-            Ref::State { entity, version } => self.version_node(entity, version)?,
-        }
-    }
-
-    /// The state node of input `entity` at `version` (`Some(None)`: no state; `None`: out of range).
-    pub fn version_node(&self, entity: usize, version: Version) -> Option<Option<NodeId>> {
-        match version {
-            Version::Initial => self.initial.get(entity).copied(),
-            Version::Step { step, output } => {
-                Some(Some(*self.steps.get(step)?.results.get(output)?))
-            }
         }
     }
 
@@ -271,22 +233,6 @@ impl Partial {
             }
         }
         out
-    }
-
-    /// The version of input `entity`'s state this derivation reads now: the last state of it a step wrote, else
-    /// the initial one.
-    pub fn current_version(&self, g: &Graph, t: &EffectTypes, entity: usize) -> Version {
-        let Some(&e) = self.inputs.get(entity) else {
-            return Version::Initial;
-        };
-        for (step, s) in self.steps.iter().enumerate().rev() {
-            for (output, &n) in s.results.iter().enumerate() {
-                if g.edges(n, t.state_of).iter().any(|x| x.dst == e) {
-                    return Version::Step { step, output };
-                }
-            }
-        }
-        Version::Initial
     }
 
     /// The exact value a reference's node carries (`value` attribute), if any.
@@ -305,8 +251,6 @@ pub struct Chain {
     pub template_id: Id,
     /// Per step, its Result nodes.
     pub results: Vec<Vec<NodeId>>,
-    /// Per step, the Event node an effect update wrote (`None` for every other step).
-    pub events: Vec<Option<NodeId>>,
     /// Per step: (raw within-kind log-probability, combined log-probability).
     pub step_log_scores: Vec<(f64, f64)>,
     /// Per step: the goal test's log P(stop), if it gave one.
@@ -423,5 +367,22 @@ where
         at: &Partial,
     ) -> Result<Decision, super::GoalTestError> {
         Ok(self(g, t, results, at).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::slots::versions::names::{RELATION, REVISION, STATE_OF, VERSION_OF};
+
+    /// A check reads a relation only when its name is known, so a name that a later write added would change the
+    /// cost of the checks after it.
+    #[test]
+    fn a_cycle_declares_the_names_of_the_revisions_it_writes() {
+        let mut g = Graph::new();
+        CycleTypes::intern(&mut g);
+        for name in [RELATION, REVISION, STATE_OF, VERSION_OF] {
+            assert!(g.types.get(name).is_some(), "{name}");
+        }
     }
 }

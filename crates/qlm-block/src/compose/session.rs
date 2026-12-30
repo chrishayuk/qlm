@@ -133,10 +133,6 @@ pub const BROKEN: &str = "the session ended: a failed request could not be rolle
 pub const RECORD_EPOCH: &str = "epoch";
 /// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
 pub const DOCUMENT_SPARE: usize = 16;
-/// The effect roles a composed session's cycle types are interned with ([`crate::cycle::CycleTypes::intern`]): one, the
-/// subject. Every cycle over a session's graph interns the same, so no type name is new.
-pub const SESSION_EFFECT_ROLES: usize = 1;
-
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
 pub fn document_budgets(max_tokens: usize) -> StateBudgets {
@@ -177,7 +173,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         let cycle_types = crate::cycle::CycleTypes::declare_in(
             &mut crate::state::TypedWrite::direct(&mut doc.graph_mut()),
-            SESSION_EFFECT_ROLES,
         )
         .map_err(|e| format!("cycle declaration: {e:?}"))?;
         let below = order.len();

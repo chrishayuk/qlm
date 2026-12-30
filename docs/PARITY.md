@@ -65,8 +65,6 @@ fblock's `nll`.
 
 Mechanisms ported later carry their own parity tests; their results are stated where each mechanism is documented:
 - program execution against the programs acquired in Python: `crates/qlm-program/README.md`;
-- effects, application and acquisition, against MID-SEM-001 (`crates/qlm-block/tests/effects_parity.rs`,
-  `crates/qlm-synth/tests/effect_acquire_parity.rs`, `python/tests/test_effects.py`): `architecture/effects.md`;
 - dense node features against a seeded synthetic reference (`crates/qlm-block/tests/state/dense.rs`): `architecture/state.md`;
 - a session's reads against a reader of the same words as an array, bit for bit. The reader scores for itself, and shares the memory and the readout (`crates/qlm-block/tests/token_graph.rs`,
   whose reference is `tests/common/array_reader.rs`,

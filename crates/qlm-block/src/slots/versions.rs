@@ -2,7 +2,7 @@
 //! class) is a **version node**; superseded versions stay on the graph, and as-of reads walk their chain.
 //!
 //! A version node `v` ([`VERSION_KIND`]) of holder `h`'s slot `class`:
-//! - `v --state_of--> h` (the same relation as an entity's state chain, [`crate::effects`]);
+//! - `v --state_of--> h`;
 //! - attribute [`names::RELATION`] = `class`, attribute [`names::REVISION`] = its exact revision, the recency clock
 //!   (an attribute, never an edge weight: LI-8);
 //! - `v --value_of--> target` while it holds a value;
@@ -50,8 +50,6 @@ pub mod names {
     pub const STATE_OF: &str = "state_of";
     /// Version node → the version it supersedes.
     pub const VERSION_OF: &str = "version_of";
-    /// A version whose value is not known.
-    pub const UNKNOWN: &str = "unknown";
     /// Version node → the value it holds (absent once retired).
     pub const VALUE_OF: &str = "value_of";
     /// A version node's exact revision (its recency clock).
@@ -62,16 +60,8 @@ pub mod names {
     pub const RETIRED: &str = "retired";
     /// Retired version node → the Token whose observation retired it.
     pub const RETIRED_AT: &str = "retired_at";
-    /// The relation of an entity's state (its count, [`crate::effects`]).
-    pub const ENTITY_STATE: &str = "state/count";
 }
-use names::{RELATION, RETIRED, RETIRED_AT, REVISION, STATE_OF, UNKNOWN, VALUE_OF, VERSION_OF};
-
-/// Whether `n` is a version of some node's state: it has a `state_of` edge. Such a node is not a quantity of the
-/// text, so the operands and the state features skip it.
-pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
-    (g.types.get(STATE_OF)).is_some_and(|of| !g.edges(n, of).is_empty())
-}
+use names::{RELATION, RETIRED, RETIRED_AT, REVISION, STATE_OF, VALUE_OF, VERSION_OF};
 
 /// The kind of a version node: a stated relation is an event of the text (or of an intervention).
 pub const VERSION_KIND: NodeKind = NodeKind::Event;
@@ -324,18 +314,16 @@ pub(crate) fn is_retired(g: &Graph, n: NodeId) -> bool {
     (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some())
 }
 
-/// A relation's identity (C2): the interned type of its name (`slot/<class>`, [`names::ENTITY_STATE`]), stored as a
+/// A relation's identity (C2): the interned type of its name (`slot/<class>`, `identity`), stored as a
 /// version's [`names::RELATION`] attribute. Declared by the stage that owns the relation, never by a write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RelationKey(pub TypeId);
 
-/// The relations a stage declares (model data: a saved model's slot tables, the effect stage).
+/// The relations a stage declares (model data: a saved model's slot tables, the cycle's identity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Declared {
     /// `slot/0` .. `slot/<n - 1>`: the slot read's classes.
     SlotClasses(u32),
-    /// An entity's state, [`names::ENTITY_STATE`].
-    EntityState,
     /// Built-in identity relation of the cycle.
     Identity,
 }
@@ -361,10 +349,17 @@ pub(crate) fn declare_in(
             Declared::Identity => {
                 g.intern(crate::cycle::selection::names::IDENTITY)?;
             }
-            Declared::EntityState => {
-                g.intern(names::ENTITY_STATE)?;
-            }
         }
+    }
+    Ok(())
+}
+
+/// Interns the names that every version chain is made of, so that no later write of a version adds one.
+pub(crate) fn declare_chain(
+    g: &mut crate::state::TypedWrite<'_>,
+) -> Result<(), crate::state::StateError> {
+    for name in [RELATION, REVISION, STATE_OF, VERSION_OF] {
+        g.intern(name)?;
     }
     Ok(())
 }
@@ -372,11 +367,6 @@ pub(crate) fn declare_in(
 /// The key of slot `class`, if the stage declared it.
 pub fn slot_key(g: &Graph, class: u32) -> Option<RelationKey> {
     g.types.get(&slot_relation_name(class)).map(RelationKey)
-}
-
-/// The key of an entity's state, if declared.
-pub fn entity_state_key(g: &Graph) -> Option<RelationKey> {
-    g.types.get(names::ENTITY_STATE).map(RelationKey)
 }
 
 /// Version `v`'s relation: its [`names::RELATION`] attribute, a declared relation's interned type. The one reader
@@ -391,13 +381,13 @@ pub fn relation(g: &Graph, v: NodeId) -> Result<RelationKey, VersionError> {
 }
 
 /// Whether `name` is a relation [`declare_relations`] interns: the canonical name of a slot class (`slot/<c>`,
-/// interned only by declaration: a write of an undeclared class is refused) or [`names::ENTITY_STATE`]. Any other
+/// interned only by declaration: a write of an undeclared class is refused) or the cycle's identity. Any other
 /// interned type (a row, an edge type) is not a relation.
 fn is_declared_name(name: &str) -> bool {
     let slot = (name.strip_prefix(super::SLOT_PREFIX))
         .and_then(|c| c.parse::<u32>().ok())
         .is_some_and(|c| slot_relation_name(c) == name);
-    slot || name == names::ENTITY_STATE || name == crate::cycle::selection::names::IDENTITY
+    slot || name == crate::cycle::selection::names::IDENTITY
 }
 
 /// The attribute write of a version's relation.
@@ -409,27 +399,13 @@ fn relation_attr(at: Place, key: RelationKey) -> GraphWrite {
     }
 }
 
-/// What a version holds (C2): one accessor for every value form, so no caller branches on how a relation stores its
-/// value. A slot's version holds a node (`value_of`), an entity's state an exact value or the `unknown` mark.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VersionValue {
-    /// `v --value_of--> node`.
-    Node(NodeId),
-    /// An exact value attribute (an entity's count).
-    Exact(Value),
-    /// Marked unknown: the value was destroyed or never given.
-    Unknown,
-}
-
 /// Why a node's value could not be read: its form is malformed (typed; never read as empty).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VersionError {
     /// Not retired and holding no value.
     NoValue,
-    /// More than one value form, or more than one `value_of` edge.
+    /// More than one `value_of` edge.
     SeveralValues,
-    /// An `unknown` mark other than `true`.
-    BadUnknown,
     /// Retired, yet still holding a value.
     HeldAfterRetirement,
     /// A relation's versions exist but none is current.
@@ -451,7 +427,6 @@ impl std::fmt::Display for VersionError {
         f.write_str(match self {
             VersionError::NoValue => "a version that holds no value",
             VersionError::SeveralValues => "a version that holds more than one value",
-            VersionError::BadUnknown => "a version whose unknown mark is not true",
             VersionError::HeldAfterRetirement => "a retired version that still holds a value",
             VersionError::NoCurrent => "a relation with versions and no current one",
             VersionError::Branched => "a relation with two current versions",
@@ -465,33 +440,20 @@ impl std::fmt::Display for VersionError {
 
 impl std::error::Error for VersionError {}
 
-/// What version `v` holds: `None` once retired (it keeps its node and revision, not its value). The one reader of
-/// a version's value (slots and entity state). Typed refusal for a malformed form.
-pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError> {
+/// The node version `v` holds (C2): `None` once retired (it keeps its node and revision, not its value). The one reader of
+/// a version's value. Typed refusal for a malformed form.
+pub fn value(g: &Graph, v: NodeId) -> Result<Option<NodeId>, VersionError> {
     value_from(g, v, target(g, v, VALUE_OF))
 }
 
-fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<VersionValue>, VersionError> {
-    let exact = (g.types.get(crate::quantity::graph::names::VALUE)).and_then(|t| g.attr(v, t));
-    let unknown = (g.types.get(UNKNOWN)).and_then(|t| g.attr(v, t));
-    let held = usize::from(!matches!(nodes, Target::Absent))
-        + usize::from(exact.is_some())
-        + usize::from(unknown.is_some());
+fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<NodeId>, VersionError> {
     let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(v, t).is_some());
-    if retired {
-        return if held == 0 {
-            Ok(None)
-        } else {
-            Err(VersionError::HeldAfterRetirement)
-        };
-    }
-    match (held, nodes, exact, unknown) {
-        (0, ..) => Err(VersionError::NoValue),
-        (1, Target::One(n), None, None) => Ok(Some(VersionValue::Node(n))),
-        (1, Target::Absent, Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
-        (1, Target::Absent, None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
-        (1, Target::Absent, None, Some(_)) => Err(VersionError::BadUnknown),
-        _ => Err(VersionError::SeveralValues),
+    match (retired, nodes) {
+        (true, Target::Absent) => Ok(None),
+        (true, _) => Err(VersionError::HeldAfterRetirement),
+        (false, Target::Absent) => Err(VersionError::NoValue),
+        (false, Target::One(n)) => Ok(Some(n)),
+        (false, Target::Several) => Err(VersionError::SeveralValues),
     }
 }
 
@@ -532,7 +494,7 @@ pub(crate) fn current_of_checked<E>(
 
 /// The chain from `from` back through `version_of`, newest first (empty for `None`). Every predecessor must
 /// satisfy `belongs` (a version of the same relation); refused when a version supersedes two, a predecessor is
-/// foreign, or the chain loops. The one chain walk (slots and entity state).
+/// foreign, or the chain loops. The one chain walk.
 pub fn history(
     g: &Graph,
     from: Option<NodeId>,
@@ -647,11 +609,7 @@ impl SlotView<'_> {
         };
         match value_from(self.g, v, nodes) {
             Ok(None) => Ok(None),
-            Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),
-            // a slot holds an entity: an exact value or an unknown mark is not a slot's form
-            Ok(Some(VersionValue::Exact(_) | VersionValue::Unknown)) => {
-                Err(SlotWriteError::Incomplete)
-            }
+            Ok(Some(t)) => Ok(Some((t, revision))),
             Err(VersionError::HeldAfterRetirement) => Err(SlotWriteError::Tombstone),
             Err(_) => Err(SlotWriteError::Incomplete),
         }

@@ -1,49 +1,13 @@
-//! Regression tests for the cycle review of 2026-12-08: what the work bound charges, rejected and unextendable
-//! steps never becoming current state, the scoped route that keeps one derivation, state versions not being
-//! problem operands, the evidence bound, a full graph never dropping an accept silently, and malformed scored goals.
+//! Regression tests for the cycle review of 2026-12-08: what the work bound charges, a full graph never dropping an
+//! accept silently, malformed scored goals, and an operand that only an edge chooses.
 
 mod cycle_support;
 
 use cycle_support::*;
-use qlm_alu::AluOp;
 use qlm_block::cycle::*;
-use qlm_block::effects::{current_node, current_state, observe, versions, EffectCapability, State};
-use qlm_block::invoke::{operands, state_features, BindTable, Bindings};
+use qlm_block::invoke::{BindTable, Bindings};
 use qlm_block::state::NodeId;
 use qlm_block::state::{Graph, NodeKind, StateBudgets};
-use qlm_program::effect::{Effect, Term, Update};
-use qlm_program::graph::StepBound;
-use qlm_program::modes::Mode as Execution;
-
-const STEPS: StepBound = StepBound {
-    base: 16,
-    per_unit: 0,
-    max: 16,
-};
-
-fn app(op: AluOp, a: Term, b: Term) -> Term {
-    Term::Apply(op, Box::new(a), Box::new(b))
-}
-
-/// Role 0 gives n to role 1.
-fn give() -> EffectCapability {
-    let set = |t: Term| Update::Set(t.compile(2, STEPS).unwrap());
-    let e = Effect {
-        arity: 2,
-        updates: vec![
-            set(app(AluOp::Sub, Term::Role(0), Term::Number)),
-            set(app(AluOp::Add, Term::Role(1), Term::Number)),
-        ],
-        query: None,
-    };
-    EffectCapability::new(e, Execution::Acquired).unwrap()
-}
-
-fn entity(g: &mut Graph, t: &CycleTypes, v: i64) -> NodeId {
-    let e = g.add_node(NodeKind::Entity, observed()).unwrap();
-    observe(g, &t.effect, e, State::Value(v), observed(), 16).unwrap();
-    e
-}
 
 fn always(v: Verdict) -> impl Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> Verdict {
     move |_: &Graph, _: &CycleTypes, _: &[NodeId], _: &Partial| v
@@ -77,13 +41,13 @@ fn proposing_is_charged_and_stops_the_cycle_when_spent() {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = (1..=6).map(|v| quantity(&mut g, &t, v)).collect();
     let mut cfg = config(2, 100, Bindings::WithRepetition);
-    cfg.max_work = [1, 1 << 40, 1 << 40];
+    cfg.max_work = [1, 1 << 40];
     let results = g.nodes_of(NodeKind::Result).len();
     let out = invoke_run(&mut g, &t, &inputs, &cfg, &always(Verdict::Continue));
-    // before: Exhausted with work [1, 0, 0] reported, while proposing executed ~72,000 steps uncharged
+    // before: Exhausted with work [1, 0] reported, while proposing executed ~72,000 steps uncharged
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.work_by_kind, [1, 0, 0]);
-    assert_eq!(out.expansions_by_kind, [0, 0, 0]);
+    assert_eq!(out.work_by_kind, [1, 0]);
+    assert_eq!(out.expansions_by_kind, [0, 0]);
     assert_eq!(g.nodes_of(NodeKind::Result).len(), results);
 }
 
@@ -92,11 +56,11 @@ fn a_long_execution_is_capped_at_the_work_left() {
     let (mut g, t) = graph();
     let (x, y) = (quantity(&mut g, &t, 5000), quantity(&mut g, &t, 5001));
     let mut cfg = config(1, 100, Bindings::Distinct);
-    cfg.max_work = [10, 1 << 40, 1 << 40];
+    cfg.max_work = [10, 1 << 40];
     let out = invoke_run(&mut g, &t, &[x, y], &cfg, &always(Verdict::Accept));
-    // before: Spent with work [0, 0, 0], after ~30,000 steps ran; now the work done is the bound exactly
+    // before: Spent with work [0, 0], after ~30,000 steps ran; now the work done is the bound exactly
     assert_eq!(out.status, Status::Spent);
-    assert_eq!(out.work_by_kind, [10, 0, 0]);
+    assert_eq!(out.work_by_kind, [10, 0]);
     assert!(out.chains.is_empty());
 }
 
@@ -106,199 +70,13 @@ fn the_work_charged_never_passes_the_bound() {
         let (mut g, t) = graph();
         let (x, y) = (quantity(&mut g, &t, 3), quantity(&mut g, &t, 4));
         let mut cfg = config(3, 4, Bindings::WithRepetition);
-        cfg.max_work = [bound, 0, 0];
+        cfg.max_work = [bound, 0];
         let out = invoke_run(&mut g, &t, &[x, y], &cfg, &always(Verdict::Continue));
         assert!(
             out.work_by_kind[0] <= bound,
             "{bound}: {:?}",
             out.work_by_kind
         );
-    }
-}
-
-#[test]
-fn effect_proposing_and_refusals_are_charged() {
-    let alu = alu();
-    let (mut g, t) = graph();
-    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
-    let n = quantity(&mut g, &t, 3);
-    let fx = [give()];
-    let score = uniform(1);
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &score,
-        alu: &alu,
-    };
-    let go = |g: &mut Graph, max: u64| {
-        let mut cfg = config(1, 4, Bindings::Distinct);
-        cfg.max_work = [0, max, 0];
-        run_cycle(
-            g,
-            &t,
-            None,
-            &[a, b, n],
-            &[],
-            &[&tr],
-            &always(Verdict::Accept),
-            &cfg,
-            None,
-        )
-        .unwrap()
-    };
-    let free = go(&mut g.clone(), u64::MAX);
-    assert_eq!(free.status, Status::Reached);
-    // proposing tests definedness by executing the effect, so the work is more than the applications alone
-    let applied: u64 = free.chains.len() as u64;
-    assert!(free.work_by_kind[1] > applied);
-    let spent = go(&mut g, 1);
-    assert_eq!(spent.status, Status::Spent);
-    assert_eq!(spent.work_by_kind, [0, 1, 0]);
-    assert!(spent.chains.is_empty());
-    assert_eq!(current_state(&g, &t.effect, a).unwrap(), State::Value(10));
-}
-
-// 2. A rejected effect step (and one that can never be extended) is not the entity's current state.
-
-#[test]
-fn a_rejected_effect_step_is_not_current_state() {
-    let alu = alu();
-    let (mut g, t) = graph();
-    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
-    let n = quantity(&mut g, &t, 3);
-    let fx = [give()];
-    let score = uniform(1);
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &score,
-        alu: &alu,
-    };
-    for verdict in [Verdict::Reject, Verdict::Continue] {
-        let cfg = config(1, 1, Bindings::Distinct);
-        let test = always(verdict);
-        let out = run_cycle(&mut g, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
-        let r = &out.rejected[0];
-        assert_eq!(r.verdict, verdict);
-        // stored as evidence, marked rejected; before: current a = 7
-        let stored = r.results.clone().unwrap();
-        assert!(stored.iter().all(|&s| is_rejected(&g, s)));
-        assert_eq!(current_state(&g, &t.effect, a).unwrap(), State::Value(10));
-        assert_eq!(current_state(&g, &t.effect, b).unwrap(), State::Value(2));
-        assert_eq!(versions(&g, &t.effect, a).unwrap().len(), 1);
-        // one currency definition: the state effects read as current is current for eligibility too, so a Result
-        // derived from it stays eligible after the rejected step (a rejected successor supersedes nothing)
-        // and the rejected state nodes themselves are evidence, never current
-        let rejected_states: Vec<NodeId> = (0..g.len())
-            .filter(|&s| is_rejected(&g, s) && qlm_block::slots::versions::is_state_node(&g, s))
-            .collect();
-        assert!(
-            !rejected_states.is_empty(),
-            "{verdict:?}: the rejected step kept state nodes"
-        );
-        for s in rejected_states {
-            assert!(
-                !qlm_block::slots::is_current(&g, s),
-                "{verdict:?}: rejected state {s} is not current"
-            );
-        }
-        let held = current_node(&g, &t.effect, a).unwrap().unwrap();
-        assert!(
-            qlm_block::slots::is_current(&g, held),
-            "{verdict:?}: the read state is current"
-        );
-        let read = g
-            .add_node(
-                NodeKind::Result,
-                qlm_block::state::Provenance {
-                    mode: qlm_block::state::Mode::Observed,
-                    by: None,
-                    op: "test.read".into(),
-                },
-            )
-            .unwrap();
-        let from = g.types.id(qlm_block::quantity::graph::names::DERIVED_FROM);
-        g.add_edge(read, from, held, 1.0).unwrap();
-        assert_eq!(
-            selection::is_eligible(&g, read),
-            Ok(true),
-            "{verdict:?}: a Result read from it is eligible"
-        );
-    }
-}
-
-// 3. Sibling derivations over one entity.
-
-#[test]
-fn sibling_versions_of_one_entity_are_refused_as_branched() {
-    let alu = alu();
-    let (mut g, t) = graph();
-    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 20));
-    let (n1, n2) = (quantity(&mut g, &t, 3), quantity(&mut g, &t, 4));
-    let fx = [give()];
-    let score = uniform(1);
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &score,
-        alu: &alu,
-    };
-    let accept = always(Verdict::Accept);
-    let cfg = config(1, 2, Bindings::Distinct);
-    // two sibling versions: the entity's current state is refused as branched, never guessed
-    let out = run_cycle(
-        &mut g,
-        &t,
-        None,
-        &[a, b, n1, n2],
-        &[],
-        &[&tr],
-        &accept,
-        &cfg,
-        None,
-    )
-    .unwrap();
-    assert_eq!(out.chains.len(), 2);
-    assert!(current_state(&g, &t.effect, a).is_err());
-}
-
-// 4. Entity state versions are not problem operands.
-
-#[test]
-fn state_versions_are_not_operands_or_quantities() {
-    let (mut g, t) = graph();
-    let e = entity(&mut g, &t, 10);
-    observe(&mut g, &t.effect, e, State::Value(7), observed(), 16).unwrap();
-    let q = quantity(&mut g, &t, 3);
-    let ops = operands(&g, &t.quantity, &|_| vec![]).unwrap();
-    assert_eq!(ops.iter().map(|o| o.node).collect::<Vec<_>>(), vec![q]);
-    assert!(state_features(&g, &t.quantity)
-        .unwrap()
-        .contains(&"state:quantities=1".to_string()));
-}
-
-// 5. The evidence bound counts every kept node.
-
-#[test]
-fn the_evidence_bound_counts_every_kept_node() {
-    let alu = alu();
-    let (mut g, t) = graph();
-    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
-    let n = quantity(&mut g, &t, 3);
-    let fx = [give()];
-    let score = uniform(1);
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &score,
-        alu: &alu,
-    };
-    let test = always(Verdict::Reject);
-    for (max, stored) in [(2, 0), (3, 3)] {
-        let mut h = g.clone();
-        let mut cfg = config(1, 1, Bindings::Distinct);
-        cfg.max_rejected_nodes = max;
-        let before = h.len();
-        let out = run_cycle(&mut h, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
-        // an update's Event and its two state versions: three nodes
-        assert_eq!(h.len() - before, stored, "max {max}");
-        assert_eq!(out.rejected[0].results.is_some(), stored > 0);
     }
 }
 
@@ -369,74 +147,45 @@ fn a_malformed_scored_goal_is_refused() {
     );
 }
 
-/// ARCH-01. Supplied role edges and effect. The fixture binds the cycle inputs from
-/// the edges. It makes no claim about learned construction or ordering of roles.
+/// ARCH-01. The fixture binds the call's operand from a supplied edge, so only the edge says which quantity is read. It
+/// makes no claim about learned construction.
 #[test]
-fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
+fn changing_only_the_source_changes_the_result_and_restores_exactly() {
     let (mut g, t) = graph();
-    for token in [1, 2, 3] {
-        g.add(token);
-    }
-    let tokens = g.token_nodes().to_vec();
-    let people = [3, 3, 0].map(|v| entity(&mut g, &t, v));
-    let original = people.map(|e| current_node(&g, &t.effect, e).unwrap().unwrap());
+    // the first two are equal in value and are still two quantities
+    let held = [3, 3, 5].map(|v| quantity(&mut g, &t, v));
     let amount = quantity(&mut g, &t, 1);
     let from = g.types.id("fixture/source");
-    let to = g.types.id("fixture/destination");
     let request = g.add_node(NodeKind::Goal, observed()).unwrap();
-    g.add_edge(request, to, people[2], 1.).unwrap();
-    g.add_edge(request, from, people[0], 1.).unwrap();
-    let before = fingerprint(&g);
-    let fx = [give()];
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &uniform(1),
-        alu: &alu(),
+    let point = |g: &mut Graph, source: usize| {
+        g.remove_edges(request, from).unwrap();
+        g.add_edge(request, from, held[source], 1.).unwrap();
     };
     let execute = |base: &Graph, source: usize| {
         let mut graph = base.clone();
-        let roles = [from, to].map(|rel| graph.edges(request, rel)[0].dst);
-        let out = run_cycle(
-            &mut graph,
-            &t,
-            None,
-            &[roles[0], roles[1], amount],
-            &[],
-            &[&tr],
-            &always(Verdict::Accept),
-            &config(1, 2, Bindings::Distinct),
-            None,
-        )
-        .unwrap();
-        let event = out.chains[0].events[0].unwrap();
-        let mut total = 0;
-        for (i, e) in people.into_iter().enumerate() {
-            let State::Value(v) = current_state(&graph, &t.effect, e).unwrap() else {
-                panic!()
-            };
-            total += v;
-            let n = current_node(&graph, &t.effect, e).unwrap().unwrap();
-            if i == source || i == 2 {
-                assert_eq!(v, if i == source { 2 } else { 1 });
-                assert_eq!(
-                    graph.edges(event, t.effect.roles[usize::from(i == 2)])[0].dst,
-                    e
-                );
-                assert_eq!(graph.edges(n, t.effect.version_of)[0].dst, original[i]);
-            } else {
-                assert_eq!((v, n), (3, original[i]));
-            }
-        }
-        assert_eq!(total, 6);
-        assert_eq!(graph.token_nodes(), tokens);
-        fingerprint(&graph)
+        let read = graph.edges(request, from)[0].dst;
+        let cfg = config(1, 100, Bindings::Distinct);
+        let inputs = [read, amount];
+        let out = invoke_run(&mut graph, &t, &inputs, &cfg, &always(Verdict::Accept));
+        let add = caps(&["arithmetic.add"])[0].id;
+        let sum = (out.chains.iter())
+            .find(|c| {
+                let s = &c.template.steps[0];
+                s.op == add && s.operands == [Ref::Input(0), Ref::Input(1)]
+            })
+            .expect("the sum of the source and the amount");
+        assert_eq!(derived_from(&graph, &t, last(sum)), [held[source], amount]);
+        (value(&graph, &t, last(sum)).unwrap(), fingerprint(&graph))
     };
-    let first = execute(&g, 0);
-    g.remove_edges(request, from).unwrap();
-    g.add_edge(request, from, people[1], 1.).unwrap();
-    assert_ne!(first, execute(&g, 1));
-    g.remove_edges(request, from).unwrap();
-    g.add_edge(request, from, people[0], 1.).unwrap();
+    point(&mut g, 0);
+    let (before, first) = (fingerprint(&g), execute(&g, 0));
+    point(&mut g, 1);
+    let equal = execute(&g, 1);
+    assert_eq!((first.0, equal.0), (4, 4));
+    assert_ne!(first.1, equal.1, "equal values, another source");
+    point(&mut g, 2);
+    assert_eq!(execute(&g, 2).0, 6);
+    point(&mut g, 0);
     assert_eq!(before, fingerprint(&g));
     assert_eq!(first, execute(&g, 0));
 }
@@ -471,7 +220,7 @@ fn late_engine_name_refusal_restores_the_callers_namespace() {
             .unwrap();
     }
     let mut work = WriteWork::default();
-    let result = graph.try_typed(64, &mut work, |mut w| CycleTypes::declare_in(&mut w, 8));
+    let result = graph.try_typed(64, &mut work, |mut w| CycleTypes::declare_in(&mut w));
     assert!(matches!(result, Err(StateError::Budget("type names"))));
     assert_eq!(graph.types.len(), u16::MAX as usize);
     assert_eq!(graph.types.try_id("last"), Some(u16::MAX));

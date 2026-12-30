@@ -36,7 +36,6 @@ pub struct Written {
 pub fn start(inputs: &[NodeId], constants: &[NodeId]) -> Partial {
     Partial {
         inputs: inputs.to_vec(),
-        initial: vec![None; inputs.len()],
         constants: constants.to_vec(),
         steps: vec![],
         log_score: 0.0,

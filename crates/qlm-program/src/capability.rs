@@ -68,7 +68,7 @@ impl Id {
         self.0
     }
 
-    /// An identity from a digest computed elsewhere in this crate (an effect's, `crate::effect`).
+    /// An identity from a digest computed elsewhere in this crate (a template's, [`crate::template`]).
     pub(crate) fn from_digest(bytes: [u8; 32]) -> Id {
         Id(bytes)
     }

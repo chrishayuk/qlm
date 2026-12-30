@@ -101,7 +101,7 @@ pub const PREDICTION_PREFIX: &str = "prediction/";
 
 pub use session::{
     ComposedSession, DecisionRecord, EvidenceRefusal, Family, InvokeRowsConfig, PositionEvidence,
-    ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH, SESSION_EFFECT_ROLES,
+    ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH,
 };
 pub use slot_step::{
     SlotStep, SLOT_CLOCK, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,

@@ -482,7 +482,6 @@ impl Transform for DistributionSteps<'_> {
         g.set_dense(n, to, &out).map_err(state)?;
         Ok(Applied {
             results: vec![n],
-            event: None,
             work,
             reused: false,
         })

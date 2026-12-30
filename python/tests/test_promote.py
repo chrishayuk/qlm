@@ -76,7 +76,7 @@ def test_refusals_leave_the_library_unchanged():
         assert lib.ids() == ids
 
     mixed = [dict(s) for s in t]
-    mixed[2]["kind"] = "effect"
+    mixed[2]["kind"] = "dense"
     refused(mixed, cases(range(10, 20)), "not executable as a program yet")
     bad = [dict(s, operands=list(s["operands"])) for s in t]
     bad[2]["operands"][1] = {"constant": 7}
