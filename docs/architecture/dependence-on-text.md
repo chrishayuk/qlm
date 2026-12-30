@@ -1,7 +1,7 @@
 # Does a prediction on ordinary text depend on the graph?
 
-**Status: two relations of one model, measured on 30 December 2026 in a trial outside this repository. Not repeated by
-anyone else yet.** This part is about the first relation; the second has its own section. The model is the
+**Status: two relations of one model, measured on 30 December 2026 in a trial outside this repository. Guardian has
+repeated one figure of the second. The rest nobody else has repeated yet.** This part is about the first relation; the second has its own section. The model is the
 composed `6148019a`, the engine `bd2a4a1b`, and every request went through `qlm run`. 336 held-out stories. No word and no
 weight changes between any two runs that are compared: only links of the working graph do.
 
@@ -67,15 +67,25 @@ at another one drawn at random (330 stories in which each clause has a word of i
 
 Putting the relation back restored the distribution bit for bit in all 336.
 
-**The fitted weights were worth nothing that this could measure.** The prediction that they would beat unfitted ones is refuted:
+**At ordinary positions this read is worth nothing that could be measured.** Bits lost on the true next word:
 
-| Weights replaced by | Bits lost on the true next word: mean [95%] |
+| Instead of the fitted read | Mean [95%] |
 |---|---|
-| Equal ones | +0.002 [-0.013, +0.017] |
-| The same ones, dealt to other clauses | +0.009 [-0.008, +0.025] |
+| No selected read | +0.002 [-0.013, +0.017] |
+| The same weights, dealt to other clauses | +0.009 [-0.008, +0.025] |
 
-Selecting one clause alone costs about 0.2 bits, whichever clause it is. So this graph relation has authority over the
-prediction, and what was learned about *which* clause to select does not show on ordinary text.
+- The read is not idle. It moves the true next word by more than 0.01 bits at 85 of the 336 positions (better at 24, worse at
+  61), and by more than 0.1 bits at 30 (15 and 15).
+- Selecting one clause alone costs about 0.2 bits, whichever clause it is.
+- The dealt weights are the test of *which* clause to select. What was learned about that does not show here.
+- Ordinary positions seldom ask who did what. Nothing here says what the read is worth where that is asked.
+
+**A correction.** This page first said that the fitted weights do no better than equal ones. Guardian found that this
+comparison is empty: the read acts only when its weights differ, so equal weights switch it off. We confirmed it: at all 336
+positions, equal weights give what the model gives without the selected read, to rounding. Guardian's own run, on 767 stories of which we had
+not used 431, gives +0.0016 bits [-0.010, +0.015] for the read against no read.
+
+So this graph relation has authority over the prediction, and that authority is worth nothing measurable on ordinary text.
 
 ## What this does not show
 
