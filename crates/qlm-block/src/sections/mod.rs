@@ -668,6 +668,19 @@ impl Sections {
         old
     }
 
+    /// The arrays the sections are written as. Only the publishing tool of this branch asks for them.
+    #[allow(clippy::type_complexity)]
+    pub fn arrays(
+        &self,
+        vocab: &[String],
+    ) -> Result<(
+        std::collections::BTreeMap<String, qlm_format::Array>,
+        std::collections::BTreeMap<String, qlm_format::IntArray>,
+    )> {
+        let (_, out) = self.to_parts(vocab)?;
+        Ok((out.floats, out.ints))
+    }
+
     /// The config sections, their features, and the arrays they add.
     pub(in crate::sections) fn to_parts(
         &self,
