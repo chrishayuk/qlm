@@ -224,7 +224,7 @@ share the formats, observability and interfaces: the **language model** and **co
               → decode; trace + replay                         │              search, counterexample refinement, effect
               token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
               cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
-              dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
+              dense transforms; effects/: entity state         │              exact executor, traced calls,          
               model_library, capability_address/: the model    │              templates, the capability JSON store form
               capabilities and their counted addressing        │              step/, store/: the bounded machine; replay
               fit/: the base model and the acquired reads      │ qlm-alu      exact values and operations, explicit errors
@@ -258,7 +258,7 @@ module with its own type, and the model is their composition:
 
 | stage | module | type | computes |
 |---|---|---|---|
-| represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
+| represent | `embed.rs` | `Embeddings` | e(token) |
 | address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
 | read | `read.rs`, `token_graph/read.rs` | `Route`, `TokenGraph` | r = Σ weight · e(node), from the Token nodes' rows |
@@ -383,7 +383,7 @@ crates/qlm-api      shared model execution and document inspection
 crates/qlm-server   local stdio and loopback HTTP transports
 crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a saved model
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
-crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs, exec.rs with traced calls), templates
+crates/qlm-program  program graphs (graph.rs), their executor (exec.rs, with traced calls), templates
                     (template.rs), capabilities and their JSON form (capability/), effects (effect/); the machine they run on: registers
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,

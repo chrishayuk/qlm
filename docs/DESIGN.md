@@ -110,7 +110,7 @@ code is laid out as the architecture: each stage is a module with its own type, 
 
 | stage | module | computes |
 |---|---|---|
-| represent | `embed` | `Embeddings`, dense or sparse (CSR); identical results |
+| represent | `embed` | `Embeddings`, a row for each token |
 | address | `address` | s(t, j) = (q_cur M) . k_j + bb[band] + q_cur . qb[band] (qb optional, ATTENTION-LEARN-003); `Relevance` is swappable |
 | route | `route` | read slots (node, weight) from a `Policy`: `Threshold` (as fitted), `Matched` (the fitted slot count and weights, filled by another relevance), `Explicit` |
 | read | `read` | r = Σ weight · e(node), in slot order |

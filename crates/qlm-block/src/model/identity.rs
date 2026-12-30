@@ -171,11 +171,6 @@ mod tests {
     fn a_changed_model_has_its_own_id_and_an_unchanged_one_the_saved_ones() {
         let m = model(Sizes::SMALL, false, 3);
         assert_eq!(changed(&m, |_| ()).id, m.id);
-        // another way to store the same table
-        assert_eq!(
-            changed(&m, |c| *c = c.clone().with_sparse_embeddings()).id,
-            m.id
-        );
         assert_eq!(changed(&m, |c| c.values = Some(c.embed.clone())).id, m.id);
         let w = |c: &mut Model| c.readout.w[5] += 1e-15;
         let bb = |c: &mut Model| c.relevance.bb[1] = 0.25;

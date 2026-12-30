@@ -115,19 +115,8 @@ pub fn fitted_route(m: &Model, words: &[usize], t: usize) -> Route {
 
 /// Adds a word's row of a learned table, times `weight`.
 fn add_row(table: &Embeddings, word: usize, weight: f64, sum: &mut [f64]) {
-    match table {
-        Embeddings::Dense { d, data } => {
-            let row = &data[word * d..(word + 1) * d];
-            sum.iter_mut().zip(row).for_each(|(s, x)| *s += weight * x);
-        }
-        Embeddings::Sparse {
-            indptr, idx, val, ..
-        } => {
-            for p in indptr[word]..indptr[word + 1] {
-                sum[idx[p] as usize] += weight * val[p];
-            }
-        }
-    }
+    let row = &table.table()[word * table.d()..][..table.d()];
+    sum.iter_mut().zip(row).for_each(|(s, x)| *s += weight * x);
 }
 
 /// One position's readout input.

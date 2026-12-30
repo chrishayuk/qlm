@@ -3,7 +3,7 @@
 //!   sentence nodes;
 //! - a session's reads take those rows from the graph and equal a reader of the token array bit for bit:
 //!   log-probabilities, readout inputs and 200 greedy tokens, on a model with every read (value
-//!   table, story memory) and with sparse tables;
+//!   table, story memory);
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
 //!   a token the graph has no room for, with nothing changed.
 
@@ -32,16 +32,7 @@ fn every_read() -> Model {
     m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)))
 }
 
-/// The same model with every table in sparse storage.
-fn sparse(m: &Model) -> Model {
-    let mut s = m.clone();
-    s.embed = s.embed.to_sparse();
-    s.values = s.values.as_ref().map(Embeddings::to_sparse);
-    s
-}
-
 fn models() -> Vec<(&'static str, Model)> {
-    let m = every_read();
     let mut softmax = bench_data::model(Sizes::SMALL, false, 21);
     softmax.attention = AttentionConfig {
         candidates: Candidates {
@@ -54,8 +45,7 @@ fn models() -> Vec<(&'static str, Model)> {
     };
     vec![
         ("softmax with self and START", softmax),
-        ("sparse", sparse(&m)),
-        ("every read", m),
+        ("every read", every_read()),
     ]
 }
 

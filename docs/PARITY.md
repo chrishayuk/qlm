@@ -60,12 +60,11 @@ fblock's `nll`.
 | summed evaluation (nats) | 1.2e-15 | 6.1e-16 |
 | readout objective / gradient | 1.8e-15 / 3.7e-14 | 1.3e-15 / 6.1e-14 |
 | the reference's own floor (memory logits) | — | 4.3e-12 |
-| sparse against dense embeddings | 0.0 | 0.0 |
 
 ## Further parity suites
 
 Mechanisms ported later carry their own parity tests; their results are stated where each mechanism is documented:
-- program execution against the Python-induced rule sets and acquired programs: `crates/qlm-program/README.md`;
+- program execution against the programs acquired in Python: `crates/qlm-program/README.md`;
 - effects, application and acquisition, against MID-SEM-001 (`crates/qlm-block/tests/effects_parity.rs`,
   `crates/qlm-synth/tests/effect_acquire_parity.rs`, `python/tests/test_effects.py`): `architecture/effects.md`;
 - dense node features against a seeded synthetic reference (`crates/qlm-block/tests/state/dense.rs`): `architecture/state.md`;

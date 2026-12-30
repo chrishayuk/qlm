@@ -174,7 +174,7 @@ The element-by-element specification is `docs/architecture/`; the current/transi
 - **Computation:** `qlm-alu` → `qlm-program` → `qlm-synth`, strictly
   layered. Each crate's docs say what it deliberately does not do.
   - `qlm-program` is what an acquired program IS: program graphs (the single representation),
-    their rule form, and the bounded machine and executor that run them; binding, composition and the library of acquired programs
+    and the bounded machine and executor that run them; binding, composition and the library of acquired programs
     belong here.
   - `qlm-synth` is how programs are ACQUIRED: search, refinement, promotion of cycle templates (a
     functional test, not formal verification), and later rule induction and mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of

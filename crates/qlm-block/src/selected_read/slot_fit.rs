@@ -50,7 +50,7 @@ impl std::fmt::Display for SlotRefusal {
 impl SlotTable {
     /// The table of a model's input embedding, for a read of `width` outcomes.
     pub fn of(embed: &Embeddings, width: usize) -> Result<Self, SlotRefusal> {
-        Self::new(&embed.table(), embed.rows(), embed.d(), width)
+        Self::new(embed.table(), embed.rows(), embed.d(), width)
     }
 
     /// The table of a row-major `rows` × `dim` embedding.

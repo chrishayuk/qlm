@@ -108,7 +108,8 @@ impl Form {
             || r.w[..base].iter().any(|&x| x != 0.)
             || m.address.q1 != 1
             || m.address.eq1.iter().any(|&x| x != 0.)
-            || !matches!(&m.embed,Embeddings::Dense{d:1,data} if data.iter().all(|&x|x==0.))
+            || m.embed.d() != 1
+            || m.embed.table().iter().any(|&x| x != 0.)
         {
             return Err("unsupported occurrence vocabulary expansion".into());
         }

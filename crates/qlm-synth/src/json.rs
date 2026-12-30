@@ -14,7 +14,7 @@
 //! ```
 //! An ENTRY is a previously acquired program as a result's `program` gives it: `{"frame": {...},
 //! "nodes": [NODE, ...], "operations": [ENTRY with an interface, ...]}` (`operations`: what its calls
-//! refer to, in order; none if absent; `rules` is allowed and ignored).
+//! refer to, in order; none if absent).
 //! A library entry with an `"interface": {"inputs": [r, ...], "output": r, "steps": {"base": n,
 //! "per_unit": n, "max": n}, "memory": "none" | "read_only"}` (`memory`: `none` if absent; `"window"` for an operation that reads only relative to a window; `"outputs": [r, r, ...]` in place of `output` for several results) is PROMOTED to an operation: the search may call it as one action
 //! `dst := L<j>(args)` (`j` counts promoted entries in order), executed by its own graph with that
@@ -43,7 +43,7 @@
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
 //! deterministic limits) and `plan.call_slots`
 //! (calls remembered per query, [`crate::cache`]; 0 if absent; changes no outcome), `library` (none if absent). The result gives the program as an ENTRY (nodes, frame,
-//! operations), as rule text when it has no calls (`null` otherwise), every query, and timings. The
+//! operations), every query, and timings. The
 //! result of the graph search (a request without `terms` or `budget`) also gives the size of the
 //! space it searched, the candidates for one node: `"space": {"actions": n, "controls": n,
 //! "blocks": n, "calls": n, "windowed_calls": n}` (`actions` counts instructions and all calls;
@@ -67,7 +67,7 @@ use program::entry;
 use qlm_alu::{AluOp, Limits};
 pub(crate) use qlm_program::capability::json::fields::{field, ints, limit, only, uint};
 use qlm_program::capability::json::{frame, id_of, operation, program_json};
-use qlm_program::graph::{GraphError, Operation};
+use qlm_program::graph::Operation;
 use serde_json::{json, Value};
 
 mod calls;
@@ -475,18 +475,9 @@ pub fn result_json(
     secs: f64,
 ) -> Result<Value, String> {
     let (calls, windowed_calls) = space.calls();
-    let program = match &a.program {
-        None => None,
-        Some(g) => {
-            let mut v = program_json(g, &task.frame)?;
-            v["rules"] = match g.to_rules() {
-                Ok(rules) => json!(rules.iter().map(ToString::to_string).collect::<Vec<_>>()),
-                Err(GraphError::HasCalls(_)) => Value::Null,
-                Err(e) => return Err(format!("{e:?}")),
-            };
-            Some(v)
-        }
-    };
+    let program = (a.program.as_ref())
+        .map(|g| program_json(g, &task.frame))
+        .transpose()?;
     Ok(json!({
         "found": program.is_some(),
         "program": program,

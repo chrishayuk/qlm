@@ -3,11 +3,11 @@
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::compose::relabel;
+use qlm_program::exec::{run, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
     WindowRegs,
 };
-use qlm_program::rules::run;
 use qlm_program::step::{Budget, Instr, Machine, Operand};
 use qlm_program::store::{Capacity, Reg, Store};
 
@@ -56,7 +56,7 @@ fn run_regs(g: &ProgramGraph, regs: &[i64], constants: [usize; 2]) -> Vec<Value>
         trace_bits: 1 << 30,
     };
     let mut m = Machine::new(store, Alu::new(Limits::bounded(1024, 4096)), budget);
-    run(&mut m, &g.to_rules().unwrap(), "start", &mut Vec::new()).unwrap();
+    run(&mut m, g, &mut Work::new(1 << 24)).unwrap();
     m.store().register_values().to_vec()
 }
 

@@ -62,9 +62,6 @@ fn acquires_repeated_addition() {
         program.nodes.len(),
         a.examples_used.len()
     );
-    for r in program.to_rules().unwrap() {
-        eprintln!("  {r}");
-    }
     // generalisation far beyond the examples, on the exact engine
     for (n, k) in [(100, 7), (1000, 9), (537, -3)] {
         let e = Example {

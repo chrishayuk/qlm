@@ -241,12 +241,6 @@ impl Store {
         self.bits
     }
 
-    /// Whether a register is read-only.
-    pub fn is_read_only(&self, reg: Reg) -> Result<bool, StoreError> {
-        self.check_reg(reg)?;
-        Ok(self.read_only[reg.0])
-    }
-
     fn check_reg(&self, reg: Reg) -> Result<(), StoreError> {
         if reg.0 < self.regs.len() {
             Ok(())
