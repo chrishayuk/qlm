@@ -2,17 +2,12 @@
 //! architecture and runs them in order; it adds no computation of its own beyond assembling
 //! the state x = [e_cur; r; f] (the arm's blocks).
 //!
-//! Layout: this module holds the model's parts and accessors; `load` (from a checkpoint),
-//! `routing` (addressing and routes), `execute` (the per-position code path, execution modes,
+//! Layout: this module holds the model's parts and accessors; `routing` (addressing and routes), `execute` (the per-position code path, execution modes,
 //! evaluation), `intervene` (counterfactuals on a recorded provenance).
 
 mod execute;
 mod identity;
 mod intervene;
-mod load;
-pub mod native_config;
-
-pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
 
 pub use identity::Derivation;
 

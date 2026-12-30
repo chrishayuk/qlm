@@ -1,6 +1,6 @@
 use super::super::{exact, heldout, UNKNOWN};
 use super::*;
-use qlm_format::sha256_hex;
+use crate::canonical::sha256_hex;
 use std::cell::Cell;
 use std::path::Path;
 

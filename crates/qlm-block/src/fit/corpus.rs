@@ -1,8 +1,8 @@
 //! Acquisition from prepared, whitespace-tokenized text. The source manifest
 //! and its two payloads are verified before any document is exposed. A story
 //! ID identifies one document across the supplied splits, never a referent.
+use crate::canonical::sha256_hex;
 use crate::spell::TextLayer;
-use qlm_format::sha256_hex;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},

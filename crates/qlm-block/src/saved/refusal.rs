@@ -68,10 +68,4 @@ macro_rules! content {
         fn from(e: $e) -> Self { Self::Content(e.to_string()) }
     })*};
 }
-content!(
-    String,
-    &str,
-    qlm_format::Error,
-    serde_json::Error,
-    std::num::TryFromIntError
-);
+content!(String, &str, serde_json::Error, std::num::TryFromIntError);

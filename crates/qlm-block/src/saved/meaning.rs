@@ -6,33 +6,41 @@ use crate::saved::{
     schema::name,
     Refusal, Result,
 };
-use crate::sections::{CompositionStage as Stage, COMPOSITION, FEATURES};
+use crate::sections::{names, CompositionStage as Stage, COMPOSITION, MEANINGS};
 
 /// The engine has no name for the meaning of the base model yet.
 pub const BASE: &str = "base/1";
-pub const PROGRAMS: &[&str] = &["capabilities", "capability_address", "execution_contracts"];
-pub const GRAPH_CALLS: &[&str] = &["graph_calls"];
-pub const STEP: &[&str] = &["steps"];
+pub const PROGRAMS: &[&str] = &[
+    names::CAPABILITIES,
+    names::CAPABILITY_ADDRESS,
+    names::EXECUTION_CONTRACTS,
+];
+pub const GRAPH_CALLS: &[&str] = &[names::GRAPH_CALLS];
+pub const STEP: &[&str] = &[names::STEPS];
 /// What it means that stages follow one another.
 pub const STAGES: &[&str] = &[COMPOSITION];
 
 /// The sections that a stage's node holds.
 pub fn of_stage(stage: Stage) -> &'static [&'static str] {
     match stage {
-        Stage::ExactMemory => &["exact_memory", "mixture"],
-        Stage::MaskTerms => &["mixture"],
-        Stage::Slots => &["slots"],
-        Stage::Spell => &["spell"],
-        Stage::NumericRead => &["numeric_read", "read_policy", "read_templates"],
-        Stage::Occurrences => &["occurrence_read"],
-        Stage::Clauses => &["clause_read"],
-        Stage::Selected => &["selected_read"],
+        Stage::ExactMemory => &[names::EXACT_MEMORY, names::MIXTURE],
+        Stage::MaskTerms => &[names::MIXTURE],
+        Stage::Slots => &[names::SLOTS],
+        Stage::Spell => &[names::SPELL],
+        Stage::NumericRead => &[
+            names::NUMERIC_READ,
+            names::READ_POLICY,
+            names::READ_TEMPLATES,
+        ],
+        Stage::Occurrences => &[crate::occurrence::NAME],
+        Stage::Clauses => &[crate::clause_read::NAME],
+        Stage::Selected => &[crate::selected_read::NAME],
     }
 }
 /// What this engine means by these sections.
 pub fn now(sections: &[&str]) -> Result<String> {
     let one = |s: &&str| {
-        let found = FEATURES.iter().find(|(name, _)| name == s);
+        let found = MEANINGS.iter().find(|(name, _)| name == s);
         found
             .map(|(_, meaning)| *meaning)
             .ok_or_else(|| format!("the engine has no {s}"))

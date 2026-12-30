@@ -242,7 +242,7 @@ pub(super) fn lower(
         // Session identity also depends on ordered occurrence uses.
         let mut h = ContentHasher::new("research/normalized-uses/1");
         h.id(id);
-        h.text(&qlm_format::canonical(&t.to_json()).map_err(|e| e.to_string())?);
+        h.text(&crate::canonical::canonical(&t.to_json())?);
         for v in &roles {
             h.text(match v {
                 View::Index => "index",

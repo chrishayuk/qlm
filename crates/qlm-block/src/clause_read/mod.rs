@@ -112,13 +112,6 @@ pub struct ClauseRead {
 }
 
 impl ClauseRead {
-    /// The policy a section's config states, without its arrays.
-    pub(crate) fn header(value: &Value) -> Option<Self> {
-        let read: Self = serde_json::from_value(value.clone()).ok()?;
-        // one spelling of each policy: a hashed manifest has no second form
-        (serde_json::to_value(&read).ok()? == *value && read.check_policy().is_ok()).then_some(read)
-    }
-
     fn check_policy(&self) -> Result<(), ReadError> {
         let vocab = self.width.saturating_sub(1);
         let rows = &self.cuts.rows;
