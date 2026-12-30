@@ -33,6 +33,7 @@ mod region;
 pub mod runs;
 pub mod sequence;
 mod validation;
+pub use validation::Watched;
 mod vocabulary;
 
 pub use dense::DenseRows;
@@ -295,7 +296,7 @@ impl Graph {
                 }
             }
         }
-        self.changed_attr(n);
+        self.changed_attr(n, t);
         let change = self.state.attrs.set(n, t, v).expect("checked nodes");
         self.mark_write();
         Ok(change)
