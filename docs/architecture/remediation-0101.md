@@ -33,6 +33,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-21 | A learned linear map as a step of the cycle, with its own row and column limits, refusal and matrix product | `qlm-block/src/cycle/dense.rs`, `cycle/{types,contract_error,search}.rs`, `maths.rs` | Written so that the cycle could also run dense transforms. No model declared one | none needed: a distribution step is the cycle's one dense computation | none | The full tests of `qlm-block`. No answer used it | **Deleted** the transform, its limits and `Matrix::{from_rows,row_times}`. A cycle configuration no longer hashes the two limits, so its semantics are `qlm.cycle.config/2` and every configuration id changes, with the derivation id of a numeric read | none: no production path ran it | in review |
 | K-22 | Two ways to run a step outside the bounded cycle (DB-3): `invoke_step`, with its own configuration, candidate record, required operand and writes to the goal, and `effects::apply` | `qlm-block/src/invoke/{step,enumerate}.rs`, `effects/mod.rs` | They came before the cycle. Python drove them until K-9, and after that only tests did | none needed: `cycle::InvokeTransform` and `cycle::EffectTransform` | none | The tests of addressing, binding, repetition, constants, refusal and eligibility now run the cycle's own transform (`tests/invoke.rs`). Two contracts ended with the entry: a step without writes, and an operand that every binding must use | **Deleted** both entries and two allowances of the structural register | none: no production path ran them | in review |
 | K-23 | Each Token's position in its sentence, stored a second time as an exact attribute, and a counter in `Document` that supplied it | `block.position` in `qlm-block/src/token_graph/mod.rs`, `cycle/writes/entry.rs`, `compose/document.rs` | The block read positions from it before the sentence relation held the order | `Graph::sentence_order`, over Knotrail's `chain` | none | The same test now checks each Token's place in its sentence's order. No production code read the attribute | **Deleted** the attribute, its writer and the counter, with eight accessors of the token order and the match relation that only tests used | one exact attribute fewer for every token | in review |
+| K-24 | The story's own copy of the model and policy that its session holds | `qlm-block/src/story/session.rs` | The story once built a new session for each sentence | none needed: `Session` is the one owner | none | The story, origin, sequence and composition tests | **Consolidated**: two fields and their clones deleted | none | in review |
 
 ### Python tests that no model could run
 
@@ -160,6 +161,51 @@ What is left of the old crate is live code in three parts. Nothing in it lacks a
 - **Occurrence runs** (`runs`: 401 lines). Language, not graph structure. It belongs with `occurrence`. Moving it retires
   nothing, so it waits for the review of the reads that use it.
 
+## The runtime mechanisms, audited
+
+Read from the code on 30 December 2026, on Knotrail 0.10.2. The question for each was whether it can be deleted, joined to
+another, or handed to Knotrail. K-21 to K-24 are what could go. The rest stays, for the reason and on the evidence given.
+
+| Id | What it decides | Outcome | Why, and on what evidence |
+|---|---|---|---|
+| L13 | A failed request, or an edit, rebuilds the session from its committed transitions | Retain | Every later position depends on the carried state, so a correction reruns them all. [Measured](#a-word-as-a-knotrail-session): Knotrail's correction is no cheaper than running every word again |
+| L14 | A declared order of steps reads only what an earlier step made | Retain | It checks a list once, when the model opens. There is no scheduler to replace |
+| L18 | Whether a node may still be used, through all that it depends on | Retain | Three rules (any, every, this revision) and a charge for each visit are the model's |
+| L21 | Whether a held Result answers the same call again | Retain | It compares operands and their revisions, and refuses two answers |
+| L23 | Which deferred bindings wake when a mention changes | Retain, blocked in Knotrail | The wake runs in the transaction that changed the mention. A Knotrail wait wakes at a later tick |
+| L25 | The wiring of a declared graph of two to six calls | Retain | Lowering of model data. It runs nothing |
+| L26 | What a call still waits for, and whether it may try again | Retain | The wait is an Event on the working graph, sealed to its producer, with its own allowance |
+| L30 | A new use is proved from the receipt of its own write | Retain | Without it, 7 of the 1,359 `qlm-block` tests fail: five that admit slot documents and edits, which exceed the standard allowance, one that counts admitted layouts (166 against 296), and one that checks what the proof covers |
+| L31 | The current versions found by one read are used through that read | Retain | It lives for one call. It is scratch, not state |
+| L32 | Which old version a full slot may drop | Retain | A retention rule of the model |
+| S01 | Which programs are still possible after each example | Retain | Exact search over program parts, not graph structure |
+| S04 | The same pure call is made once in a search | Retain | A call takes less time than Knotrail's session needs to examine an operation. The full logical work is still charged |
+| S05 | The order of the steps in an acquired program | Retain | It fixes the program's identity |
+| W11 | Which earlier words match, kept on the graph with their sources | Retain | A stale match is refused by name and prepared again. Accessors that only tests used are deleted |
+| W17 | A node already proved eligible stays so until an input changes | Retain for now | Measured in [What remains](#what-remains-of-the-graph-state). Its exit test stands |
+| Session caches | The distribution of the current position, before and inside a spelled word | Retain | One position only, dropped by the next word or any edit. The two have different lives |
+| `sequence` | The proven order of Tokens | Blocked on U-1 | Already on `chain` |
+| `journal`, `region` | One undo and one region over five stores | Blocked on U-2 | Already on `undo` and `rows` |
+| `difference` | The first difference between two graphs | Retain | The replay check and the document source use it in production |
+
+### A word as a Knotrail session
+
+A trial outside this repository ran one position's chain, eleven operations over a row of numbers, for 200 words: as a loop,
+and as a `compute` session with one tick for each word. The last row is the same bit for bit. Microseconds a word, Apple
+silicon, on a busy machine:
+
+| Row width | Loop | Session | Session, identity from one number |
+|---:|---:|---:|---:|
+| 4,000 | 27 to 30 | 285 to 291 | 76 |
+| 12,000 | 90 to 95 | 758 to 767 | 136 to 138 |
+
+Most of the cost is the identity of each value: Knotrail asks for it 13 to 16 times a word, and an honest one hashes
+the whole row. The last column breaks Knotrail's contract, and shows only where the time goes. Correcting the first word took
+24 ms at width 12,000, against 18 to 19 ms for the loop to run all 200 words again.
+
+There is a second difference. A push lets each step read what earlier steps wrote in the same push. An edit that a
+Knotrail operation makes is seen from the next tick. So QLM keeps its chain, and does not run a second one beside it.
+
 ## Totals
 
 Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`.
@@ -252,3 +298,15 @@ expected cost in time and memory.
   charged through the caller's budget. Node kinds and value types stay the caller's.
 - **It would retire** the workaround above and the invariants between the stores that QLM now maintains.
 - **Cost.** No more than today: one reversal for each edit, and a region close in proportion to the region.
+
+### U-6: an identity for a large value without hashing it
+
+- **Capability.** `compute::Operations::identity` must name a value by its content, and a session asks for it many times.
+  For a row of 12,000 numbers the hash costs more than the operation that made the row.
+- **QLM's use.** Every distribution step makes a new row of that size at each word.
+- **Workaround.** None. QLM runs its own chain.
+- **Proposed API.** Let an operation declare that it is a pure function of its inputs. The session then names the value by
+  the operation's version and the names of its inputs, and asks once.
+- **It would retire** nothing alone. With edits that later operations of the same tick can see, a trial of the
+  distribution chain (L14) and of replay (L13) could be repeated.
+- **Cost.** One hash of a few names for each operation, whatever the size of the value.
