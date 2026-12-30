@@ -211,3 +211,13 @@ pub(crate) fn sweep_columns<'py>(
     )?;
     Ok(o)
 }
+
+/// Token ids of a caller's integers; `what` names them in a refusal.
+pub(crate) fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
+    v.iter()
+        .map(|&t| {
+            u32::try_from(t)
+                .map_err(|_| PyValueError::new_err(format!("{what}: id {t} out of range")))
+        })
+        .collect()
+}

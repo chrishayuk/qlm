@@ -16,8 +16,7 @@ the architecture:
   effects: capabilities whose output is a new version of working-graph state;
 - ``qlm.block``: the embedding-native block's steps, sessions and checkpoints;
 - ``qlm.learn``: learning (readout fits, local credit, EM, counting), separate from inference;
-- ``qlm.observe``: a session's graph view, its edits and their refusals;
-- ``qlm.transitional``: the per-mechanism sessions the convergence will replace (no new private state there).
+- ``qlm.observe``: a session's graph view, its edits and their refusals.
 
 Build identity: ``qlm.ENGINE_REVISION`` is the source revision the engine was built from (``-dirty`` when a
 tracked file differed from it or ``crates/`` held an untracked file); ``qlm.ENGINE_BINARY`` is the absolute path of the loaded extension module
@@ -38,6 +37,6 @@ ENGINE_BINARY = _os.path.abspath(_engine_module.__file__)  # the loaded extensio
 __all__ = ["load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
            "__version__", "ENGINE_REVISION", "ENGINE_BINARY"]
 
-SUBMODULES = ("graph", "capabilities", "block", "learn", "observe", "transitional")
+SUBMODULES = ("graph", "capabilities", "block", "learn", "observe")
 
-from . import block, capabilities, graph, learn, observe, transitional  # noqa: E402,F401
+from . import block, capabilities, graph, learn, observe  # noqa: E402,F401

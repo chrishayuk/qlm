@@ -11,7 +11,6 @@
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
-//! - [`slots`]: frozen slot parameters (`SlotTables`).
 //! - [`spell`]: the open vocabulary (`SpellVocab`);
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
@@ -29,7 +28,7 @@
 //! The same library is the extension module `qlm` (a standalone `qlm.so`, the research layer's
 //! convention) and `qlm._engine` (inside the installable `qlm` package, whose submodules re-export
 //! it by architectural concept: `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`,
-//! `qlm.observe`, `qlm.transitional`).
+//! `qlm.observe`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -58,7 +57,6 @@ mod relevance_fit;
 mod sections;
 mod sections_native;
 mod sections_write;
-mod slots;
 mod spell;
 mod stamped;
 mod state;
@@ -104,7 +102,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     features::register(m)?;
     steps::register(m)?;
     exact::register(m)?;
-    slots::register(m)?;
     spell::register(m)?;
     text::register(m)?;
     sections::register(m)?;

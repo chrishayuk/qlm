@@ -195,8 +195,8 @@ and the Python section factory `slot_session` were removed.
 
 The Rust `ReadTables::mix` entry point for caller-supplied weights has
 been removed. Use the slot stage of a composed session to predict from
-the current document. `ReadTables::lam` and Python `SlotTables.lam`
-still inspect a checkpoint observation. The section format and the
+the current document. `ReadTables::lam`
+still inspects a checkpoint observation. The section format and the
 identity inputs are unchanged. See the [compiled rate table](architecture/selection.md#counted-weights-and-the-slot-decision).
 
 Version limits and identity policy belong in the composition's rules. The fixed boost remains readable as section

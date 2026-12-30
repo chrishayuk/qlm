@@ -1,20 +1,10 @@
 //! Bindings for the exact-context memory (qlm_block::exact): `ExactMemory`.
 
-use crate::args::err;
+use crate::args::{err, ids};
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_block as b;
 use std::sync::Arc;
-
-fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
-    v.iter()
-        .map(|&t| {
-            u32::try_from(t)
-                .map_err(|_| PyValueError::new_err(format!("{what}: id {t} out of range")))
-        })
-        .collect()
-}
 
 /// Exact-context count tables of orders 1..=order built from a token stream (int64 ids below
 /// `vocab`; separators such as END are ordinary tokens), read as an interpolated Kneser-Ney
@@ -24,7 +14,6 @@ fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
 /// from the document's Token nodes).
 #[pyclass(name = "ExactMemory", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyExactMemory {
-    /// Shared with the compositions that read it (`qlm.transitional.Composition`).
     pub(crate) inner: Arc<b::ExactMemory>,
 }
 

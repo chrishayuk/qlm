@@ -106,6 +106,8 @@ class OpenVocab:
         return out
 
     def decode(self, ids):
+        if any(t >= self.n_vocab for t in ids):
+            raise ValueError("an id that names nothing")
         base, spelled, cur = [], [], None
         for t in ids:
             t = int(t)
