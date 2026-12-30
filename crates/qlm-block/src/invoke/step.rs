@@ -1,15 +1,10 @@
 //! One step of the cycle: address capabilities, bind them to operands, execute, write.
 
-use super::bind::BindTable;
 use super::constant::is_constant;
-use super::enumerate::{candidates, Enumerate};
-#[cfg(doc)]
-use super::keys::CountedKeys;
 use crate::cycle::selection::{is_eligible, EligibilityError};
 use crate::cycle::DefinitionError;
-use crate::cycle::{apply_writes, check_operand, join_scoped, GraphWrite, Place};
 use crate::effects::is_state_node;
-use crate::quantity::graph::{result_writes, QuantityTypes};
+use crate::quantity::graph::QuantityTypes;
 use crate::quantity::{Domain, Transform};
 use crate::slots::is_current;
 use crate::state::NodeId;
@@ -325,42 +320,11 @@ pub enum Bindings {
     WithRepetition,
 }
 
-/// The step's bounds and switches.
-#[derive(Clone, Debug, PartialEq)]
-pub struct InvokeConfig {
-    /// Capabilities considered, best first by the address, among those the state admits.
-    pub top_caps: usize,
-    /// Operands considered (refused beyond: the caller states the bound).
-    pub max_operands: usize,
-    /// Bindings enumerated per capability (refused beyond), in either [`Bindings`] mode.
-    pub max_bindings: usize,
-    /// Whether an operand may fill several slots of one binding.
-    pub bindings: Bindings,
-    /// An operand every binding must use (the previous step's result, to chain).
-    pub require: Option<NodeId>,
-    /// Write the candidates as Result nodes (off: the "graph writes disabled" control).
-    pub write: bool,
-}
-
 /// A node a capability may read, with the features binding scores it by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Operand {
     pub node: NodeId,
     pub feats: Vec<String>,
-}
-
-/// One executed candidate of a step.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StepCandidate {
-    /// Index into the offered capabilities.
-    pub cap: usize,
-    /// The operand nodes bound to its slots, in slot order.
-    pub operands: Vec<NodeId>,
-    pub value: Value,
-    /// Probability among the step's candidates.
-    pub prob: f64,
-    /// Its Result node, when written.
-    pub node: Option<NodeId>,
 }
 
 /// One whole-graph operand population for invocation, features and addressing.
@@ -499,126 +463,6 @@ pub fn state_features_of(
         f.push("state:ratio-values".into());
     }
     f
-}
-
-/// One step: given the address's log-scores of the capabilities (`address[i]` for `caps[i]`, from
-/// any scorer: [`CountedKeys::log_posterior`] over graph features, or another), filter by arity,
-/// domain and definedness, bind (`bind`), execute, and write. Candidates are returned most probable
-/// first.
-#[allow(clippy::too_many_arguments)]
-pub fn invoke_step(
-    g: &mut Graph,
-    t: &QuantityTypes,
-    goal: NodeId,
-    caps: &[Invocable],
-    address: &[f64],
-    bind: &BindTable,
-    ops: &[Operand],
-    cfg: &InvokeConfig,
-    alu: &Alu,
-) -> Result<Vec<StepCandidate>, String> {
-    if address.len() != caps.len() {
-        return Err(format!(
-            "{} address scores for {} capabilities",
-            address.len(),
-            caps.len()
-        ));
-    }
-    if address.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return Err("an address score is NaN or +inf".into());
-    }
-    if cfg.write && g.kind(goal).is_none() {
-        return Err(format!("goal {goal} is not a node"));
-    }
-    if cfg.write && crate::quantity::graph::has_numeric_read(g, t, goal) {
-        return Err("a direct invocation cannot append to a numeric read".into());
-    }
-    if ops.len() > cfg.max_operands {
-        return Err(format!(
-            "{} operands, at most {}",
-            ops.len(),
-            cfg.max_operands
-        ));
-    }
-    let offers = caps
-        .iter()
-        .map(Invocable::checked_offer)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    let values: Vec<Value> = (ops.iter())
-        .map(|o| {
-            // A caller may retain operands across expiry or an edit.
-            check_operand(g, o.node).map_err(|e| format!("ineligible operand: {e}"))?;
-            g.attr(o.node, t.value)
-                .cloned()
-                .ok_or(format!("operand {} has no value", o.node))
-        })
-        .collect::<Result<_, _>>()?;
-    let require = cfg.require.map(|r| [r]);
-    let e = Enumerate {
-        top_caps: cfg.top_caps,
-        max_bindings: cfg.max_bindings,
-        bindings: cfg.bindings,
-        require: require.as_ref().map(|r| &r[..]),
-        allowance: u64::MAX,
-    };
-    let mut out: Vec<StepCandidate> = (candidates(&offers, address, bind, ops, &values, &e, alu)
-        .map_err(|e| e.to_string())?)
-    .found
-    .into_iter()
-    .map(|(c, _)| c)
-    .collect();
-    if cfg.write {
-        let e = |e: crate::state::StateError| format!("{e:?}");
-        // Every write is checked before the first, so a refusal leaves the graph unchanged.
-        if let Some(c) = out.iter().find(|c| !c.prob.is_finite()) {
-            return Err(format!("candidate probability {} is not finite", c.prob));
-        }
-        let widest = out.iter().map(|c| c.operands.len()).max().unwrap_or(0);
-        // the current scope's budgets: inside a region, the region's
-        let b = g.scope_budgets().map_err(e)?;
-        if widest > b.max_edges {
-            return Err(format!("{widest} operands, at most {} edges", b.max_edges));
-        }
-        // one list per candidate (its Result and the goal's candidate edge), joined and checked as one: a refusal
-        // writes nothing
-        let candidate = g.types.name(t.candidate).to_string();
-        let lists: Vec<Vec<GraphWrite>> = (out.iter())
-            .map(|c| {
-                let cap = &caps[c.cap];
-                let prov = crate::quantity::supplied::provenance(cap)?;
-                let mut w = result_writes(
-                    g,
-                    (t.value, t.derived_from),
-                    c.value.clone(),
-                    &c.operands,
-                    prov,
-                );
-                w.push(Invocable::producer(offers[c.cap].id));
-                if cap.contract.is_some() {
-                    let args: Vec<_> = c
-                        .operands
-                        .iter()
-                        .map(|&n| g.attr(n, t.value).expect("checked operand").clone())
-                        .collect();
-                    w.extend(cap.check_write(&args, &c.value));
-                }
-                w.push(GraphWrite::Edge {
-                    from: Place::Node(goal),
-                    relation: candidate.clone(),
-                    to: Place::New(0),
-                    weight: c.prob,
-                });
-                Ok::<_, String>(w)
-            })
-            .collect::<Result<_, _>>()?;
-        let w = join_scoped(lists.iter().map(Vec::as_slice)).map_err(|x| x.to_string())?;
-        let applied = apply_writes(g, None, &w).map_err(|x| x.to_string())?;
-        for (c, n) in out.iter_mut().zip(&applied.nodes) {
-            c.node = Some(n.1);
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

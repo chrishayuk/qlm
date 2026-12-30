@@ -60,9 +60,8 @@ as an AddressTable node.
     class A), fitted by `fit_capability_address(records, smoothing, families)` from records of successful
     derivations (`records_from_chain` over the cycle's Accepted chains, or `records_from_steps` over supplied
     traces). Deterministic and content-addressed (`content_id`, a checked JSON form with its id);
-  - *selection*: the scores enter `InvokeTransform` (`cycle_scorer`) or `invoke_step` (`score_graph`), which keep the
-    `top_caps` best and weight the candidates; `CapabilityNodes` is the same scorer as an `Address`. The caller-vector
-    path is unchanged.
+  - *selection*: the scores enter `InvokeTransform` (`cycle_scorer`), which keeps the `top_caps` best and weights the
+    candidates; `CapabilityNodes` is the same scorer as an `Address`.
   - *evidence* (engine tests on MID-CURRICULUM-001's library, 32 callable candidates, `tests/capability_address.rs`):
     fitted from 471 steps of the Accepted chains of 8 two-step training programs, the capability each held-out
     derivation used ranks 4.8 on held-out inputs of the same programs (uniform 16.5; top-3 0.61 against 0.47 with

@@ -248,7 +248,6 @@ fn one_expired_branch_does_not_abort_its_live_sibling() {
 #[test]
 fn saved_proposals_cannot_consume_a_superseded_mention() {
     use qlm_block::capability_address::{fit_capability_address, CapabilityRecord};
-    use qlm_block::invoke::{invoke_step, InvokeConfig, Operand};
     use qlm_block::slots::{is_current, supersede, NotCurrentCause};
     let caps = caps(&["arithmetic.add"]);
     let alu = alu();
@@ -318,32 +317,6 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
             table.score_partial(&g, &t.quantity, None, &at, &caps),
             Err(stale.clone())
         );
-        // the standalone step refuses an operand its caller kept, too
-        let kept = [old, other].map(|node| Operand {
-            node,
-            feats: vec![],
-        });
-        let step = InvokeConfig {
-            top_caps: 1,
-            max_operands: 2,
-            max_bindings: 2,
-            bindings: Bindings::Distinct,
-            require: None,
-            write: false,
-        };
-        let refused = invoke_step(
-            &mut g,
-            &t.quantity,
-            other,
-            &caps,
-            &[0.0],
-            &bind,
-            &kept,
-            &step,
-            &alu,
-        )
-        .unwrap_err();
-        assert!(refused.contains(&stale.to_string()), "{refused}");
         assert_eq!(fingerprint(&g), before);
         assert_eq!(value(&g, &t, old), Some(3), "history stays readable");
         // controls: a derivation that never read it proposes what it did, and the new version is an operand

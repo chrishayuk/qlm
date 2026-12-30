@@ -3,7 +3,10 @@
 #![allow(dead_code)]
 
 use qlm_alu::{Alu, AluOp, Limits};
-use qlm_block::effects::{observe, Bounds, EffectTypes, State};
+use qlm_block::effects::{
+    apply_versions_counted, current_node, observe, Applied, Bounds, EffectCapability, EffectNumber,
+    EffectTypes, Refusal, State,
+};
 use qlm_block::state::NodeId;
 use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_program::effect::Term;
@@ -66,6 +69,24 @@ pub fn entities(g: &mut Graph, t: &EffectTypes, before: &[State]) -> Vec<NodeId>
             e
         })
         .collect()
+}
+
+/// `cap` on the entities' current states.
+pub fn apply(
+    g: &mut Graph,
+    t: &EffectTypes,
+    cap: &EffectCapability,
+    entities: &[NodeId],
+    n: impl Into<EffectNumber>,
+    bounds: Bounds<'_>,
+) -> Result<Applied, Refusal> {
+    let current = (entities.iter())
+        .map(|&e| match g.kind(e) {
+            Some(NodeKind::Entity) => current_node(g, t, e).map_err(Refusal::State),
+            _ => Ok(None),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    apply_versions_counted(g, t, cap, entities, &current, n, bounds, &mut 0)
 }
 
 pub fn app(op: AluOp, a: Term, b: Term) -> Term {

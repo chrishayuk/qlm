@@ -181,9 +181,8 @@ The earlier open questions (versioning budgets, role binding, crate placement) a
 
 ## Under the cycle
 
-`effects::apply_versions_counted` is `apply` at caller-given state versions (one per role) instead of the current
-ones, with the event's number optional. The cycle's effect transform ([cycle.md](cycle.md)) uses it so each derivation
-reads and extends its own version of an entity's state, and records which version it read in its template. `apply` is
-`apply_versions_counted` at the current versions; its behaviour is unchanged. It reports the steps the programs used
+`effects::apply_versions_counted` is the one entry that applies an effect. Its caller gives the state version each role
+reads, and the event's number is optional. The cycle's effect transform ([cycle.md](cycle.md)) uses it so each derivation
+reads and extends its own version of an entity's state, and records which version it read in its template. It reports the steps the programs used
 even when the application is refused, so the cycle charges refused work. A state version is not a problem quantity: `effects::is_state_node` (a `state_of` edge) is
 excluded from `invoke::operands`, `invoke::state_features` and `CapabilityAddress::score_graph`.

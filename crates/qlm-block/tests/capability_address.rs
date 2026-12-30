@@ -10,7 +10,7 @@ mod cycle_support;
 use cycle_support::*;
 use qlm_block::capability_address::*;
 use qlm_block::cycle::*;
-use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, Invocable, InvokeConfig};
+use qlm_block::invoke::{operands, BindTable, Bindings};
 use qlm_block::reads::Address;
 use qlm_block::state::NodeId;
 use qlm_block::state::{Graph, NodeKind};
@@ -594,49 +594,15 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
 }
 
 #[test]
-fn the_caller_vector_path_is_unchanged_and_the_graph_scores_feed_invoke_step() {
-    // invoke_step with the graph-addressed vector is invoke_step with that vector given by the caller
+fn a_whole_graph_and_a_derivation_with_no_step_score_alike() {
     let lib = model_library();
     let table = fitted(false);
-    let cfg = InvokeConfig {
-        top_caps: 3,
-        max_operands: 16,
-        max_bindings: 64,
-        bindings: Bindings::Distinct,
-        require: None,
-        write: true,
-    };
-    let bind = BindTable::new(0.5).unwrap();
-    let step = |scores: Option<&[f64]>| {
-        let mut t = task(&lib, &[5]);
-        let types = t.t.quantity;
-        let ops = operands(&t.g, &types, &|_| vec![]).unwrap();
-        let s = match scores {
-            Some(s) => s.to_vec(),
-            None => table
-                .score_graph(&t.g, &types, Some(t.goal), &t.cands.caps)
-                .unwrap(),
-        };
-        let caps: Vec<Invocable> = t.cands.caps.clone();
-        let out = invoke_step(
-            &mut t.g,
-            &types,
-            t.goal,
-            &caps,
-            &s,
-            &bind,
-            &ops,
-            &cfg,
-            &alu(),
-        )
-        .unwrap();
-        (out, fingerprint(&t.g), s)
-    };
-    let (a, ga, s) = step(None);
-    let (b, gb, _) = step(Some(&s));
-    assert_eq!(a, b);
-    assert_eq!(ga, gb);
-    assert!(!a.is_empty());
+    let t = task(&lib, &[5]);
+    let (types, caps) = (t.t.quantity, &t.cands.caps);
+    let at = counted::start(&t.inputs, &t.consts);
+    let whole = table.score_graph(&t.g, &types, Some(t.goal), caps).unwrap();
+    let derivation = table.score_partial(&t.g, &types, Some(t.goal), &at, caps);
+    assert_eq!(derivation, Ok(whole));
 }
 
 #[test]

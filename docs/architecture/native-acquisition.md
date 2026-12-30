@@ -79,7 +79,7 @@ a hand-built relationship alone leaves this test open.
 * `compose/session/reads.rs::stack_recorded` starts at the story distribution and
   executes ordered steps. `exact/operator.rs::context` reads live Token nodes directly.
   `mix.rs::log_linear_recorded` uses the shared reduction. The full decision contract
-  remains open. `cycle/writes.rs::entity`, `invoke/step.rs::invoke_step`,
+  remains open. `cycle/writes.rs::entity`,
   `effects/mod.rs::apply_versions_counted` and direct graph mutations remain.
 * `compose/numeric_step/frame_state.rs:248` reconstructs a tokenised frame, distinguishing
   recorded, pending and text segments. `quantity/holders.rs` checks supplied evidence.

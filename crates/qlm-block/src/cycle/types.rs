@@ -88,7 +88,7 @@ pub enum Verdict {
     Reject,
 }
 
-/// The invoke transform's per-step bounds (as [`crate::invoke::InvokeConfig`]).
+/// The invoke transform's per-step bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvokeBounds {
     pub top_caps: usize,

@@ -9,7 +9,7 @@ mod effects_support;
 
 use effects_support::*;
 use qlm_alu::AluOp;
-use qlm_block::effects::{apply, current_state, Applied, EffectCapability, Refusal, State};
+use qlm_block::effects::{current_state, Applied, EffectCapability, Refusal, State};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::modes::Mode as Execution;
 use qlm_synth::task::{Frame, Task, Vocabulary};

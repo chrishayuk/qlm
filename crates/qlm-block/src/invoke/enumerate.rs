@@ -1,20 +1,18 @@
 //! The candidates of one invocation step: filter by arity, domain and definedness, bind, execute, score. The one
-//! implementation behind [`super::invoke_step`] and the cycle's invoke transform (`crate::cycle::InvokeTransform`).
+//! implementation, used by the cycle's invoke transform (`crate::cycle::InvokeTransform`).
 
 use super::bind::BindTable;
-use super::step::{Bindings, CheckedOffer, Operand, StepCandidate};
+use super::step::{Bindings, CheckedOffer, Operand};
 use crate::cycle::selection::{normalise_log, normalise_with_prior};
 use crate::cycle::LimitError;
 use crate::state::NodeId;
 use qlm_alu::{Alu, Value};
 
-/// The enumeration's bounds and switches (see [`super::InvokeConfig`]).
-pub(crate) struct Enumerate<'a> {
+/// The enumeration's bounds (see [`crate::cycle::InvokeBounds`]).
+pub(crate) struct Enumerate {
     pub top_caps: usize,
     pub max_bindings: usize,
     pub bindings: Bindings,
-    /// Every binding must use at least one of these nodes (`None`: no requirement).
-    pub require: Option<&'a [NodeId]>,
     /// Steps all the definedness executions may use together (`u64::MAX`: only each capability's own bound).
     pub allowance: u64,
 }
@@ -79,9 +77,19 @@ fn bindings(
     }
 }
 
+/// One capability bound to operands on which it is defined.
+pub(crate) struct Candidate {
+    /// Index into the offered capabilities.
+    pub cap: usize,
+    /// The operand nodes bound to its slots, in slot order.
+    pub operands: Vec<NodeId>,
+    /// Its log-probability among the step's candidates.
+    pub log_prob: f64,
+}
+
 /// What [`candidates`] found, and the work it did.
 pub(crate) struct Found {
-    pub found: Vec<(StepCandidate, f64)>,
+    pub found: Vec<Candidate>,
     /// Steps the definedness executions used.
     pub work: u64,
     /// `allowance` ran out: enumeration stopped early, `found` is incomplete.
@@ -90,8 +98,8 @@ pub(crate) struct Found {
     pub unexamined: usize,
 }
 
-/// The executed candidates with their log-probabilities, most probable first (ties: capability index, then binding order), with `prob`
-/// normalised over them and `node` unset. `values[i]` is `ops[i]`'s value; `address[i]` scores `caps[i]`
+/// The defined candidates, most probable first (ties: capability index, then binding order), their probabilities
+/// normalised over them. `values[i]` is `ops[i]`'s value; `address[i]` scores `caps[i]`
 /// (−∞ masks it). The caller has checked the address, the operands and the capabilities. Every execution is
 /// charged against `e.allowance`; when it runs out, enumeration stops and the result says so.
 pub(crate) fn candidates(
@@ -100,15 +108,15 @@ pub(crate) fn candidates(
     bind: &BindTable,
     ops: &[Operand],
     values: &[Value],
-    e: &Enumerate<'_>,
+    e: &Enumerate,
     alu: &Alu,
 ) -> Result<Found, LimitError> {
     let (mut work, mut spent) = (0u64, false);
     let lp = address;
     let mut order: Vec<usize> = (0..caps.len()).collect();
     order.sort_by(|&a, &b| lp[b].total_cmp(&lp[a]).then(a.cmp(&b)));
-    // (cap, binding, value, log P(cap) + log P(binding | cap))
-    let mut cands: Vec<(usize, Vec<usize>, Value, f64)> = Vec::new();
+    // (cap, binding, log P(cap) + log P(binding | cap))
+    let mut cands: Vec<(usize, Vec<usize>, f64)> = Vec::new();
     let mut taken = 0;
     // a capability is eligible when its arity is met and the caller did not mask it (-inf, a declared exclusion)
     let eligible = |c: usize| {
@@ -131,13 +139,8 @@ pub(crate) fn candidates(
         }
         let mut perms = Vec::new();
         bindings(ops.len(), k, e.bindings, e.max_bindings, &mut perms)?;
-        let mut mine: Vec<(Vec<usize>, Value, f64)> = Vec::new();
+        let mut mine: Vec<(Vec<usize>, f64)> = Vec::new();
         for p in perms {
-            if let Some(r) = e.require {
-                if !p.iter().any(|&i| r.contains(&ops[i].node)) {
-                    continue;
-                }
-            }
             let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
             let left = e.allowance - work;
             let cap = caps[c].capability();
@@ -147,15 +150,15 @@ pub(crate) fn candidates(
                 spent = true;
                 break;
             }
-            let Some(v) = v else {
+            if v.is_none() {
                 continue;
-            };
+            }
             let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
             let s = bind.score(c, &per);
             if s == f64::NEG_INFINITY {
                 continue; // the binding table excludes it
             }
-            mine.push((p, v, s));
+            mine.push((p, s));
         }
         if spent {
             break;
@@ -164,31 +167,20 @@ pub(crate) fn candidates(
             continue; // the state admits no binding: not proposed
         }
         taken += 1;
-        let mut scores: Vec<_> = mine.iter().map(|m| m.2).collect();
+        let mut scores: Vec<_> = mine.iter().map(|m| m.1).collect();
         normalise_with_prior(&mut scores, Some(lp[c]), false);
-        cands.extend(
-            mine.into_iter()
-                .zip(scores)
-                .map(|((p, v, _), s)| (c, p, v, s)),
-        );
+        cands.extend(mine.into_iter().zip(scores).map(|((p, _), s)| (c, p, s)));
     }
-    let mut scores: Vec<_> = cands.iter().map(|c| c.3).collect();
+    let mut scores: Vec<_> = cands.iter().map(|c| c.2).collect();
     normalise_log(&mut scores);
-    let mut out: Vec<(StepCandidate, f64)> = cands
-        .into_iter()
-        .zip(scores)
-        .map(|((cap, p, value, _), s)| {
-            let c = StepCandidate {
-                cap,
-                operands: p.iter().map(|&i| ops[i].node).collect(),
-                value,
-                prob: s.exp(),
-                node: None,
-            };
-            (c, s)
+    let mut out: Vec<Candidate> = (cands.into_iter().zip(scores))
+        .map(|((cap, p, _), log_prob)| Candidate {
+            cap,
+            operands: p.iter().map(|&i| ops[i].node).collect(),
+            log_prob,
         })
         .collect();
-    out.sort_by(|(a, _), (b, _)| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));
+    out.sort_by(|a, b| (b.log_prob.exp().total_cmp(&a.log_prob.exp())).then(a.cap.cmp(&b.cap)));
     Ok(Found {
         found: out,
         work,
