@@ -196,22 +196,6 @@ pub(crate) fn sound<T: Number>(values: &[T]) -> Result<()> {
         Some(i) => Err(format!("number {i} of a table is not finite").into()),
     }
 }
-/// The same, where the width is the table's own: every row has as many numbers.
-pub fn read_any_width(
-    saved: &Revision<'_>,
-    table: Id,
-    shape: Shape,
-    words: Words<'_>,
-) -> Result<Vec<f64>> {
-    let size = |id| Ok(field(&saved.any(id)?, name::VALUES, bytes)?.len());
-    let all = saved
-        .uses(table, role::BLOCK)?
-        .into_iter()
-        .map(size)
-        .sum::<Result<usize>>()?;
-    let rows = field(&saved.any(table)?, name::ROWS, uint)?;
-    read(saved, table, shape, words, all / f64::SIZE / rows.max(1))
-}
 /// A yes or no for each row.
 pub fn write_mask(draft: &mut Draft, shape: Shape, words: Words<'_>, mask: &[bool]) -> Result<Id> {
     write(

@@ -31,7 +31,7 @@ fn require(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<(),
 }
 
 fn current_node(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<bool, Refusal> {
-    crate::slots::versions::not_current_charged(g, n, |scratch| visit(1, scratch))
+    crate::versions::not_current_charged(g, n, |scratch| visit(1, scratch))
         .map(|v| v.is_none())
         .map_err(Refusal::Eligibility)
 }
@@ -66,12 +66,6 @@ pub(crate) struct ObservedHead {
 }
 
 impl ObservedHead {
-    pub(crate) fn owner(self) -> NodeId {
-        self.owner
-    }
-    pub(crate) fn revision(self) -> Option<NodeId> {
-        self.pin
-    }
 
     pub(crate) fn history<E: From<IdentityReadError>>(
         g: &Graph,
@@ -145,15 +139,6 @@ pub(crate) struct ValidEndpoint<'g> {
 }
 
 impl<'g> Current<'g> {
-    pub(crate) fn verified_owner(&self) -> ObservedHead {
-        ObservedHead {
-            owner: self.owner,
-            pin: self.pin,
-        }
-    }
-    pub(crate) fn candidates(&self) -> &[super::Candidate] {
-        &self.choices
-    }
     pub(crate) fn target(
         self,
         prior: &mut Option<ValidEndpoint<'g>>,

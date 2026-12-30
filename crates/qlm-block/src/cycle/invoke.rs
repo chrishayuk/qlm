@@ -140,7 +140,7 @@ impl ResultBound {
 }
 
 /// Whether node `n`, given to an application, may still supply it: a Result must be eligible
-/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). The one check
+/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::versions::is_current`]). The one check
 /// of operands a caller kept (a derivation's, a saved proposal's).
 pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
     use crate::state::NodeKind;
@@ -151,7 +151,7 @@ pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::Scorer
         {
             Err(super::ScorerError::IneligibleResult { node })
         }
-        Some(NodeKind::Quantity) => match crate::slots::not_current(g, node) {
+        Some(NodeKind::Quantity) => match crate::versions::not_current(g, node) {
             Some(cause) => Err(super::ScorerError::NotCurrent { node, cause }),
             None => Ok(()),
         },

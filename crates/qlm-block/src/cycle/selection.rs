@@ -54,7 +54,6 @@
 //! **Deletion condition:** the models in use are saved without them and pass the zero-difference gate.
 
 mod lifetime;
-pub(crate) use lifetime::committed_dependant;
 mod membership;
 pub use membership::Admission;
 pub(crate) use membership::Members;
@@ -67,13 +66,13 @@ mod eligibility;
 mod two_step;
 use super::{GraphWrite, Place};
 use crate::mix::Floor;
-use crate::slots::NotCurrentCause;
+use crate::versions::NotCurrentCause;
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 use eligibility::is_true;
 #[cfg(test)]
 pub(super) use eligibility::verify_writes;
-pub(crate) use eligibility::{apply_verified, checked_value};
+pub(crate) use eligibility::apply_verified;
 pub use eligibility::{ineligibility, is_eligible, is_held, EligibilityError, Ineligible, Visit};
 pub(crate) use eligibility::{ineligibility_charged, Eligibility};
 use qlm_alu::Value;
@@ -129,7 +128,7 @@ pub enum Requires {
     /// Only the identity was used. The revision pin, not an unrelated
     /// prediction made before observing this Token, is a value dependency.
     Revision,
-    /// Every target is current ([`crate::slots::is_current`]) and eligible.
+    /// Every target is current ([`crate::versions::is_current`]) and eligible.
     Every,
     /// At least one target is eligible.
     Any,
@@ -442,19 +441,6 @@ pub fn expire(
             .map(|e| e.dst)
             .collect();
         let candidates = g.edges(goal, candidate);
-        // Position references belong to the complete ordered offer. Once
-        // the last holder releases it only the asked subset may survive.
-        let parents = crate::quantity::graph::uses::PARENTS;
-        if g.types
-            .get(parents)
-            .is_some_and(|r| g.attr(goal, r).is_some())
-        {
-            w.push(GraphWrite::Attr {
-                at: Place::Node(goal),
-                name: parents.into(),
-                value: Value::Bool(false),
-            });
-        }
         for n in lifetime::retiring(g, goal, candidate, &candidates, kept) {
             w.push(GraphWrite::Attr {
                 at: Place::Node(n),

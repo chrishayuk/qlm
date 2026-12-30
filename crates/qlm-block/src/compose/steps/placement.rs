@@ -6,13 +6,13 @@ use super::*;
 pub const BASE: &str = "prediction/base";
 
 /// One entry of a composition's order (model data): a stage of its configuration (by index, in the
-/// configuration's order), a distribution step, or the place of the open vocabulary and the reads above it.
-/// What follows [`Entry::OpenVocabulary`] applies to the complete distribution, at a word start only.
+/// configuration's order), a distribution step, or the end of the stages. What follows [`Entry::End`] applies to the
+/// complete distribution.
 #[derive(Clone, Debug)]
 pub enum Entry {
     Stage(usize),
     Step(PlacedStep),
-    OpenVocabulary,
+    End,
 }
 
 /// The stages in their configured order with no step among them: the order of a composition that lists none.
@@ -21,7 +21,7 @@ pub fn stages_only(stages: usize) -> Vec<Entry> {
 }
 
 /// The order of a composition with `stages` stages and `steps`, each standing after that many stages (`None`:
-/// on the complete distribution, above the open vocabulary). Steps at the same place keep the order given.
+/// on the complete distribution). Steps at the same place keep the order given.
 pub fn order_of(
     stages: usize,
     steps: impl IntoIterator<Item = (Option<usize>, PlacedStep)>,
@@ -48,7 +48,7 @@ pub fn order_of(
         order.extend(here.into_iter().map(Entry::Step));
     }
     if !complete.is_empty() {
-        order.push(Entry::OpenVocabulary);
+        order.push(Entry::End);
         order.extend(complete.into_iter().map(Entry::Step));
     }
     Ok(order)
@@ -63,13 +63,13 @@ pub fn steps_of(order: &[Entry]) -> impl Iterator<Item = &PlacedStep> {
 }
 
 /// Checks an order of a composition with `stages` stages: every stage once, in the configuration's order; the
-/// open vocabulary's place at most once, after them.
+/// end at most once, after them.
 pub fn check_order(order: &[Entry], stages: usize) -> Result<(), String> {
     let (mut next, mut open) = (0, false);
     for e in order {
         match e {
             Entry::Stage(_) if open => {
-                return Err("the order lists a stage after the open vocabulary's place".into())
+                return Err("the order lists a stage after the end".into())
             }
             Entry::Stage(i) if *i == next => next += 1,
             Entry::Stage(i) => {
@@ -77,10 +77,10 @@ pub fn check_order(order: &[Entry], stages: usize) -> Result<(), String> {
                     "the order lists stage {i} where stage {next} stands"
                 ))
             }
-            Entry::OpenVocabulary if open => {
-                return Err("the order lists the open vocabulary's place twice".into())
+            Entry::End if open => {
+                return Err("the order lists the end twice".into())
             }
-            Entry::OpenVocabulary => open = true,
+            Entry::End => open = true,
             Entry::Step(_) => {}
         }
     }
@@ -108,15 +108,6 @@ pub struct PlacedStep {
     pub op: StepOperator,
 }
 
-/// What a step's read phase needs from its session: the derivation policy (the session's, a caller's choice; None: the
-/// session has none, and a read that needs one makes nothing), whether every frame's derivations run whatever the
-/// gate's weight, and how many reads the phase made (it adds to `made`).
-pub struct StepReads<'a> {
-    pub policy: Option<&'a mut dyn crate::compose::numeric::ReadPolicy>,
-    pub every: bool,
-    pub made: usize,
-}
-
 /// The read phase of the steps in `range` (address, select, write: a step that reads a word start makes its read on
 /// the graph, once per word start), before any of them transforms the distribution. The one place a step's read is
 /// made: a session's distribution (through [`run`]) and its push both come here. True when it wrote to the graph.
@@ -124,7 +115,6 @@ pub fn make_reads(
     g: &mut Graph,
     order: &[PlacedStep],
     range: std::ops::Range<usize>,
-    reads: &mut StepReads<'_>,
 ) -> Result<bool, String> {
     if let Some((i, s)) = (order.iter().enumerate())
         .find(|(i, s)| !range.contains(i) && s.op.operator().reads_word_start())
@@ -137,7 +127,7 @@ pub fn make_reads(
     }
     let before = g.dense_values();
     for s in &order[range] {
-        reads.made += usize::from(s.op.operator().read(g, reads)?);
+        s.op.operator().read(g)?;
     }
     Ok(g.dense_values() != before)
 }
@@ -146,7 +136,7 @@ pub fn make_reads(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlacementError {
     /// A step with a word-start read phase ([`crate::cycle::Operator::reads_word_start`]) stands outside the place
-    /// whose reads the session makes (above the open vocabulary, below the steps on the complete distribution).
+    /// whose reads the session makes (among the stages).
     ReadOutsideReadPlace { step: String, at: usize },
     /// The steps with a read phase are not one run of the order.
     ReadsNotContiguous { first: usize, gap: usize },
@@ -157,8 +147,7 @@ impl std::fmt::Display for PlacementError {
         match self {
             PlacementError::ReadOutsideReadPlace { step, at } => write!(
                 f,
-                "step '{step}' (at {at}) has a word-start read: only a step above the open vocabulary and below \
-                 the complete distribution can"
+                "step '{step}' (at {at}) has a word-start read: only a step among the stages can"
             ),
             PlacementError::ReadsNotContiguous { first, gap } => write!(
                 f,
@@ -185,8 +174,8 @@ pub fn read_place(order: &[PlacedStep]) -> Result<std::ops::Range<usize>, Placem
     }
 }
 
-/// Refuses steps with a word-start read in `steps` (placed where the session makes no reads: below the open
-/// vocabulary, or on the complete distribution), naming the first with its place in the order (`offset` + its index).
+/// Refuses steps with a word-start read in `steps` (placed where the session makes no reads: on the complete
+/// distribution), naming the first with its place in the order (`offset` + its index).
 pub fn refuse_reads(steps: &[PlacedStep], offset: usize) -> Result<(), PlacementError> {
     match (steps.iter().enumerate()).find(|(_, s)| s.op.operator().reads_word_start()) {
         Some((i, s)) => Err(PlacementError::ReadOutsideReadPlace {

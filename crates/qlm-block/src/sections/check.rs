@@ -6,15 +6,13 @@ const INVALID_CLAUSES: &str = "invalid clause read policy";
 const INVALID_SELECTED: &str = "invalid selected read policy";
 
 impl Sections {
-    /// Whether a composition leaves the model's programs unused: neither its occurrence read nor its numeric read runs
-    /// one, and there is no fitted address by which a caller chooses one. Programs with no composition are what graph
+    /// Whether a composition leaves the model's programs unused: its occurrence read runs
+    /// none, and there is no fitted address by which a caller chooses one. Programs with no composition are what graph
     /// calls are composed over ([`crate::invoke::scoped::language::compose`]).
     fn has_idle_programs(&self) -> bool {
-        let offers = |n: &super::NumericSection| !n.config.derive.capabilities.is_empty();
         self.capabilities.is_some()
             && !self.composition.is_empty()
             && !matches!(self.occurrences, Some(crate::occurrence::Form::Program(_)))
-            && !self.numeric.as_ref().is_some_and(offers)
             && self.capability_address.is_none()
     }
 
@@ -26,27 +24,17 @@ impl Sections {
                 || self.capabilities.is_none()
                 || self.capability_address.is_some()
                 || self.execution_contracts.is_some()
-                || self.read_policy.is_some()
-                || self.read_templates.is_some()
                 || self.occurrences.is_some()
                 || self.clauses.is_some()
                 || self.selected.is_some()
                 || self.exact.is_some()
                 || self.mixture.is_some()
-                || self.slots.is_some()
-                || self.spell.is_some()
-                || self.numeric.is_some()
                 || !body.payload().is_object()
             {
                 return bad("graph calls require only the declared capability library and base");
             }
         }
-        // Spelling extends the result of the complete base-word chain.
-        let stages = match self.composition.as_slice() {
-            [words @ .., CompositionStage::Spell] => words,
-            words => words,
-        };
-        let below = match stages {
+        let below = match self.composition.as_slice() {
             [below @ .., CompositionStage::Clauses, CompositionStage::Selected] => below,
             [below @ .., CompositionStage::Clauses] => below,
             all => all,
@@ -83,7 +71,7 @@ impl Sections {
                 }
                 _ => false,
             };
-            if !admitted || !self.steps.is_empty() || (self.spell.is_some() && r.binds()) {
+            if !admitted || !self.steps.is_empty() {
                 return Err(crate::occurrence::INVALID_POLICY.to_string());
             }
             if let crate::occurrence::Form::Program(p) = r {
@@ -99,9 +87,6 @@ impl Sections {
                 .mixture
                 .as_ref()
                 .is_some_and(|m| !m.mask_terms.is_empty()),
-            CompositionStage::Slots => self.slots.is_some(),
-            CompositionStage::Spell => self.spell.is_some(),
-            CompositionStage::NumericRead => self.numeric.is_some(),
         };
         if self.exact.is_some() != self.mixture.as_ref().is_some_and(|m| m.exact.is_some()) {
             return bad(
@@ -125,53 +110,11 @@ impl Sections {
                 ));
             }
         }
-        let spell_at = self
-            .composition
-            .iter()
-            .position(|&s| s == CompositionStage::Spell);
-        let above = |s: CompositionStage| s == CompositionStage::NumericRead;
-        if let Some(i) = spell_at {
-            if self.composition[..i].iter().any(|&s| above(s))
-                || self.composition[i + 1..].iter().any(|&s| !above(s))
-            {
-                return bad(
-                    "the spell stage extends the vocabulary: it is the outermost stage (only numeric_read sits above it)",
-                );
-            }
-        } else if self.composition.iter().any(|&s| above(s)) {
-            return bad("numeric_read sits above the open vocabulary: it needs the spell stage");
-        }
-        if let Some(s) = &self.spell {
-            crate::spell::kernel::check(&s.vocab, &s.ngram, &s.params)?;
-        }
-        if self.composition.is_empty()
-            && (!self.exact_prefix.is_empty() || self.slot_rules.is_some())
-        {
-            return bad("the exact prefix and slot rules are part of the composition section");
+        if self.composition.is_empty() && !self.exact_prefix.is_empty() {
+            return bad("the exact prefix is part of the composition section");
         }
         if !self.exact_prefix.is_empty() && self.exact.is_none() {
             return bad("an exact prefix without the exact memory");
-        }
-        if self.slot_rules.is_some() && self.slots.is_none() {
-            return bad("slot rules without the slots section");
-        }
-        if let Some(r) = &self.slot_rules {
-            if r.max_versions == 0 {
-                return bad(crate::compose::NONPOSITIVE_MAX_VERSIONS);
-            }
-            if r.label.is_some() && r.label == r.question {
-                return bad("slot rules: the label and question tokens must differ");
-            }
-            r.identity.check().map_err(|e| e.to_string())?;
-        }
-        if self.read_policy.is_some() && self.numeric.is_none() {
-            return bad("a read policy without the numeric read");
-        }
-        if let Some(p) = &self.read_policy {
-            p.check()?;
-        }
-        if self.read_templates.is_some() && self.read_policy.is_none() {
-            return bad("read templates without the read policy's parameters");
         }
         if self
             .capabilities
@@ -204,22 +147,6 @@ impl Sections {
                 ));
             }
         }
-        if let Some(n) = &self.numeric {
-            n.data.end_prior.check_total(n.config.post_n)?;
-            for c in &n.config.derive.capabilities {
-                if self
-                    .capabilities
-                    .as_ref()
-                    .and_then(|l| l.get(c.id))
-                    .is_none()
-                {
-                    return bad(format!(
-                        "numeric_read names capability {} ({}), which the model does not have",
-                        c.id, c.name
-                    ));
-                }
-            }
-        }
         if let Err(why) = steps::bindings(
             self.steps
                 .iter()
@@ -249,20 +176,18 @@ impl Sections {
                 return bad(why);
             }
 
-            // a step follows the base model or a stage the composition lists below the open vocabulary
+            // a step follows the base model or a stage the composition lists
             let below = |at: &StepPlace| match at {
-                StepPlace::Stage(a) => (self.composition.iter())
-                    .take_while(|&&c| c != CompositionStage::Spell)
-                    .any(|c| c == a),
+                StepPlace::Stage(a) => self.composition.contains(a),
                 StepPlace::Base => true,
                 StepPlace::End => false,
             };
-            // a kept distribution is one below the open vocabulary; the step itself may also stand at the end
+            // the step itself may also stand at the end, whose distribution is not kept
             let placed = step.after == StepPlace::End || below(&step.after);
             let reads = step.reads.iter().all(|r| below(&r.0));
             if self.composition.is_empty() || !placed || !reads {
                 return bad(format!(
-                    "step {:?} follows a stage the composition does not list below the open vocabulary",
+                    "step {:?} follows a stage the composition does not list",
                     step.name
                 ));
             }

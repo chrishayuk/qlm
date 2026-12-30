@@ -1,15 +1,12 @@
-//! The composed session: the model's story session, the stages in order, the open vocabulary,
-//! and the stages above it, behind one `next_log_probs` / `push` interface.
+//! The composed session: the model's story session and the stages in order, behind one `next_log_probs` / `push`
+//! interface.
 
 use super::document::Document;
-use super::numeric::ReadPolicy;
-use super::numeric_step::NumericStep;
 use super::reconstruct::{ReadKind, Transition};
 use super::steps::PlacedStep;
-use super::SpellStep;
 use crate::model::Model;
 use crate::state::NodeId;
-use crate::state::{Mode, StateBudgets};
+use crate::state::StateBudgets;
 use crate::story::{StorySession, UNTRACKED};
 use crate::token_graph::BLOCK_PREFIX;
 use std::ops::Deref;
@@ -18,75 +15,44 @@ mod evidence;
 pub use evidence::{
     DecisionRecord, EvidenceRefusal, Family, PositionEvidence, ReadEvidence, ValueTerm,
 };
-mod invoke_rows;
 mod log;
 mod push;
 mod reads;
-mod spell;
 mod token;
-pub use invoke_rows::{InvokeRowsConfig, RowPositions};
-
-use std::sync::Arc;
 
 /// One document run through a composition (see the module docs of [`super`]).
 pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
-    /// The order: every step of the session, as it is applied. `order[..below]` stand below the open
-    /// vocabulary (their result is one distribution per position, cached); then the open vocabulary's step
-    /// (`spell_at`) and the steps with a word-start read (`reads_at`: the computation reads); `order[complete..]`
-    /// apply to the complete distribution, at a word start only.
+    /// The order: every step of the session, as it is applied. `order[..below]` are the stages and the steps among them
+    /// (their result is one distribution per position, cached); `order[below..]` apply to the complete distribution.
     order: Vec<PlacedStep>,
     below: usize,
-    spell_at: Option<usize>,
     /// The steps whose word-start reads the session makes ([`super::steps::read_place`]).
     reads_at: std::ops::Range<usize>,
-    complete: usize,
-    /// The open vocabulary's operator.
-    spell: Option<Arc<SpellStep>>,
-    /// The word being spelled: a handle on its region of the document graph.
-    spelling: Option<Spelling>,
-    /// The distribution over the extended vocabulary at this position and prefix (until the next id).
-    extended: Option<Vec<f64>>,
-    /// The computation reads above the open vocabulary. The session holds the read's policy (the selector),
-    /// and the accounts of the values said (a report).
-    numeric: Option<Arc<NumericStep>>,
-    policy: Option<Box<dyn ReadPolicy>>,
-    traces: Vec<super::ValueTrace>,
-    reads: usize,
     max_tokens: usize,
     /// The coefficients of each application's physical limits (the caller's; see [`StepAllowance`]).
     allowance: super::steps::StepAllowance,
     pushed: usize,
-    /// The stack's distribution over the base vocabulary at the current position, once computed.
+    /// The stack's distribution at the current position, once computed.
     cache: Option<Vec<f64>>,
     /// The earlier distributions of the pending position that steps read by name ([`PlacedStep::reads`]);
     /// they belong to `cache` and are dropped with it.
     kept: super::steps::Kept,
     /// The graph writes applied when the last word was accepted (for traces and replay).
     written: crate::cycle::AppliedWrites,
-    /// What produced that word so far: the last of its ids' origins that was not observed.
-    word_origin: Option<Mode>,
-    /// Whether an id of the word so far was stated, or pushed without an origin; and whether any had an origin.
-    word_stated: bool,
-    word_any_origin: bool,
     /// The document's shared state: tokens and working graph.
     doc: Document,
     /// Set from a push's first change until it completes, and by any read or push that fails after its checks
     /// ([`Self::transition`]): the session then refuses every later read, push and edit (a terminal state, not
     /// semantic state: no reconstruction runs on such a session).
     pub(super) incomplete: bool,
-    /// The computation reads run their derivations at every word start, whatever the gate (rows only:
-    /// [`ComposedSession::invoke_rows`]); false otherwise.
-    derive_every: bool,
     /// The cycle's types on the document's graph.
     cycle_types: crate::cycle::CycleTypes,
     step_costs: std::cell::Cell<super::steps::StepCosts>,
-    /// For the record: where the composition and the numeric read's policy come from.
+    /// For the record: where the composition comes from.
     sources: Sources,
     /// The caller's edits of the working graph, in order ([`super::graph_edit`]).
     pub(super) graph_edits: Vec<super::graph_edit::GraphEdit>,
-    /// The numeric reads made, for their accounts ([`super::read_log`]).
-    pub(super) read_log: Vec<super::read_log::ReadEntry>,
     /// The committed transitions, in order, with what each created ([`super::reconstruct`]).
     pub(super) log: Vec<super::reconstruct::Committed>,
     /// How node ids carry across the reconstructions this session adopted ([`super::reconstruct::Epochs`]).
@@ -112,16 +78,11 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
 pub(crate) struct Sources {
     /// The model whose composition it is.
     pub composition: Option<String>,
-    /// The numeric read's derivation policy: the composition's own (`true`), or the caller's;
-    /// `None`: no numeric read.
-    pub own_policy: Option<bool>,
-    /// How offered capabilities are executed: `"none"`, `"checked"` or `"unchecked"`.
+    /// How offered capabilities are executed: `"none"` or `"unchecked"`.
     pub acquired_execution: &'static str,
-    /// The execution contracts in force for the offered capabilities, in the order they are offered.
-    pub contracts: Vec<String>,
 }
 
-/// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
+/// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start).
 pub const NODES_PER_TOKEN: usize = 4;
 
 /// The refusal of every read, push and edit once the session has ended: a failed request could not be rolled back to
@@ -144,17 +105,13 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
-    /// A session over `base` with the steps `order` applied in order (each a step of the cycle) and the open
-    /// vocabulary (if any) on top, over a document on the working graph the base story session writes its Token nodes
-    /// into ([`Document::with_token_nodes`]); it must be empty; at most `max_tokens` ids are pushed. Crate-private:
-    /// a session is made by its composition's recipe ([`super::Composition::session`]), the one construction
-    /// path, so every session can be reconstructed.
-    ///
-    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
+    /// A session over `base` with the steps `order` applied in order (each a step of the cycle), over a document on the
+    /// working graph the base story session writes its Token nodes into ([`Document::with_token_nodes`]); it must be
+    /// empty; at most `max_tokens` ids are pushed. Crate-private: a session is made by its composition's recipe
+    /// ([`super::Composition::session`]), the one construction path, so every session can be reconstructed.
     pub(crate) fn with_order(
         base: StorySession<M>,
-        mut order: Vec<PlacedStep>,
-        spell: Option<Arc<SpellStep>>,
+        order: Vec<PlacedStep>,
         max_tokens: usize,
         doc: Document,
         recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
@@ -162,25 +119,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if !std::rc::Rc::ptr_eq(&base.token_graph().graph(), &doc.shared()) {
             return Err("the document and its base story session need one graph".into());
         }
-        if let Some(s) = &spell {
-            if s.vocab().base != base.model().v1() {
-                return Err(format!(
-                    "the open vocabulary extends {} ids, the model has {}",
-                    s.vocab().base,
-                    base.model().v1()
-                ));
-            }
-        }
         let cycle_types = crate::cycle::CycleTypes::declare_in(
             &mut crate::state::TypedWrite::direct(&mut doc.graph_mut()),
         )
         .map_err(|e| format!("cycle declaration: {e:?}"))?;
         let below = order.len();
         super::steps::check(&order, &[below])?;
-        // a stage below the open vocabulary may read at a word start (the clause read writes its choice there); its
+        // a stage may read at a word start (the clause read writes its choice there); its
         // reads are made before the stages run (`read_recorded`)
         // Only the graph writer has a base-word read contract. Preserve refusal
-        // for arbitrary placed operators, including under a spelling region.
+        // for arbitrary placed operators.
         for (at, step) in order.iter().enumerate() {
             if !matches!(step.op, super::steps::StepOperator::Clauses(_)) {
                 super::steps::refuse_reads(std::slice::from_ref(step), at)
@@ -188,53 +136,27 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
         }
         let reads_at = super::steps::read_place(&order).map_err(|e| e.to_string())?;
-        if let Some(s) = &spell {
-            order.push(PlacedStep {
-                rows: false,
-                reads: Vec::new(),
-                name: "spell".into(),
-                from: "prediction/spell/below".into(),
-                to: "prediction/spell".into(),
-                op: super::steps::StepOperator::Spell(s.clone()),
-            });
-        }
         let allowance = super::steps::needed(&order, None);
         Ok(ComposedSession {
             base,
             below,
-            spell_at: spell.as_ref().map(|_| below),
             reads_at,
-            complete: order.len(),
             order,
-            spell,
-            spelling: None,
-            extended: None,
-            numeric: None,
-            policy: None,
-            traces: Vec::new(),
-            reads: 0,
             max_tokens,
             allowance,
             pushed: 0,
             cache: None,
             kept: Vec::new(),
             written: Default::default(),
-            word_origin: None,
-            word_stated: false,
-            word_any_origin: false,
             doc,
             incomplete: false,
-            derive_every: false,
             cycle_types,
             step_costs: Default::default(),
             sources: Sources {
                 composition: None,
-                own_policy: None,
                 acquired_execution: "none",
-                contracts: Vec::new(),
             },
             graph_edits: Vec::new(),
-            read_log: Vec::new(),
             log: Vec::new(),
             epochs: Default::default(),
             recipe,
@@ -248,12 +170,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         })
     }
 
-    /// The same (empty) session with `steps` at the end of its order: they apply to the complete distribution
-    /// (above the open vocabulary and the computation reads), at a word start only.
+    /// The same (empty) session with `steps` at the end of its order: they apply to the complete distribution.
     pub(super) fn with_complete(mut self, steps: Vec<PlacedStep>) -> Result<Self, String> {
         super::steps::refuse_reads(&steps, self.order.len()).map_err(|e| e.to_string())?;
         self.order.extend(steps);
-        super::steps::check(&self.order, &[self.below, self.complete])?;
+        super::steps::check(&self.order, &[self.below])?;
         Ok(self)
     }
 
@@ -301,27 +222,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self
     }
 
-    /// What produced this session's results: [`StorySession::record`], and the parts a model's id
-    /// does not cover: `composition`, the id of the model it was read from, and `read_policy`,
-    /// what scores the numeric read's derivations (`"composition"`: its own scorer; `"none"`: there
-    /// is no such read). Either is `"untracked"` if the caller gave it: the record then does not
-    /// identify the run. `acquired_execution` says how the capabilities the read offers are executed (`"none"`:
-    /// it offers none; `"checked"`: each under its execution contract, listed in `execution_contracts`;
-    /// `"unchecked"`: on their declared domains alone). `interventions` ([`super::graph_edit::RECORD_KEY`]) lists the
-    /// caller's graph edits, and is present only when there were any.
+    /// What produced this session's results: [`StorySession::record`], and the parts a model's id does not cover:
+    /// `composition`, the id of the model it was read from (`"untracked"` if the caller gave it: the record then does
+    /// not identify the run); and `acquired_execution`, how the capabilities it offers are executed (`"none"`: it offers
+    /// none; `"unchecked"`: on their declared domains alone). `interventions` ([`super::graph_edit::RECORD_KEY`]) lists
+    /// the caller's graph edits, and is present only when there were any.
     pub fn record(&self) -> serde_json::Value {
         let mut r = self.base.record();
         let s = &self.sources;
         r["composition"] = s.composition.as_deref().unwrap_or(UNTRACKED).into();
-        r["read_policy"] = match s.own_policy {
-            Some(true) => "composition",
-            Some(false) => UNTRACKED,
-            None if self.numeric.is_none() => "none",
-            None => UNTRACKED,
-        }
-        .into();
         r["acquired_execution"] = s.acquired_execution.into();
-        r["execution_contracts"] = s.contracts.clone().into();
         if self.pending_relations().is_some() {
             // These bounds describe execution. They do not confer evidence of
             // acquisition or a checked capability execution contract.
@@ -345,104 +255,37 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         r
     }
 
-    /// With the computation reads above the open vocabulary, their derivations scored by `policy`. The word stream
-    /// they read is the step's, from the Token nodes ([`NumericStep::words`]).
-    pub(super) fn with_numeric(
-        mut self,
-        step: Arc<NumericStep>,
-        policy: Box<dyn ReadPolicy>,
-    ) -> Result<Self, String> {
-        if self.spell.is_none() {
-            return Err("the computation reads need the open vocabulary below them".into());
-        }
-        if step.base_words() != self.base.model().v1() {
-            return Err(format!(
-                "{} base words for {} ids",
-                step.base_words(),
-                self.base.model().v1()
-            ));
-        }
-        if self.numeric.is_some() {
-            return Err("the computation reads stand once in the order".into());
-        }
-        // above the open vocabulary, below the steps on the complete distribution
-        let placed = PlacedStep {
-            rows: false,
-            reads: Vec::new(),
-            name: "numeric_read".into(),
-            from: "prediction/numeric_read/below".into(),
-            to: "prediction/numeric_read".into(),
-            op: super::steps::StepOperator::Numeric(step.clone()),
-        };
-        self.order.insert(self.complete, placed);
-        self.complete += 1;
-        self.reads_at = super::steps::read_place(&self.order).map_err(|e| e.to_string())?;
-        self.numeric = Some(step);
-        self.policy = Some(policy);
-        Ok(self)
-    }
-
     /// What a Token edit is checked against ([`super::edit_request`]).
     pub(super) fn token_edit_bounds(&self) -> super::edit_request::TokenBounds {
         super::edit_request::TokenBounds {
             end: self.base.model().end() as u32,
-            spelled: self.spell.as_ref().map(|s| s.vocab().unk),
             open_from: self.base.token_graph().sentence(),
         }
     }
 
-    /// Value reads computed so far (derivations run), for diagnostics.
-    pub fn numeric_reads(&self) -> usize {
-        self.reads
-    }
-
-    /// Size of the vocabulary the session predicts (extended when spelling is on).
+    /// Size of the vocabulary the session predicts.
     pub fn n_vocab(&self) -> usize {
-        match &self.spell {
-            Some(s) => s.vocab().len(),
-            None => self.base.model().v1(),
-        }
+        self.base.model().v1()
     }
     /// The graph writes the steps applied when the last word was accepted, in order (empty when no step wrote): the
     /// nodes and Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
-    /// settlement's rows on the word's Token, and a spelled word's Goal, symbol nodes and rows while it is spelled).
+    /// settlement's rows on the word's Token).
     ///
     /// **It is not every write a push makes.** Written directly, outside the write list and not recorded here:
     /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);
-    /// - the read phase's rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), the
-    ///   frame's quantity mentions (`frame_state`) and the Goal's `candidate` edges (`quantity::graph::link_candidates`);
-    ///   the read's choice and offer edge go through the one write routine, in the read phase.
+    /// - what a stage's word-start read links from the newest Token (the clause read's choice).
     ///
-    /// Routing these through the one write list is a dated follow-up (unification-2 review, R4). Until then an audit
-    /// or edit harness must not treat this record as the whole of a push.
+    /// An audit or edit harness must not treat this record as the whole of a push.
     pub fn last_writes(&self) -> &crate::cycle::AppliedWrites {
         &self.written
     }
-    /// The stages' kinds, in stack order (the open vocabulary as "spell").
+    /// The stages' kinds, in stack order.
     pub fn stage_kinds(&self) -> Vec<&'static str> {
         let stages = self.order[..self.below].iter().filter(|s| !s.rows);
-        let mut k: Vec<&'static str> = stages.map(|s| s.op.kind()).collect();
-        if self.spell.is_some() {
-            k.push("spell");
-        }
-        if self.numeric.is_some() {
-            k.push("numeric_read");
-        }
-        k
+        stages.map(|s| s.op.kind()).collect()
     }
     pub fn base(&self) -> &StorySession<M> {
         &self.base
-    }
-    pub fn spell(&self) -> Option<&SpellStep> {
-        self.spell.as_deref()
-    }
-    /// The spellings the document remembers, with their occurrence counts, in first-seen order: read from the
-    /// spelled words' Token nodes.
-    pub fn remembered(&self) -> Result<Vec<(String, usize)>, String> {
-        (self.spell.as_ref()).map_or(Ok(Vec::new()), |s| s.remembered(&self.doc.graph()))
-    }
-    fn has_slots(&self) -> bool {
-        self.slot_config().is_some()
     }
     /// The acquired occurrence policy, when present.
     pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Form> {
@@ -451,54 +294,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             _ => None,
         })
     }
-    /// The slot memory's configuration, if the stack has a slot read.
-    pub(super) fn slot_config(&self) -> Option<&crate::slots::SlotConfig> {
-        (self.order.iter()).find_map(|s| match &s.op {
-            super::steps::StepOperator::Slots(x) => Some(x.config()),
-            _ => None,
-        })
-    }
-    /// The live versions each slot of the stack's slot read keeps, if it has one.
-    /// The stack's slot read, if it has one.
-    pub(super) fn slot_step(&self) -> Option<&super::SlotStep> {
-        (self.order.iter()).find_map(|s| match &s.op {
-            super::steps::StepOperator::Slots(x) => Some(&**x),
-            _ => None,
-        })
-    }
-    /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
-    /// order), if the stack has a slot read.
-    pub fn slot_entries(
-        &self,
-    ) -> Result<
-        Option<Vec<(u32, std::collections::BTreeMap<u32, crate::slots::Fact>)>>,
-        crate::slots::SlotWriteError,
-    > {
-        self.has_slots()
-            .then(|| crate::slots::SlotView::of(&self.doc.graph()).entries())
-            .transpose()
-    }
-
-    /// The traces of the values the stages above the open vocabulary emitted, in order.
-    pub fn traces(&self) -> Vec<&super::ValueTrace> {
-        self.traces.iter().collect()
-    }
-
-    /// The word stream read so far (with stages above the open vocabulary).
-    pub fn words(&self) -> Result<Vec<String>, String> {
-        match &self.numeric {
-            Some(n) => n.words(&self.doc.graph()),
-            None => Ok(Vec::new()),
-        }
-    }
-
     /// The document's shared state.
     pub fn document(&self) -> &Document {
         &self.doc
-    }
-    /// True inside a spelled word.
-    pub fn spelling(&self) -> bool {
-        self.spelling.is_some()
     }
     pub(crate) fn pending_relations(&self) -> Option<(usize, &[String])> {
         let super::steps::StepOperator::Invocation(first) = &self.order.first()?.op else {
@@ -527,7 +325,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
     }
 
-    /// The stack's distribution over the base vocabulary at the current position: the base
+    /// The stack's distribution at the current position: the base
     /// model's, then every stage in order.
     pub fn base_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
@@ -537,25 +335,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(out)
     }
 
-    /// Drops every distribution computed at the current position (the stack's, the rows its steps keep, and the open
-    /// vocabulary's): each was read from the graph as it stood, so a word accepted or a graph edit makes them stale,
+    /// Drops every distribution computed at the current position (the stack's and the rows its steps keep): each was read from the graph as it stood, so a word accepted or a graph edit makes them stale,
     /// and the next read computes them again from the graph.
     pub(super) fn forget_position(&mut self) {
         self.cache = None;
         self.kept.clear();
-        self.extended = None;
     }
-}
-
-/// The word being spelled: its region of the document graph and its Goal node there, and whether the base
-/// story session had room for one more word when it began (asked then: it cannot be asked while the region is
-/// open, and nothing outside the region changes before the word ends).
-struct Spelling {
-    region: crate::state::Region,
-    goal: NodeId,
-    room: Result<(), String>,
-    /// How many regions were open once the word's was: its own is the innermost while this holds.
-    depth: usize,
 }
 
 #[cfg(test)]

@@ -1,26 +1,20 @@
 //! The composition that a model's sections describe ([`Composition::from_sections`]): the composition section's stage
-//! order, exact prefix and slot rules over the data sections, with the capability library.
+//! order, exact prefix over the data sections, with the capability library.
 
 use super::evidence::evidence_config;
 use super::{
-    ComposeConfig, ComposeData, Composition, ExactMixConfig, PlacedStep, SlotData, SlotStageConfig,
-    SpellStageConfig, StageConfig, StepOperator,
+    ComposeConfig, ComposeData, Composition, ExactMixConfig, PlacedStep, StageConfig, StepOperator,
 };
 use crate::lexical::Lexicon;
 use crate::mix::ExactMix;
-use crate::sections::{CompositionStage, Sections, SlotRead};
+use crate::sections::{CompositionStage, Sections};
 use std::sync::Arc;
-
-/// The spell stage listed with no spell section.
-pub const SPELL_STAGE_WITHOUT_SECTION: &str = "the spell stage needs the spell section";
 
 impl Composition {
     /// The composition the sections describe, over the vocabulary of a model, of `vocab.len()`
     /// words (the end token is the id after them). The model sections are not used (they are
     /// part of the base model). Refuses sections that do not make a complete composition: a
-    /// stage the composed session does not run (span copy, a linear exact mixture, the slot
-    /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
-    /// without its section. A composition without the open vocabulary has no unknown token.
+    /// stage the composed session does not run (span copy, a linear exact mixture, more than one mask term).
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
         if s.graph_calls.is_some() {
             s.check().map_err(|e| e.to_string())?;
@@ -59,16 +53,10 @@ impl Composition {
             selected,
             exact,
             mixture,
-            slots,
-            spell,
-            numeric,
-            read_policy,
-            read_templates,
             capabilities,
             execution_contracts,
             composition,
             exact_prefix,
-            slot_rules,
             steps,
             ..
         } = s;
@@ -93,10 +81,7 @@ impl Composition {
                 _ => Err("a read of the graph requires the base or exact stage".to_string()),
             }
         };
-        let mut cfg_spell = None;
-        let mut read = None;
         let mut exact = exact;
-        let mut numeric = numeric;
         for st in &composition {
             match st {
                 CompositionStage::Occurrences
@@ -161,55 +146,6 @@ impl Composition {
                     stages.push(StageConfig::Evidence(evidence_config(t, end)?));
                     placed.push((CompositionStage::MaskTerms, stages.len()));
                     data.evidence_mask = Some(Arc::new(t.mask.clone()));
-                }
-                CompositionStage::Slots => {
-                    let sl = slots.as_ref().ok_or("no slots section")?;
-                    let SlotRead::Learned(tables) = &sl.read else {
-                        return Err(
-                            "the composed session reads the slots with the learned read".into()
-                        );
-                    };
-                    if sl.end != end {
-                        return Err(format!("the slots' end token {} is not {end}", sl.end));
-                    }
-                    let rules = slot_rules.clone().ok_or(
-                        "the slot stage needs its decision rules (composition.slot_rules)",
-                    )?;
-                    let c = &sl.config;
-                    stages.push(StageConfig::Slots(SlotStageConfig {
-                        recency: c.recency,
-                        rho: c.rho,
-                        carry: c.carry,
-                        consume: c.consume,
-                        rules,
-                    }));
-                    placed.push((CompositionStage::Slots, stages.len()));
-                    data.slots = Some(SlotData {
-                        slots: c.clone(),
-                        tables: Arc::clone(tables),
-                    });
-                }
-                CompositionStage::Spell => {
-                    let spell = spell.as_ref().ok_or(SPELL_STAGE_WITHOUT_SECTION)?;
-                    cfg_spell = Some(SpellStageConfig {
-                        symbols: spell.vocab.symbols.clone(),
-                        fallback: spell.vocab.fallback,
-                        params: spell.params,
-                        max_words: spell.max_words.map(|n| n as usize),
-                    });
-                    data.char_ngram = Some(Arc::clone(&spell.ngram));
-                }
-                CompositionStage::NumericRead => {
-                    let n = numeric.take().ok_or("no numeric_read section")?;
-                    let mut words = vocab.to_vec();
-                    words.push(n.config.end_word.clone());
-                    data.words = Some(Arc::new(words));
-                    if let (Some(t), Some(p)) = (&read_templates, &read_policy) {
-                        let s = t.scorer(p, vocab, n.data.lexicon.number_words.keys())?;
-                        data.scorer = Some(Arc::new(s));
-                    }
-                    data.numeric = Some(n.data);
-                    read = Some(n.config);
                 }
             }
         }
@@ -279,14 +215,7 @@ impl Composition {
         }
         let config = ComposeConfig {
             end,
-            // the open vocabulary's unknown token, exactly when the composition has the open vocabulary
-            unk: spell
-                .as_ref()
-                .filter(|_| cfg_spell.is_some())
-                .map(|s| s.vocab.unk),
             stages,
-            spell: cfg_spell,
-            numeric: read,
         };
         let graph_calls = graph_calls
             .map(|body| {

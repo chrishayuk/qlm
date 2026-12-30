@@ -8,7 +8,6 @@
 //! transitions ([`super::Transition`]), which are the third category and live in the session's log, not on the graph.
 
 use crate::compose::graph_edit::NODE_MARK;
-use crate::compose::numeric_step::author::{SAID_AUTHOR, WORD_AUTHOR};
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 
@@ -26,9 +25,8 @@ use crate::quantity::graph::names as quantity;
 /// The committed-Result attribute: a Result the selector accepted into the computational state.
 pub const COMMITTED: &str = quantity::COMMITTED;
 
-/// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
-/// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
-pub const AUTHORITATIVE_TYPES: [&str; 22] = [
+/// Types whose values on an authoritative node are authoritative: an intervention's mark and control edge, a committed Result's value, level and operands.
+pub const AUTHORITATIVE_TYPES: [&str; 19] = [
     // Token links are editable through logged transactions.
     crate::occurrence::LINKS[0],
     crate::occurrence::LINKS[1],
@@ -42,8 +40,6 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     crate::state::sequence::IN_SENTENCE,
     // the order of the session's sentences: the last is the open one, where the pending position is
     crate::state::sequence::NEXT_SENTENCE,
-    WORD_AUTHOR,
-    SAID_AUTHOR,
     NODE_MARK,
     // the control edit's edge between Tokens (an intervention, replayed from the log)
     crate::compose::control_edit::CONTROL_RELATION,
@@ -54,12 +50,10 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     crate::invoke::PRODUCER,
     crate::invoke::CHECKED,
     quantity::DERIVED_FROM,
-    // who holds a quantity (S3 §1): the relation the text states
-    quantity::HOLDER,
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 49] = [
+pub const DERIVED_TYPES: [&str; 17] = [
     // an occurrence's lexical form and whether a form is in use: from the Token's word, by the lexical writer
     crate::lexical::FORM,
     crate::lexical::FORM_STATE,
@@ -68,73 +62,31 @@ pub const DERIVED_TYPES: [&str; 49] = [
     // that relation alone among the derived ones carries a logged intervention, which replay re-applies
     crate::lexical::DETACHED,
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
-    quantity::SENTENCE,
-    quantity::POSITION,
     quantity::CANDIDATE,
     quantity::ASKED,
     quantity::EXPIRED,
     crate::cycle::REJECTED,
-    quantity::RESPONDS_TO,
     quantity::EXPRESSES,
     // identity (C3) and pending roles: a replay rewrites every set and wait from the Tokens
     crate::cycle::selection::names::IDENTITY,
     crate::cycle::identity::IDENTITY_USE,
     crate::cycle::selection::names::AWAITS,
-    quantity::SAID_VALUE,
-    quantity::LENGTH,
-    quantity::RECORDS,
-    // the versions' and invocations' state (crate::slots::versions, crate::invoke::constant)
-    crate::slots::versions::names::STATE_OF,
-    crate::slots::versions::names::VERSION_OF,
+    // the versions' and invocations' state (crate::versions, crate::invoke::constant)
+    crate::versions::names::STATE_OF,
+    crate::versions::names::VERSION_OF,
+    crate::versions::names::RELATION,
     crate::invoke::CONSTANT,
-    crate::quantity::graph::uses::PARENTS,
-    // the slot memory's Entity identity (crate::cycle::writes::ENTITY_WORD) and its reads (compose::slot_step)
-    crate::cycle::ENTITY_WORD,
-    crate::compose::slot_step::SLOT_READ,
-    crate::compose::slot_step::SLOT_LAST,
-    crate::compose::slot_step::SLOT_CLOCK,
-    crate::compose::slot_step::SLOT_CONDITION,
-    crate::compose::slot_step::SLOT_FOCUS,
-    // a slot read's support over several identities (crate::slots::support)
-    crate::slots::SLOT_SUPPORT,
-    crate::slots::SUPPORT_VALUE,
-    crate::slots::SUPPORT_VIA,
-    // the slot versions (crate::slots::versions::names), written by a committed transition or an edit
-    crate::slots::versions::names::VALUE_OF,
-    crate::slots::versions::names::REVISION,
-    crate::slots::versions::names::RELATION,
-    crate::slots::versions::names::RETIRED,
-    crate::slots::versions::names::RETIRED_AT,
-    // Directed bindings rebuilt by END and logged identity edits.
-    crate::slots::deferred::HOLDER,
-    crate::slots::deferred::TARGET,
-    crate::slots::deferred::OBSERVED,
-    crate::slots::deferred::CLASS,
-    crate::slots::deferred::TICK,
-    crate::slots::deferred::CHECK,
-    crate::slots::deferred::WITHDRAWN,
-    crate::slots::deferred::ITSELF,
-    crate::slots::deferred::ALTERNATIVE,
-    crate::slots::deferred::DONE,
     // the capability library's source (crate::model_library), written at construction from the model graph
     crate::model_library::NODE_SOURCE,
-    // the numeric read's kept rows
-    crate::compose::numeric::NUMERIC_KEPT,
-    crate::compose::numeric_step::SEGMENT,
 ];
 
 /// Families of derived types, by prefix: the block's rows on Tokens (`block.`), the distributions on a position
-/// (`prediction/`), the slot facts (`slot/<class>`), the open vocabulary's rows (`spell.`), the numeric read's
-/// state (`numeric.`) and quantity mentions (`mention/`).
-pub const DERIVED_PREFIXES: [&str; 8] = [
+/// (`prediction/`).
+pub const DERIVED_PREFIXES: [&str; 4] = [
     crate::cycle::identity::IDENTITY_REASON_PREFIX,
     crate::cycle::identity::PENDING_ROLE_PREFIX,
     crate::token_graph::BLOCK_PREFIX,
     crate::compose::PREDICTION_PREFIX,
-    crate::slots::SLOT_PREFIX,
-    crate::compose::spell_step::SPELL_PREFIX,
-    crate::compose::numeric_step::NUMERIC_PREFIX,
-    crate::compose::numeric_step::MENTION_PREFIX,
 ];
 
 /// The category of type `name`: `declared` are the derived types the composition's operators declare
@@ -175,8 +127,6 @@ pub fn is_committed(g: &Graph, n: NodeId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compose::numeric_step as numeric;
-    use crate::compose::spell_step as spell;
     use crate::token_graph as block;
 
     /// Every named type of a derived family is inside its family's prefix, so the table's prefixes classify it.
@@ -184,36 +134,10 @@ mod tests {
     fn the_named_types_of_each_family_carry_its_prefix() {
         let reasons = crate::cycle::IdentityReason::ALL.map(|r| r.qualifier());
         let roles = crate::cycle::PendingRole::ALL.map(|r| r.qualifier());
-        let families: [(&str, &[&str]); 6] = [
+        let families: [(&str, &[&str]); 3] = [
             (crate::cycle::identity::IDENTITY_REASON_PREFIX, &reasons),
             (crate::cycle::identity::PENDING_ROLE_PREFIX, &roles),
             (block::BLOCK_PREFIX, &[block::KEY, block::VALUE]),
-            (
-                spell::SPELL_PREFIX,
-                &[
-                    spell::SPELL_KEY,
-                    spell::SPELL_LENGTH,
-                    spell::SPELL_QUERY,
-                    spell::SPELL_SYMBOL,
-                    spell::SPELL_NEXT,
-                ],
-            ),
-            (
-                numeric::NUMERIC_PREFIX,
-                &[
-                    numeric::NUMERIC_READ,
-                    numeric::NUMERIC_OFFER,
-                    numeric::NUMERIC_CONTINUES,
-                    numeric::NUMERIC_POSTERIOR,
-                    numeric::NUMERIC_ANSWERED,
-                    numeric::NUMERIC_READ_BOOLEAN,
-                    numeric::NUMERIC_READ_KEY,
-                    numeric::MENTIONS,
-                    numeric::SEGMENT,
-                    crate::compose::numeric::NUMERIC_KEPT,
-                ],
-            ),
-            (numeric::MENTION_PREFIX, &[numeric::MENTION_OFFSET]),
         ];
         for (prefix, names) in families {
             for n in names {

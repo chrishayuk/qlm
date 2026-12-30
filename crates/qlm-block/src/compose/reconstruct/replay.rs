@@ -5,11 +5,9 @@ use super::authority::{node_is_authoritative, AUTHORITATIVE_TYPES};
 use super::identity::{KeyMap, LogicalKey};
 use super::{request_of, LoggedEdit, ReadKind, ReconstructError, Transition};
 use crate::compose::graph_edit::{GraphEdit, NODE_MARK};
-use crate::compose::numeric::ReadPolicy;
-use crate::compose::numeric_step::NumericStep;
 use crate::compose::session::Sources;
 use crate::compose::steps::PlacedStep;
-use crate::compose::{ComposedSession, Document, SpellStep};
+use crate::compose::{ComposedSession, Document};
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
@@ -21,8 +19,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 /// How a composition builds a session over a model ([`crate::compose::Composition::session`]): the first
-/// session and every reconstruction of it are made by [`Recipe::assemble`] from the same recipe. It keeps the read
-/// policy as it was at construction (a fork), so a reconstruction starts from the policy's initial state.
+/// session and every reconstruction of it are made by [`Recipe::assemble`] from the same recipe.
 pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) model: M,
     pub(crate) policy: Policy,
@@ -33,30 +30,13 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) capabilities: Option<Arc<ModelLibrary>>,
     pub(crate) stages: Vec<PlacedStep>,
     pub(crate) complete: Vec<PlacedStep>,
-    pub(crate) spell: Option<Arc<SpellStep>>,
-    /// The numeric read, with its policy's initial state.
-    pub(crate) numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     pub(crate) sources: Sources,
 }
 
 impl<M: Deref<Target = Model> + Clone> Recipe<M> {
-    /// A session as the recipe makes it, with the numeric read's policy `policy` (its own step's state is new).
-    pub(crate) fn assemble(
-        self: &std::rc::Rc<Self>,
-        numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
-    ) -> Result<ComposedSession<M>, String> {
+    /// A session as the recipe makes it.
+    pub(crate) fn assemble(self: &std::rc::Rc<Self>) -> Result<ComposedSession<M>, String> {
         let graph = token_graph::new_graph(self.budgets);
-        // the relations the stages declare enter the type table here, before anything is written: a session and
-        // every reconstruction of it intern them in the same order
-        for s in &self.stages {
-            if let super::super::steps::StepOperator::Slots(step) = &s.op {
-                crate::slots::versions::declare_in(
-                    &mut crate::state::TypedWrite::direct(&mut graph.borrow_mut()),
-                    &[step.declared()],
-                )
-                .map_err(|e| format!("slot declaration: {e:?}"))?;
-            }
-        }
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
@@ -73,25 +53,14 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         let s = ComposedSession::with_order(
             base,
             self.stages.clone(),
-            self.spell.clone(),
             self.max_tokens,
             doc,
             self.clone(),
         )?;
-        let s = match numeric {
-            Some((step, p)) => s.with_numeric(step, p)?,
-            None => s,
-        };
         Ok(s.with_complete(self.complete.clone())?
             .with_sources(self.sources.clone()))
     }
 
-    /// The numeric read for a reconstruction: the immutable step and the policy's initial state.
-    fn numeric_again(&self) -> Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)> {
-        self.numeric
-            .as_ref()
-            .map(|(step, initial)| (step.clone(), initial.initial()))
-    }
 }
 
 /// One transition a replay runs: a committed one, or the pending one after them.
@@ -139,8 +108,7 @@ pub(crate) struct Pending {
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The Token words the replay pushes, from the log alone (never the live graph, so a word written outside the
     /// logged route is not taken as the session's): each Token pushed from a word holds that push's id, then the
-    /// word of every committed Token edit of it in order, then `pending`'s. A Token not pushed from a word (a spelled
-    /// word's) has none: the replay spells it.
+    /// word of every committed Token edit of it in order, then `pending`'s.
     fn logged_words(&self, end: usize, pending: Option<&Pending>) -> Vec<Option<u32>> {
         let mut words: Vec<Option<u32>> = Vec::new();
         let mut set = |token: usize, word: u32| {
@@ -207,9 +175,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         #[cfg(feature = "test-support")]
         self.replays.set(self.replays.get() + 1);
         let recipe = self.recipe.clone();
-        let numeric = recipe.numeric_again();
         let mut side = recipe
-            .assemble(numeric)
+            .assemble()
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
 
         // A failed side reconstruction is discarded as a whole. Do not run
@@ -263,7 +230,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 Step::Committed(Transition::Intervention { edit, record }) => {
                     side.reapply(at, edit, &self.graph_edits[*record], &live)?
                 }
-                Step::Committed(&Transition::DeriveEvery(every)) => side.set_derive_every(every),
                 Step::Pending(p) => side.reapply(at, &p.edit, &p.record, &live)?,
             }
             // A word edit may introduce or suppress a productive WordStart.
@@ -328,15 +294,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let Some(req) = req else {
             return Ok(());
         };
-        if let LoggedEdit::SlotSet { at: tick, .. } = edit {
-            let now = crate::compose::slot_edit::clock(&self.document().graph())
-                .map_err(|e| changed(format!("the slot memory's clock: {e}")))?;
-            if now != *tick {
-                return Err(changed(format!(
-                    "the slot memory's clock ({now}, was {tick})"
-                )));
-            }
-        }
         self.apply_graph_edit(req)
             .map_err(|e| changed(e.to_string()))?;
         let again = (self.graph_edits.last()).ok_or_else(|| changed(format!("{edit:?}")))?;
@@ -392,8 +349,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 }
 
-/// Whether two records of one intervention found the same state (their old values), whatever node ids they name:
-/// a re-point's earlier identification by the logical key of the Result it named (`same_key`: replayed, original).
+/// Whether two records of one intervention found the same state (their old values), whatever node ids they name
+/// (`same_key`: replayed, original).
 fn same_outcome(
     a: &GraphEdit,
     b: &GraphEdit,
@@ -401,24 +358,6 @@ fn same_outcome(
 ) -> bool {
     use GraphEdit as E;
     match (a, b) {
-        (E::MentionValue { old: x, new: y, .. }, E::MentionValue { old: p, new: q, .. }) => {
-            x == p && y == q
-        }
-        (E::Repoint { from: x, .. }, E::Repoint { from: p, .. }) => same_key(*p, *x),
-        (E::SlotSet { old: x, new: y, .. }, E::SlotSet { old: p, new: q, .. }) => x == p && y == q,
-        (
-            E::SlotMove {
-                value: x,
-                replaced: y,
-                ..
-            },
-            E::SlotMove {
-                value: p,
-                replaced: q,
-                ..
-            },
-        ) => x == p && y == q,
-        (E::SlotClear { old: x, .. }, E::SlotClear { old: p, .. }) => x == p,
         // the same two Tokens, by key: the edge itself carries nothing else
         (
             E::OccurrenceLinks {
@@ -448,27 +387,6 @@ fn same_outcome(
                 attached: b,
             },
         ) => a == b && same_key(Some(*y), Some(*x)),
-        (
-            E::Holders {
-                mention: x,
-                old: a,
-                holders: s,
-            },
-            E::Holders {
-                mention: y,
-                old: b,
-                holders: t,
-            },
-        ) => {
-            same_key(Some(*y), Some(*x))
-                && a.len() == b.len()
-                && a.iter().zip(b).all(|(&p, &q)| same_key(Some(q), Some(p)))
-                && s.len() == t.len()
-                && s.iter().zip(t).all(|(l, r)| {
-                    l.asserted_word() == r.asserted_word()
-                        && same_key(Some(*r.token()), Some(*l.token()))
-                })
-        }
         (E::ControlEdge { from: x, to: y }, E::ControlEdge { from: p, to: q }) => {
             same_key(Some(*p), Some(*x)) && same_key(Some(*q), Some(*y))
         }
@@ -534,8 +452,7 @@ pub(crate) fn check_adoption(
         }
         let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
             let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.outgoing(x).as_slice().iter())
-                // an authoritative relation joins authoritative nodes: one into a derived node (a slot version a
-                // read depended on) is rebuilt with that node
+                // an authoritative relation joins authoritative nodes: one into a derived node is rebuilt with that node
                 .filter(|e| {
                     AUTHORITATIVE_TYPES.contains(&g.types.name(e.rel))
                         && node_is_authoritative(g, e.dst)

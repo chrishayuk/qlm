@@ -195,11 +195,9 @@ mod tests {
     fn a_failed_mark_leaves_the_edit_logged() {
         let mut g = graph();
         let mut log = Vec::new();
-        let edit = GraphEdit::SlotClear {
-            key: 1,
-            class: 0,
-            old: 2,
-            node: 0,
+        let edit = GraphEdit::FormLink {
+            token: 0,
+            attached: false,
         };
         let error = StateError::Malformed("injected");
         let e = log_and_mark(&mut log, &mut g, edit.clone(), |_, _, _| {

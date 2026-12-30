@@ -7,22 +7,18 @@
 //! - **words:** ts_prep's tokenizer ([`super::tokenize`]), with a sentence end
 //!   after `.`, `!` or `?` when a word follows (not a closing quote), and after a closing
 //!   quote that follows one of them when a word follows;
-//! - **encode:** a word is its base id and a sentence end is END (= V). Over a closed
-//!   vocabulary a word outside it is `<unk>` (refused without one); over an open vocabulary
-//!   ([`SpellVocab`]) it is spelled, `[SPELL, c1, ..., ck, EOW]`;
-//! - **decode:** spelled words are reassembled ([`SpellVocab::pieces`]); base ids are joined
-//!   with spaces, END as a line break, no space before `.,!?;:%)'` or after `($`; each
-//!   `<unk>` of that text is replaced by its spelled word, unless the counts disagree.
+//! - **encode:** a word is its base id and a sentence end is END (= V). A word outside the
+//!   vocabulary is `<unk>` (refused without one);
+//! - **decode:** ids are joined with spaces, END as a line break, no space before `.,!?;:%)'`
+//!   or after `($`.
 //!
 //! The layer is lossy (case, spacing); decode(encode(text)) is a normalised text.
 
-use super::{EncodeError, Piece, SpellVocab};
+use super::EncodeError;
 use std::collections::HashMap;
 
 /// The text layer of the research candidates.
 pub const SENTENCES_1: &str = "sentences/1";
-/// Layers supported by an open spelling vocabulary.
-pub const TEXT_LAYERS: &[&str] = &[SENTENCES_1];
 
 /// The word of the row that words outside the vocabulary share.
 const UNKNOWN: &str = "<unk>";
@@ -45,8 +41,7 @@ pub enum TextWord {
     End,
 }
 
-/// Text to ids and back over a base vocabulary (ids 0..V-1, END = V), closed or extended by a
-/// spell section's [`SpellVocab`].
+/// Text to ids and back over a closed vocabulary (ids 0..V-1, END = V).
 #[derive(Clone, Debug)]
 pub struct TextLayer {
     name: String,
@@ -55,7 +50,6 @@ pub struct TextLayer {
     unk: Option<u32>,
     /// The row every word outside the vocabulary shares, whether or not text may be encoded to it.
     shared: Option<u32>,
-    spell: Option<SpellVocab>,
 }
 
 impl TextLayer {
@@ -73,13 +67,6 @@ impl TextLayer {
         }
         match &sections.occurrences {
             Some(read) => {
-                if let Some(spell) = &sections.spell {
-                    if read.binds() || spell.text != read.text() {
-                        return Err("invalid occurrence text layer".into());
-                    }
-                    read.check_vocab(&vocab)?;
-                    return Self::of_spelling(vocab, Some(spell));
-                }
                 read.check_vocab(&vocab)?;
                 let mut layer = Self::closed_named(vocab, read.text())?;
                 // a binding form gives each new surface a row; the reuse form leaves one unresolved, on the unknown row
@@ -91,7 +78,7 @@ impl TextLayer {
                 }
                 Ok(layer)
             }
-            None => Self::of_spelling(vocab, sections.spell.as_ref()),
+            None => Self::closed(vocab),
         }
     }
 
@@ -126,46 +113,7 @@ impl TextLayer {
             index,
             unk,
             shared,
-            spell: None,
         })
-    }
-
-    /// An open vocabulary: layer `name` over `vocab` extended by `spell` (whose base is V + 1
-    /// and whose unknown token is the vocabulary's `<unk>`).
-    pub fn open(vocab: Vec<String>, spell: SpellVocab, name: &str) -> Result<Self, String> {
-        if !TEXT_LAYERS.contains(&name) {
-            return Err(format!(
-                "text layer {name:?}: the engine implements {TEXT_LAYERS:?}"
-            ));
-        }
-        let mut t = Self::closed(vocab)?;
-        if spell.base != t.vocab.len() + 1 {
-            return Err(format!(
-                "spell base {} is not the vocabulary's {} words plus END",
-                spell.base,
-                t.vocab.len()
-            ));
-        }
-        if t.unk != Some(spell.unk) {
-            return Err(format!(
-                "spell section unknown token {} is not the vocabulary's <unk>",
-                spell.unk
-            ));
-        }
-        t.name = name.to_string();
-        t.spell = Some(spell);
-        Ok(t)
-    }
-
-    /// The layer of a saved model: open with a spell section (named by its `text`), else closed.
-    pub fn of_spelling(
-        vocab: Vec<String>,
-        spell: Option<&crate::sections::SpellSection>,
-    ) -> Result<Self, String> {
-        match spell {
-            Some(s) => Self::open(vocab, s.vocab.clone(), &s.text),
-            None => Self::closed(vocab),
-        }
     }
 
     pub fn name(&self) -> &str {
@@ -189,15 +137,9 @@ impl TextLayer {
     pub fn shared_unknown(&self) -> Option<u32> {
         self.shared
     }
-    /// The open vocabulary's token extension, if open.
-    pub fn spell_vocab(&self) -> Option<&SpellVocab> {
-        self.spell.as_ref()
-    }
-    /// Ids the layer encodes to: V + 1 (closed) or the extended vocabulary's size (open).
+    /// Ids the layer encodes to: V + 1 (the words and END).
     pub fn n_ids(&self) -> usize {
-        self.spell
-            .as_ref()
-            .map_or(self.vocab.len() + 1, SpellVocab::len)
+        self.vocab.len() + 1
     }
     /// The base id of a word, if the vocabulary holds it.
     pub fn id(&self, word: &str) -> Option<u32> {
@@ -222,7 +164,7 @@ impl TextLayer {
         }
     }
 
-    /// Base ids of words (no spelling, no sentence ends): a word outside the vocabulary is
+    /// Base ids of words (no sentence ends): a word outside the vocabulary is
     /// `<unk>`, refused without one.
     pub fn ids<S: AsRef<str>>(&self, words: &[S]) -> Result<Vec<u32>, String> {
         words
@@ -241,13 +183,7 @@ impl TextLayer {
     /// Each caller owns its sentence boundaries. Prepared words are already
     /// segmented and must never be tokenized again.
     pub(crate) fn append_word(&self, word: &str, out: &mut Vec<u32>) -> Result<(), EncodeError> {
-        match &self.spell {
-            Some(sv) => match self.id(word) {
-                Some(i) if Some(i) != self.unk => out.push(i),
-                _ => out.extend(sv.spell(word)?),
-            },
-            None => out.push(self.closed_id(word)?),
-        }
+        out.push(self.closed_id(word)?);
         Ok(())
     }
 
@@ -280,8 +216,7 @@ impl TextLayer {
         Ok(out)
     }
 
-    /// Refuse out-of-range ids before interpreting spelling controls.
-    /// Valid unfinished spellings can occur at generation limits.
+    /// Refuse out-of-range ids.
     pub fn decode(&self, ids: &[u32]) -> Result<String, String> {
         let size = self.n_ids();
         let bad: Vec<u32> = ids
@@ -296,37 +231,7 @@ impl TextLayer {
                 self.end()
             ));
         }
-        let Some(sv) = &self.spell else {
-            return Ok(base_decode(&self.vocab, ids));
-        };
-        let unk = sv.unk;
-        let (mut base, mut spelled) = (Vec::new(), Vec::new());
-        for p in sv.pieces(ids) {
-            match p {
-                Piece::Base(t) => {
-                    if t == unk {
-                        spelled.push(None);
-                    }
-                    base.push(t);
-                }
-                Piece::Spelled(w) => {
-                    base.push(unk);
-                    spelled.push(Some(w));
-                }
-            }
-        }
-        let text = base_decode(&self.vocab, &base);
-        let parts: Vec<&str> = text.split("<unk>").collect();
-        if parts.len() != spelled.len() + 1 {
-            return Ok(text);
-        }
-        let mut out = String::with_capacity(text.len());
-        out.push_str(parts[0]);
-        for (s, p) in spelled.iter().zip(&parts[1..]) {
-            out.push_str(s.as_deref().unwrap_or("<unk>"));
-            out.push_str(p);
-        }
-        Ok(out)
+        Ok(base_decode(&self.vocab, ids))
     }
 }
 

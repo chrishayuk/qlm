@@ -17,8 +17,6 @@ use knotrail::{ordered2::Value, Id};
 pub type Names = [&'static str; 3];
 /// The exact memory's: a context, the word that followed it, and how often.
 pub const CONTINUATIONS: Names = ["context", "next", "count"];
-/// A gate's: a key, how often it was seen, and how often reading there was right.
-pub const GATE: Names = ["key", "seen", "hit"];
 const ROW: usize = u64::SIZE + u32::SIZE + u32::SIZE;
 
 pub fn write(draft: &mut Draft, words: Words<'_>, names: Names, rows: &OrderRows) -> Result<Id> {

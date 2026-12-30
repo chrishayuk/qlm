@@ -455,7 +455,7 @@ fn eligibility_follows_dependencies_and_separates_history_from_current() {
         op: "test".into(),
     };
     let from = g.types.id(names::DERIVED_FROM);
-    let version_of = g.types.id(crate::slots::versions::names::VERSION_OF);
+    let version_of = g.types.id(crate::versions::names::VERSION_OF);
     let q = |g: &mut Graph| g.add_node(NodeKind::Quantity, prov()).unwrap();
     let (m1, m2) = (q(&mut g), q(&mut g));
     // r1 from m1, r2 from m2 (unrelated), r3 from r1 (a chain)

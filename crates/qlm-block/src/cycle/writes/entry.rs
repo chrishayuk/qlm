@@ -22,9 +22,6 @@ pub fn join_scoped<'a>(
         for w in list {
             let w = match w {
                 GraphWrite::Node { .. } | GraphWrite::Form(_) => w.clone(),
-                GraphWrite::RetireSlot(r) => {
-                    GraphWrite::RetireSlot(r.at(local(r.parts().0, added)?))
-                }
                 GraphWrite::Edge {
                     from,
                     relation,
@@ -130,39 +127,6 @@ pub(in crate::cycle) fn apply_checked(
         single,
         &[],
     )
-}
-
-// A reversible edit uses the ordinary writer, including its preflight,
-// pins and cycle checks. The observer reports the subset of admitted
-// reads spent in preflight. Each reservation precedes the graph access.
-pub(crate) fn apply_edit(
-    g: &mut TypedWrite<'_>,
-    writes: &[GraphWrite],
-    work: &mut crate::cycle::Physical,
-    pins: &[ObservedHead],
-    pay: &mut crate::cycle::selection::Visit,
-) -> Result<AppliedWrites, WriteRefusal> {
-    let (prior, remaining) = g.scratch();
-    let caller = prior - g.retained();
-    let result = apply_typed(
-        g,
-        None,
-        writes,
-        &mut |reads, extra| {
-            if extra > remaining {
-                return Err(crate::cycle::selection::EligibilityError::Budget);
-            }
-            pay(reads, prior + extra)?;
-            work.nodes_read += reads;
-            work.held = work.held.max(prior + extra);
-            Ok(())
-        },
-        None,
-        pins,
-    );
-    // Emission has dropped the head map. Keep only caller state and undo.
-    g.reserve_scratch(caller).map_err(state)?;
-    result
 }
 
 fn apply_typed(
@@ -357,15 +321,3 @@ pub(super) fn check_row(
     Ok(())
 }
 
-/// Reserve only rows for one fresh Token. There is no Token node to
-/// resolve until the document has released its temporary regions.
-pub(crate) fn token_row_size(
-    g: &Graph,
-    rows: &[(String, Vec<f64>)],
-) -> Result<usize, WriteRefusal> {
-    let mut widths = BTreeMap::new();
-    for (name, values) in rows {
-        check_row(g, name, values, &mut widths)?;
-    }
-    Ok(widths.values().sum())
-}

@@ -25,7 +25,6 @@ pub enum Refusal {
     OutOfOrder(usize),
     Overlap(u64),
     Empty,
-    UnsupportedCharacter(char),
     /// The vocabulary has no row for a word it does not hold.
     MissingUnknown,
     Limit,
@@ -192,7 +191,6 @@ fn base_text(
 fn append(text: &TextLayer, word: &str, ids: &mut Vec<u32>) -> Result<(), Refusal> {
     text.append_word(word, ids).map_err(|e| match e {
         crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
-        crate::spell::EncodeError::UnsupportedCharacter(c) => Refusal::UnsupportedCharacter(c),
     })
 }
 
@@ -402,35 +400,6 @@ mod tests {
         assert_eq!(
             vocabulary(&rows, 1, &|| false).unwrap(),
             ["a", UNKNOWN, "b", "c"]
-        );
-    }
-
-    #[test]
-    fn prepared_forms_follow_the_live_spelling_contract_without_resegmentation() {
-        use crate::spell::{SpellVocab, SENTENCES_1};
-        let vocab = vec!["gave".into(), "<unk>".into(), "a-b".into()];
-        let spell =
-            SpellVocab::new(4, 1, "abcdefghijklmnopqrstuvwxyz?".chars().collect(), 26).unwrap();
-        let text = TextLayer::open(vocab.clone(), spell, SENTENCES_1).unwrap();
-        let rows = vec![
-            (5, vec!["zorvik gave elmina".into(), "zorvik".into()]),
-            (8, vec!["a-b".into()]),
-        ];
-        let docs = encode(&rows, &text, 3, &|| false).unwrap();
-        assert_eq!(docs[0][0], text.encode("zorvik gave elmina").unwrap());
-        assert_eq!(docs[0][1], text.encode("zorvik").unwrap());
-        assert_eq!(text.decode(&docs[0][0]).unwrap(), "zorvik gave elmina");
-        assert_ne!(docs[0][1], text.encode("elmina").unwrap());
-        assert_eq!(docs[1], [vec![2]]);
-        let invalid = vec![(5, vec!["zorvik".into(), "elminé".into()])];
-        assert_eq!(
-            encode(&invalid, &text, 2, &|| false),
-            Err(Refusal::UnsupportedCharacter('é'))
-        );
-        let base = TextLayer::closed(vocab).unwrap();
-        assert_eq!(
-            encode(&rows, &base, 3, &|| false).unwrap()[0],
-            [vec![1, 0, 1], vec![1]]
         );
     }
 

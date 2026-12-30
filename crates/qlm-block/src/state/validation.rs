@@ -1,8 +1,7 @@
 //! One derived index per graph. A client can remember a successful
 //! validation only with its own private marker. Any relevant mutation
 //! of the inputs invalidates the group. No model decisions are stored.
-use super::{Edge, Graph, NodeId, TypeId};
-use std::collections::BTreeMap;
+use super::{Graph, NodeId, TypeId};
 use std::{any::TypeId as Kind, collections::BTreeSet};
 
 /// The names a proof depends on. A write under another name leaves it standing; a write under one of these drops it,
@@ -22,7 +21,7 @@ pub(super) struct Validation {
     tag: Kind,
     /// The type ids it was made with.
     types: knotrail::names::Stamp,
-    roots: BTreeMap<NodeId, Option<usize>>,
+    roots: BTreeSet<NodeId>,
     inputs: BTreeSet<NodeId>,
     watched: Watched,
 }
@@ -38,25 +37,19 @@ impl Graph {
     /// attributes, inputs also to the watched incoming relation. The caller names
     /// the subset whose currency requires no existing incoming edge.
     /// Invalidate on future incoming edges to any input, including leaves.
-    /// One mark per root and input. A private rule may include one exact
-    /// functional edge on a root, proved during emission. Its relation
-    /// must be watched. It is usable only with that same rule.
+    /// One mark per root and input.
     pub fn remember_checked<T: 'static>(
         &mut self,
         _tag: T,
-        roots: &BTreeMap<NodeId, Option<TypeId>>,
+        roots: &BTreeSet<NodeId>,
         inputs: &BTreeSet<NodeId>,
         watched: Watched,
         current: &BTreeSet<NodeId>,
     ) {
         if !self.state.regions.is_empty()
             || roots.is_empty()
-            || roots.keys().chain(inputs).any(|&n| n >= self.len())
+            || roots.iter().chain(inputs).any(|&n| n >= self.len())
             || !current.is_subset(inputs)
-            || roots.values().flatten().any(|&rel| {
-                usize::from(rel) >= self.types.len()
-                    || !watched.edges.contains(&self.types.name(rel))
-            })
             || self.types.get(watched.reverse).is_some_and(|ty| {
                 current
                     .iter()
@@ -78,10 +71,6 @@ impl Graph {
         {
             self.state.validation = None;
         }
-        // Only this graph can supply an ordinal. Each request costs one
-        // typed index probe. Even a custom marker cannot manufacture a
-        // through edge, change its weight or hide duplicates.
-        let links = &self.state.links;
         let index = std::sync::Arc::make_mut(self.state.validation.get_or_insert_with(|| {
             std::sync::Arc::new(Validation {
                 tag,
@@ -93,33 +82,21 @@ impl Graph {
         }));
         if index.tag == tag && index.watched == watched {
             index.types = types;
-            for (&n, &link) in roots {
-                let ordinal = link.and_then(|rel| {
-                    let mut slots = links.outgoing(n).expect("a checked root").slots(rel);
-                    slots.next().filter(|_| slots.next().is_none())
-                });
-                index.roots.insert(n, ordinal);
-            }
+            index.roots.extend(roots);
             index.inputs.extend(inputs);
         }
     }
     /// A hit is meaningful only under the contract of the private marker.
     pub fn checked<T: 'static>(&self, _tag: T, n: NodeId) -> bool {
-        self.checked_link(_tag, n).is_some()
-    }
-    pub(crate) fn checked_link<T: 'static>(&self, _tag: T, n: NodeId) -> Option<Option<&Edge>> {
-        let v = self.state.validation.as_ref()?;
-        if v.tag != Kind::of::<T>() || !v.same_types(self) {
-            return None;
-        }
-        Some(v.roots.get(&n)?.map(|i| &self.outgoing(n).as_slice()[i]))
+        (self.state.validation.as_ref())
+            .is_some_and(|v| v.tag == Kind::of::<T>() && v.same_types(self) && v.roots.contains(&n))
     }
     pub(super) fn changed_attr(&mut self, n: NodeId, attribute: TypeId) {
         if self.state.validation.as_ref().is_some_and(|v| {
             !v.same_types(self)
                 || usize::from(attribute) >= self.types.len()
                 || (v.watched.attributes.contains(&self.types.name(attribute))
-                    && (v.inputs.contains(&n) || v.roots.contains_key(&n)))
+                    && (v.inputs.contains(&n) || v.roots.contains(&n)))
         }) {
             self.state.validation = None;
         }
@@ -129,10 +106,8 @@ impl Graph {
         if self.state.validation.as_ref().is_some_and(|v| {
             !v.same_types(self)
                 || usize::from(rel) >= self.types.len()
-                // Even an unrelated deletion can shift an ordinal.
-                || v.roots.get(&n).is_some_and(Option::is_some)
                 || (v.watched.edges.contains(&self.types.name(rel))
-                    && (v.roots.contains_key(&n) || v.inputs.contains(&n)))
+                    && (v.roots.contains(&n) || v.inputs.contains(&n)))
                 || (self.types.name(rel) == v.watched.reverse && v.inputs.contains(&dst))
         }) {
             self.state.validation = None;
@@ -175,10 +150,10 @@ fn a_proof_belongs_to_one_type_prefix_and_one_validation_rule() {
     assert_eq!(alternate.len(), g.types.len());
     g.add_edge(0, read, 1, 1.).unwrap();
     assert!(g.types.get("next").is_none());
-    g.remember_checked(Read, &[(0, None)].into(), &[1].into(), RULE, &[2].into());
+    g.remember_checked(Read, &[0].into(), &[1].into(), RULE, &[2].into());
     assert!(!g.checked(Read, 0));
     let install = |g: &mut Graph| {
-        g.remember_checked(Read, &[(0, None)].into(), &[1].into(), RULE, &[1].into())
+        g.remember_checked(Read, &[0].into(), &[1].into(), RULE, &[1].into())
     };
     install(&mut g);
     assert!(g.checked(Read, 0));

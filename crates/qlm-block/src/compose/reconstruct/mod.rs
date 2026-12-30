@@ -8,21 +8,19 @@
 //!   ([`Transition`]): every read, every pushed id with its origin, every intervention (the request as made, by
 //!   logical key, at the push it was made at);
 //! - **derived**: everything else, reconstructible without semantic loss by running the log through the one
-//!   execution cycle: the Tokens' rows, sentence structure, the slot memory, quantity mentions, a read's Goals and
-//!   candidates, the copy read's rows, every prediction cache.
+//!   execution cycle: the Tokens' rows, sentence structure, a read's Goals and candidates, the copy read's rows, every prediction cache.
 //!
 //! The invariant: *authoritative nodes, their identities and committed state survive reconstruction; only invalidated
 //! derived state is regenerated.* Reconstruction builds a new session from the same construction recipe
-//! ([`Recipe`]) and runs the log through the session's push and edit path (no rebuild executor), starting from the read
-//! policy's state at construction (never sampling: recorded ids only). A read is repeated for what it leaves on the
+//! ([`Recipe`]) and runs the log through the session's push and edit path (no rebuild executor), never sampling:
+//! recorded ids only. A read is repeated for what it leaves on the
 //! graph, and its distribution is not computed ([`crate::compose::steps::make_ready`]). A distribution that the edited
 //! text cannot afford is therefore refused when it is asked for, and does not refuse the edit. The live session is never written
 //! while it runs: the result is checked against the live session's authoritative state ([`identity`]) and swapped
 //! in whole, or refused, typed ([`ReconstructError`]), with the live session unchanged (atomicity).
 //!
 //! A Token edit is the first transition that needs it: the edited word is folded into the push that created its
-//! Token, so everything derived from the word downstream (the Tokens' rows, the slot memory, the copy read's rows,
-//! the numeric read's state) is what a session given the edited text from the start derives. History is never
+//! Token, so everything derived from the word downstream (the Tokens' rows, the copy read's rows) is what a session given the edited text from the start derives. History is never
 //! rewritten: the log keeps the original push (its word and origin) and the edit (old word, new word, where it was
 //! made); the record shows both.
 //!
@@ -54,7 +52,7 @@ pub enum ReadKind {
     /// [`super::ComposedSession::position_row`] of a row.
     Row(String),
     /// The word start's read made by a push that was not preceded by one (the read phase alone); `refused`: the read
-    /// refused, keeping the frame's mentions it wrote.
+    /// refused after it wrote.
     WordStart { refused: bool },
 }
 
@@ -66,8 +64,7 @@ pub enum Transition {
     /// refused if it is asked for.
     Read(ReadKind),
     /// An id pushed, with its origin (`None`: pushed without one). `token`: the Token index of the Token the push
-    /// created from a word id; reconstruction pushes that Token's current word (a spelled word's ids are pushed as
-    /// they were).
+    /// created from a word id; reconstruction pushes that Token's current word.
     Push {
         id: u32,
         origin: Option<Mode>,
@@ -76,9 +73,6 @@ pub enum Transition {
     /// An intervention: the request as made, addressed by logical key; `record` is its index in the session's edit
     /// log ([`super::graph_edit::GraphEdit`]).
     Intervention { edit: LoggedEdit, record: usize },
-    /// Whether the computation reads derive at every word start from here on (fitting rows:
-    /// [`super::ComposedSession::invoke_rows`]); a setting the transitions after it ran under.
-    DeriveEvery(bool),
 }
 
 /// An intervention as logged: a [`GraphEditRequest`] whose node arguments are logical keys, so it addresses the same
@@ -87,30 +81,6 @@ pub enum Transition {
 pub enum LoggedEdit {
     /// The Token at index `token` took word `word` (it had `old`).
     TokenSet { token: usize, old: u32, word: u32 },
-    /// The mention `mention` took `value` (it had `old`).
-    MentionValue {
-        mention: LogicalKey,
-        value: qlm_alu::Value,
-        old: qlm_alu::Value,
-    },
-    /// The mention `mention` was identified with the committed Result `to`.
-    MentionRepoint { mention: LogicalKey, to: LogicalKey },
-    /// Slot `class` of entity `key` took `value` (it held `old`), written at the memory's clock `at`.
-    SlotSet {
-        key: u32,
-        class: u32,
-        value: u32,
-        old: Option<u32>,
-        at: u64,
-    },
-    /// Slot `class`'s value moved from entity `key` to `to_key`.
-    SlotMove { key: u32, class: u32, to_key: u32 },
-    /// Slot `class` of entity `key` was emptied.
-    SlotClear { key: u32, class: u32 },
-    Holders {
-        mention: LogicalKey,
-        holders: Vec<super::holder_edit::HolderRef<LogicalKey>>,
-    },
     /// The control edge from Token `from` to Token `to` ([`super::control_edit`]).
     ControlEdge { from: LogicalKey, to: LogicalKey },
     /// The selects edges of Token `token` replaced ([`crate::compose::selects_edit`]).
@@ -132,13 +102,7 @@ impl LoggedEdit {
         use super::graph_edit::keys as k;
         match self {
             LoggedEdit::TokenSet { .. } => k::TOKEN_SET,
-            LoggedEdit::MentionValue { .. } => k::MENTION_VALUE,
-            LoggedEdit::MentionRepoint { .. } => k::REPOINT,
-            LoggedEdit::SlotSet { .. } => k::SLOT_SET,
-            LoggedEdit::SlotMove { .. } => k::SLOT_MOVE,
-            LoggedEdit::SlotClear { .. } => k::SLOT_CLEAR,
             LoggedEdit::OccurrenceLinks { .. } => k::OCCURRENCE_LINKS,
-            LoggedEdit::Holders { .. } => k::HOLDERS,
             LoggedEdit::ControlEdge { .. } => k::CONTROL_EDGE,
             LoggedEdit::FormLink { .. } => k::FORM_LINK,
             LoggedEdit::Selects { .. } => k::SELECTS,
@@ -256,37 +220,11 @@ pub(super) fn request_of(
     let node = |k: &LogicalKey| resolve(k).ok_or_else(|| k.clone());
     Ok(Some(match edit {
         LoggedEdit::TokenSet { .. } => return Ok(None),
-        LoggedEdit::MentionValue { mention, value, .. } => GraphEditRequest::MentionValue {
-            mention: node(mention)?,
-            value: value.clone(),
-        },
-        LoggedEdit::MentionRepoint { mention, to } => GraphEditRequest::MentionRepoint {
-            mention: node(mention)?,
-            to: node(to)?,
-        },
-        LoggedEdit::SlotSet {
-            key, class, value, ..
-        } => GraphEditRequest::SlotSet {
-            key: *key,
-            class: *class,
-            value: *value,
-        },
-        &LoggedEdit::SlotMove { key, class, to_key } => {
-            GraphEditRequest::SlotMove { key, class, to_key }
-        }
-        &LoggedEdit::SlotClear { key, class } => GraphEditRequest::SlotClear { key, class },
         LoggedEdit::OccurrenceLinks { distance, changes } => GraphEditRequest::OccurrenceLinks {
             distance: *distance,
             changes: changes
                 .iter()
                 .map(|c| c.by(node))
-                .collect::<Result<_, _>>()?,
-        },
-        LoggedEdit::Holders { mention, holders } => GraphEditRequest::Holders {
-            mention: node(mention)?,
-            holders: holders
-                .iter()
-                .map(|h| h.by(node))
                 .collect::<Result<_, _>>()?,
         },
         LoggedEdit::ControlEdge { from, to } => GraphEditRequest::ControlEdge {

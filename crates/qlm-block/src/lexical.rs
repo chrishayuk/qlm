@@ -215,15 +215,6 @@ impl Lexicon {
     /// The lexicon of a saved model. Its configured unknown id and its vocabulary must name the same row: under two
     /// definitions of it, unknown words would take one identity and match.
     pub fn for_sections(vocab: &[String], s: &Sections) -> Result<Self, LexiconError> {
-        if let Some(configured) = s.spell.as_ref().map(|s| s.vocab.unk) {
-            let vocabulary = crate::spell::unknown_row(vocab);
-            if vocabulary != Some(configured) {
-                return Err(LexiconError::UnknownRow {
-                    configured,
-                    vocabulary,
-                });
-            }
-        }
         let layer = TextLayer::for_sections(vocab.to_vec(), s).map_err(LexiconError::TextLayer)?;
         Ok(Self::Text(Arc::new(layer)))
     }
@@ -379,8 +370,7 @@ impl TextLayer {
         Ok(LexicalIdentity::word(word))
     }
 
-    /// The identity of the word that `ids` encode: one base id, or one whole spelled word. Both
-    /// give one identity to one word.
+    /// The identity of the word that `ids` encode: one base id.
     pub fn lexical_of_ids(&self, ids: &[u32]) -> Result<LexicalIdentity, Unresolved> {
         if let [id] = *ids {
             if id == self.end() {
@@ -390,11 +380,7 @@ impl TextLayer {
                 return self.lexical(word);
             }
         }
-        let v = self.spell_vocab().ok_or(Unresolved::NotOneWord)?;
-        match v.spelled_words(ids).as_slice() {
-            [word] if v.spell(word).is_ok_and(|whole| whole == ids) => self.lexical(word),
-            _ => Err(Unresolved::NotOneWord),
-        }
+        Err(Unresolved::NotOneWord)
     }
 }
 

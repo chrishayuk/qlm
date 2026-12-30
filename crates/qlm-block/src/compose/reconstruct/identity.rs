@@ -3,8 +3,6 @@
 //!
 //! - a Token: its index among the Token nodes;
 //! - a Capability: its model-graph object;
-//! - an Entity of the slot memory: its word;
-//! - a quantity mention: its Token's index and its offset there;
 //! - any other node: the Token index current when the transition that created it ran (its anchor), its kind, and
 //!   its ordinal among the nodes of that kind created at that anchor. Nodes made at construction are anchored at
 //!   [`CONSTRUCTION`].
@@ -14,8 +12,6 @@
 //! anchor is ambiguous and is refused, never paired by position.
 
 use super::Committed;
-use crate::compose::numeric_step::{MENTIONS, MENTION_OFFSET};
-use crate::cycle::ENTITY_WORD;
 use crate::state::NodeId;
 use crate::state::{Graph, ModelRef, NodeKind};
 use std::collections::HashMap;
@@ -28,17 +24,6 @@ pub const CONSTRUCTION: usize = usize::MAX;
 pub enum LogicalKey {
     Token(usize),
     Capability(ModelRef),
-    /// An Entity of the slot memory: its word (as written) and its rank among the Entities carrying that word, in
-    /// creation order from 1, which replay reproduces. Namesakes (C3) are distinct keys, never paired by word alone.
-    Entity {
-        word: String,
-        ordinal: usize,
-    },
-    /// A quantity mention: its Token's index and its offset there (as written).
-    Mention {
-        token: usize,
-        offset: String,
-    },
     Anchored {
         anchor: usize,
         kind: NodeKind,
@@ -51,8 +36,6 @@ impl std::fmt::Display for LogicalKey {
         match self {
             LogicalKey::Token(i) => write!(f, "Token {i}"),
             LogicalKey::Capability(m) => write!(f, "Capability {:02x?}", &m.0[..4]),
-            LogicalKey::Entity { word, ordinal } => write!(f, "Entity {word} #{ordinal}"),
-            LogicalKey::Mention { token, offset } => write!(f, "mention {offset} of Token {token}"),
             LogicalKey::Anchored {
                 anchor,
                 kind,
@@ -72,7 +55,7 @@ pub struct KeyMap {
     nodes: HashMap<LogicalKey, NodeId>,
     /// Anchored nodes made, by (anchor, kind).
     made: HashMap<(usize, NodeKind), usize>,
-    /// Keys more than one node has (two mentions at one offset): such a key names no
+    /// Keys more than one node has (two Capabilities of one model object): such a key names no
     /// node ([`KeyMap::node`]) and is ambiguous ([`KeyMap::is_ambiguous`]), never paired by position.
     duplicates: std::collections::HashSet<LogicalKey>,
 }
@@ -87,16 +70,9 @@ impl KeyMap {
             }
         }
         let mut map = KeyMap::default();
-        // each word's Entities so far, in creation (node) order
-        let mut namesakes: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
         for n in 0..g.len() {
             let kind = g.kind(n).unwrap_or_default();
-            let key = Self::semantic(g, n, kind, |word| {
-                let ordinal = namesakes.entry(word.to_owned()).or_insert(0);
-                *ordinal += 1;
-                *ordinal
-            });
+            let key = Self::semantic(g, n, kind);
             let key = key.unwrap_or_else(|| {
                 let anchor = anchor_of[n];
                 let made = map.made.entry((anchor, kind)).or_default();
@@ -115,31 +91,10 @@ impl KeyMap {
         map
     }
 
-    fn semantic(
-        g: &Graph,
-        n: NodeId,
-        kind: NodeKind,
-        ordinal: impl FnOnce(&str) -> usize,
-    ) -> Option<LogicalKey> {
-        let index = |n| g.token_nodes().binary_search(&n).ok();
+    fn semantic(g: &Graph, n: NodeId, kind: NodeKind) -> Option<LogicalKey> {
         match kind {
-            NodeKind::Token => index(n).map(LogicalKey::Token),
+            NodeKind::Token => (g.token_nodes().binary_search(&n).ok()).map(LogicalKey::Token),
             NodeKind::Capability => g.model_ref(n).map(LogicalKey::Capability),
-            NodeKind::Entity => {
-                let word = g.attr(n, g.types.get(ENTITY_WORD)?)?.to_string();
-                Some(LogicalKey::Entity {
-                    ordinal: ordinal(&word),
-                    word,
-                })
-            }
-            NodeKind::Quantity => {
-                let offset = g.attr(n, g.types.get(MENTION_OFFSET)?)?.to_string();
-                let token = g
-                    .arrivals(n)
-                    .sources(g.types.get(MENTIONS)?)
-                    .find_map(index)?;
-                Some(LogicalKey::Mention { token, offset })
-            }
             _ => None,
         }
     }
@@ -154,17 +109,7 @@ impl KeyMap {
         let mut full = None;
         move |n| {
             let kind = g.kind(n)?;
-            Self::semantic(g, n, kind, |_| {
-                // Exact attributes use canonical, type-distinct text. Preserve
-                // the ordinal among earlier same-word Entities only.
-                let t = g.types.get(ENTITY_WORD).expect("semantic Entity");
-                let word = g.attr(n, t).expect("semantic Entity");
-                1 + g
-                    .matching_nodes(t, word)
-                    .take_while(|&other| other < n)
-                    .filter(|&other| g.kind(other) == Some(NodeKind::Entity))
-                    .count()
-            })
+            Self::semantic(g, n, kind)
             .or_else(|| full.get_or_insert_with(|| Self::of(g, log)).key(n).cloned())
         }
     }

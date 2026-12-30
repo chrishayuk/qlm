@@ -22,28 +22,14 @@
 //!                               read as an interpolated Kneser-Ney distribution)
 //!                       mix.rs: composition of two distributions (log-linear, linear, and a
 //!                               context-dependent Gate for the linear weight)
-//!                       slots/: SlotView (a document's key -> slot -> (value, time) store:
-//!                               transitions, recency-weighted and successive reads),
-//!                               ReadTables (the learned read's statistics, as data),
-//!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
-//!                               after the base's; CharNgram: Witten-Bell tables as data;
-//!                               SpellStep on the composed document
-//!                               graph with replayable transitions. TextLayer: the model's
-//!                               text layer, "sentences/1", text to ids and back)
+//!                       spell/: TextLayer, the model's text layer ("sentences/1", "document/1"), text to ids and
+//!                               back
 //!                       compose/: Composition, ComposedSession (the story session, then
-//!                               the stages above in configured order, then the open
-//!                               vocabulary, as one session; SlotRules: the slot memory's
-//!                               decisions as generic rules over supplied masks)
+//!                               the stages above in configured order, as one session)
 //!
-//!  computation over contextual state (off unless the caller composes it):
-//!                       quantity/: QuantityState (quantity records, sentences, the question;
-//!                               frame), derive (derivations executed by qlm-alu, scored by a
-//!                               caller's DerivationPolicy), Expression (which values are said),
-//!                               ValueReadConfig (the exact mixture of a backend and the said
-//!                               values over the open vocabulary)
-//!                       counted_gate.rs: CountedGate (λ from hit/n counts with back-off)
-//!                       compare.rs: equality, membership, Comparison (a question's status
-//!                               against an entity's slot values), AnswerTable
+//!  computation over the working graph (off unless the model has graph calls):
+//!                       quantity/: Result nodes and their derivations; the supplied ALU operations
+//!                       cycle/, invoke/: the one bounded cycle and capability invocation
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/base, fit/native: the base model with an exact memory (`qlm fit`)
@@ -83,10 +69,8 @@ mod bounds;
 pub mod canonical;
 pub mod capability_address;
 pub mod clause_read;
-pub mod compare;
 pub mod compose;
 pub mod copy_read;
-pub mod counted_gate;
 pub mod cycle;
 pub mod declared;
 pub mod embed;
@@ -115,19 +99,17 @@ pub mod sections;
 pub mod select;
 pub mod selected_read;
 pub mod session;
-pub mod slots;
 pub mod spell;
 pub mod state;
 pub mod state_read;
 pub mod story;
 pub mod token_graph;
+pub mod versions;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
-pub use compare::{AnswerTable, Comparison, QuestionStatus};
 pub use compose::{ComposeConfig, ComposeData, ComposedSession, Composition};
-pub use counted_gate::{CountedGate, GateParams};
-pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
+pub use cycle::PolicyIdentity;
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
@@ -136,20 +118,13 @@ pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
 pub use model_library::ModelLibrary;
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
-pub use quantity::{
-    derive, AnswerRead, Derivation, Derivations, DeriveConfig, Domain, Expression, Operand,
-    QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig,
-};
+pub use quantity::{Domain, Transform};
 pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
 pub use route::{matched_route, node_token, Policy, Route, Slot, START_NODE};
-pub use sections::{
-    CompositionStage, Mixture, NumericSection, ReadPolicySection, Sections, SlotRead, SlotSection,
-    SpellSection,
-};
+pub use sections::{CompositionStage, Mixture, Sections};
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
-pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
-pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
+pub use spell::{TextLayer, TextWord};
 pub use story::{story_features, FeatureRow, StoryLimits, StorySession};
 pub use token_graph::{BlockAttention, TokenGraph};
 

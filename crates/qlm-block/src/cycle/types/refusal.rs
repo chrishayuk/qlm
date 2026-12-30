@@ -60,11 +60,11 @@ pub enum RefusalReason {
 pub enum Undecided {
     /// A saved proposal lost its support before execution.
     IneligibleResult { node: NodeId },
-    /// A saved proposal names a quantity that is no longer current, and why ([`crate::slots::not_current`]). A
+    /// A saved proposal names a quantity that is no longer current, and why ([`crate::versions::not_current`]). A
     /// superseded one stays readable as history.
     NotCurrent {
         node: NodeId,
-        cause: crate::slots::NotCurrentCause,
+        cause: crate::versions::NotCurrentCause,
     },
     /// Whether an equivalent held Result may stand for this application could not be decided
     /// ([`crate::cycle::selection::is_eligible`]).

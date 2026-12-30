@@ -5,7 +5,7 @@ use super::*;
 mod verified;
 #[cfg(test)]
 pub(in crate::cycle) use verified::verify_writes;
-pub(crate) use verified::{apply_verified, checked_value};
+pub(crate) use verified::apply_verified;
 
 pub(super) fn is_true(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
@@ -25,10 +25,10 @@ pub fn is_held(g: &Graph, n: NodeId) -> bool {
 
 /// Whether node `n` is eligible for current computation (plan #218, C6): it is not expired or rejected, and everything
 /// it depends on over [`names::DEPENDENCY`] is current. Historical truth and current eligibility are separate: an edit
-/// writes a new version of what it changes (C2, [`crate::slots::supersede`]), the old version keeps what it held, and a
+/// writes a new version of what it changes (C2, [`crate::versions::supersede`]), the old version keeps what it held, and a
 /// Result computed from it stays held (it explains what was observed) and reaches the exact value it read, but it is
 /// not eligible, so no read consumes it as an operand. Computed from the graph each time, never stored. Recursively:
-/// - a direct source that is not current ([`crate::slots::is_current`]: superseded or retired) makes `n` ineligible;
+/// - a direct source that is not current ([`crate::versions::is_current`]: superseded or retired) makes `n` ineligible;
 /// - a source Result must itself be eligible;
 /// - a mention source with identity candidates must have at least one eligible candidate (an explanation whose every
 ///   witness is stale is stale). A mention with no identity is an observation: eligible.
@@ -116,7 +116,7 @@ pub enum Ineligible {
     Expired { node: NodeId },
     /// A Result the cycle's goal test rejected.
     Rejected { node: NodeId },
-    /// A source that is not current ([`crate::slots::not_current`]).
+    /// A source that is not current ([`crate::versions::not_current`]).
     Source {
         node: NodeId,
         cause: NotCurrentCause,
@@ -285,7 +285,7 @@ fn dependencies(
                     let full = matches!(rule, Requires::Every);
                     if full {
                         if let Some(cause) =
-                            crate::slots::versions::not_current_charged(g, d, |scratch| {
+                            crate::versions::not_current_charged(g, d, |scratch| {
                                 charge(1, scratch)
                             })?
                         {

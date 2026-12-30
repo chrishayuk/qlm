@@ -153,7 +153,7 @@ impl CycleTypes {
             quantity: QuantityTypes::declare_in(g)?,
             rejected: g.intern(super::REJECTED)?,
         };
-        crate::slots::versions::declare_chain(g)?;
+        crate::versions::declare_chain(g)?;
         Ok(types)
     }
 }
@@ -373,7 +373,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slots::versions::names::{RELATION, REVISION, STATE_OF, VERSION_OF};
+    use crate::versions::names::{RELATION, STATE_OF, VERSION_OF};
 
     /// A check reads a relation only when its name is known, so a name that a later write added would change the
     /// cost of the checks after it.
@@ -381,7 +381,7 @@ mod tests {
     fn a_cycle_declares_the_names_of_the_revisions_it_writes() {
         let mut g = Graph::new();
         CycleTypes::intern(&mut g);
-        for name in [RELATION, REVISION, STATE_OF, VERSION_OF] {
+        for name in [RELATION, STATE_OF, VERSION_OF] {
             assert!(g.types.get(name).is_some(), "{name}");
         }
     }

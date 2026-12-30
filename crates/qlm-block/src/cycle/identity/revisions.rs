@@ -21,9 +21,9 @@ fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
 }
 fn inspect_revision(g: &Graph, r: NodeId, observe: bool) -> Option<RevisionLinks> {
     let id = g.types.get(IDENTITY)?;
-    let of = g.types.get(crate::slots::versions::names::STATE_OF)?;
+    let of = g.types.get(crate::versions::names::STATE_OF)?;
     if g.kind(r) != Some(REVISION_KIND)
-        || crate::slots::versions::relation(g, r) != Ok(crate::slots::versions::RelationKey(id))
+        || crate::versions::relation(g, r) != Ok(crate::versions::RelationKey(id))
     {
         return None;
     }
@@ -62,7 +62,7 @@ pub(in crate::cycle) fn revision_cost(g: &Graph, n: NodeId) -> u64 {
     let Some(id) = g.types.get(IDENTITY) else {
         return 0;
     };
-    if crate::slots::versions::relation(g, n) == Ok(crate::slots::versions::RelationKey(id)) {
+    if crate::versions::relation(g, n) == Ok(crate::versions::RelationKey(id)) {
         2
     } else {
         1
@@ -248,7 +248,7 @@ pub(crate) fn observed_history<E: From<IdentityReadError>>(
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
     single: Option<&mut std::collections::BTreeMap<NodeId, NodeId>>,
 ) -> Result<Vec<NodeId>, E> {
-    use crate::slots::versions;
+    use crate::versions;
     let Some(rel) = g.types.get(IDENTITY) else {
         return Ok(vec![]);
     };
@@ -291,7 +291,7 @@ pub(crate) fn observed_history<E: From<IdentityReadError>>(
             Some(head),
             belongs,
             |n, depth| {
-                let rel = g.types.get(crate::slots::versions::names::VERSION_OF);
+                let rel = g.types.get(crate::versions::names::VERSION_OF);
                 let edges = rel.map_or(0, |t| g.outgoing(n).of(t).len().max(1)) as u64;
                 let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
                 visit(edges + owner, 2 * depth)

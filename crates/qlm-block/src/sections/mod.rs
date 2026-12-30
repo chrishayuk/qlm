@@ -1,37 +1,25 @@
 //! **Sections**: what a model has above its base, as a composed session runs it. Each is optional: the exact memory with
-//! its mixture and mask terms, the slot memory, the open vocabulary, the numeric read with its policy and templates, the
-//! acquired reads, the programs with their address and contracts, the distribution steps, the graph calls, and the order
-//! in which the stages compose.
+//! its mixture and mask terms, the acquired reads, the programs with their address and contracts, the distribution
+//! steps, the graph calls, and the order in which the stages compose.
 //!
 //! [`crate::saved`] writes them to a model's graph and reads them back. [`crate::compose::Composition::from_sections`]
 //! makes the composition that runs them. [`names`] holds what each is called and which meaning the engine gives it.
 //!
-//! The capability library and the capability address are no stages: the numeric read names its programs by id, and a
+//! The capability library and the capability address are no stages: the reads that run programs name them by id, and a
 //! composed session writes one Capability node for each into its document graph.
 mod check;
 mod mixture;
 pub mod names;
-mod numeric;
-mod policy;
-mod read_templates;
-mod slots;
-mod spell;
 mod stage;
 pub(crate) mod steps;
 
 pub use mixture::Mixture;
 pub use names::{COMPOSITION, MEANINGS};
-pub use numeric::NumericSection;
-pub use policy::{Parameter, ReadPolicySection};
-pub use read_templates::{ReadTemplates, ScorerParamNames};
-pub use slots::{SlotRead, SlotSection};
-pub use spell::SpellSection;
-pub use stage::CompositionStage;
+pub use stage::{CompositionStage, RETIRED, RETIRED_IN};
 use stage::STAGES;
 pub use steps::{StepPlace, StepRead, StepSection};
 
 use crate::capability_address::CapabilityAddress;
-use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
 use crate::model_library::ModelLibrary;
@@ -52,13 +40,6 @@ pub struct Sections {
     /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
     pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
-    pub slots: Option<SlotSection>,
-    pub spell: Option<SpellSection>,
-    pub numeric: Option<NumericSection>,
-    pub read_policy: Option<ReadPolicySection>,
-    /// What the engine computes from the read policy's parameters; without it the policy is the
-    /// caller's.
-    pub read_templates: Option<ReadTemplates>,
     /// The model's capability library (section `capabilities`), checked and resolved.
     pub capabilities: Option<ModelLibrary>,
     /// A fitted capability address over the library's capabilities (section `capability_address`), its content id
@@ -72,8 +53,6 @@ pub struct Sections {
     pub composition: Vec<CompositionStage>,
     /// Tokens the exact memory's history starts with (part of the composition section).
     pub exact_prefix: Vec<u32>,
-    /// The slot stage's decision rules (part of the composition section).
-    pub slot_rules: Option<SlotRulesConfig>,
     /// Bounded anchored calls, including their ordered operand relationships.
     pub graph_calls: Option<crate::invoke::scoped::language::Declaration>,
     /// Distribution steps and their places in the composition's order (section `steps`).

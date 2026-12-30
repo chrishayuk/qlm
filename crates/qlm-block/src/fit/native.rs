@@ -164,13 +164,7 @@ fn walk(
         }
         sizes.push(count - before);
     }
-    let config = ComposeConfig {
-        end,
-        unk: None,
-        stages,
-        spell: None,
-        numeric: None,
-    };
+    let config = ComposeConfig { end, stages };
     let composition = Composition::new(config, data, model.v1()).map_err(Refusal::Execution)?;
     for (doc, size) in docs.iter().zip(sizes) {
         let mut session = composition

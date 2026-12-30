@@ -45,7 +45,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ) -> Result<Vec<f64>, String> {
         // Every entry point that can populate the stack cache must see the same writes.
         let range = self.read_range();
-        if !range.is_empty() && range.end <= self.below {
+        if !range.is_empty() {
             self.make_reads()?;
         }
         if let Some(c) = &self.cache {
@@ -81,7 +81,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 &mut kept,
                 lp,
                 account,
-                None,
                 observe,
             )?;
         }
@@ -91,63 +90,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(lp)
     }
 
-    /// The distribution below the stages above the open vocabulary.
-    pub(super) fn below_top(&mut self) -> Result<Vec<f64>, String> {
-        self.below_top_recorded(None, &|| false)
-    }
-
-    /// The limits of a step over a row of `width`: every Token, and the nodes of the word being spelled (fewer than
-    /// the ids).
-    fn word_limits(&self, width: u64) -> crate::compose::StepLimits {
-        let al = self.allowance;
-        crate::compose::StepLimits {
-            max_nodes_read: al.nodes_per_token_in_word * self.max_tokens as u64 + 2,
-            max_held: al.held_per_width * width,
-        }
-    }
-
-    fn below_top_recorded(
-        &mut self,
-        observe: Option<&crate::compose::steps::Observer<'_>>,
-        cancel: &dyn Fn() -> bool,
-    ) -> Result<Vec<f64>, String> {
-        if let Some(c) = &self.extended {
-            return Ok(c.clone());
-        }
-        // inside a spelled word the base distribution is the one cached at its SPELL (the step does not read it)
-        let lp = self.stack_recorded(observe, cancel)?;
-        let Some(at) = self.spell_at else {
-            return Ok(lp);
-        };
-        let width = self.spell.as_ref().map_or(lp.len(), |s| s.vocab().len()) as u64;
-        let limits = self.word_limits(width);
-        let mut costs = self.step_costs.get();
-        let g = &mut self.doc.graph_mut();
-        let (t, account) = (&self.cycle_types, (limits, &mut costs, cancel));
-        let out = crate::compose::steps::run_recorded(
-            g,
-            t,
-            &self.order,
-            at..at + 1,
-            &[],
-            &mut Vec::new(),
-            lp,
-            account,
-            None,
-            observe,
-        )?;
-        self.step_costs.set(costs);
-        self.extended = Some(out.clone());
-        Ok(out)
-    }
-
-    /// The steps' read phase at the current word start, outside a distribution (a push): the step chain's own
-    /// [`crate::compose::steps::make_reads`] over [`Self::read_range`], the same phase [`ComposedSession::next_log_probs`] runs
-    /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
-    /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
     /// The word start's read as a push makes it when it was not asked for ([`Self::make_reads`]), committed as its own
-    /// transition when it wrote ([`ReadKind::WordStart`]: the enclosing push rolls it back on failure. A refused
-    /// read keeps the frame's mentions it wrote). What a replay runs for that transition.
+    /// transition when it wrote ([`ReadKind::WordStart`]: the enclosing push rolls it back on failure). What a replay
+    /// runs for that transition. True when it wrote.
     pub(in crate::compose) fn word_start_read(&mut self) -> Result<bool, String> {
         let start = self.transition_start();
         let made = self.make_reads();
@@ -167,12 +112,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(())
     }
 
-    /// The graph's side of a read, in the order [`Self::read_recorded`] has: the stack below the open vocabulary, and
-    /// for a `whole` read the steps above it.
+    /// The graph's side of a read, in the order [`Self::read_recorded`] has: the stack, and
+    /// for a `whole` read the steps at the end.
     fn ready_position(&mut self, whole: bool) -> Result<(), String> {
         use crate::compose::steps::{make_ready, Position};
         let reads = self.read_range();
-        if !reads.is_empty() && reads.end <= self.below {
+        if !reads.is_empty() {
             self.make_reads()?;
         }
         let rows = match self.order.iter().any(|s| s.rows) {
@@ -189,23 +134,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 at
             }
         };
-        if !whole {
-            return Ok(());
-        }
-        if let Some(spell) = self.spell_at {
-            make_ready(&mut self.doc.graph_mut(), &order, spell..spell + 1, &mut at)?;
-        }
-        if !reads.is_empty() && reads.end > self.below {
-            self.make_reads()?;
-            make_ready(&mut self.doc.graph_mut(), &order, reads, &mut at)?;
-        }
-        if !self.spelling() {
-            make_ready(
-                &mut self.doc.graph_mut(),
-                &order,
-                self.complete..order.len(),
-                &mut at,
-            )?;
+        if whole {
+            let end = self.below..order.len();
+            make_ready(&mut self.doc.graph_mut(), &order, end, &mut at)?;
         }
         Ok(())
     }
@@ -215,36 +146,15 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if range.is_empty() {
             return Ok(false);
         }
-        let mut reads = crate::compose::steps::StepReads {
-            policy: self.policy.as_mut().map(|p| p.as_mut() as _),
-            every: self.derive_every,
-            made: 0,
-        };
-        let wrote = crate::compose::steps::make_reads(
-            &mut self.doc.graph_mut(),
-            &self.order,
-            range,
-            &mut reads,
-        );
-        let made = reads.made;
-        self.count_reads(made);
-        wrote
+        crate::compose::steps::make_reads(&mut self.doc.graph_mut(), &self.order, range)
     }
 
     /// The steps whose read phase the session makes: the run of the order whose steps declare a word-start read
-    /// ([`crate::compose::steps::read_place`], found when the session is built; none: empty). The one range both the
-    /// chain's run (next_log_probs, whose transform covers the same steps) and a read at push use, so the two make the
-    /// same reads; [`crate::compose::steps::make_reads`] refuses a step outside it with a read phase.
+    /// ([`crate::compose::steps::read_place`], found when the session is built; none: empty). The one range a read and a
+    /// push use, so the two make the same reads; [`crate::compose::steps::make_reads`] refuses a step outside it with a
+    /// read phase.
     pub(super) fn read_range(&self) -> std::ops::Range<usize> {
         self.reads_at.clone()
-    }
-
-    /// Counts `made` reads, and logs the read they kept.
-    pub(super) fn count_reads(&mut self, made: usize) {
-        self.reads += made;
-        if made > 0 {
-            self.log_read();
-        }
     }
 
     /// The next id's log-probabilities over the session's vocabulary.
@@ -329,44 +239,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         observe: Option<&crate::compose::steps::Observer<'_>>,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Vec<f64>, String> {
-        if let Some(step) = &self.numeric {
-            step.read_target(&self.doc.graph())?;
-        }
-        let range = self.read_range();
-        let lp = self.below_top_recorded(observe, cancel)?;
-        if range.is_empty() || range.end <= self.below {
-            return self.at_end(lp, observe, cancel);
-        }
-        let limits = self.word_limits(lp.len() as u64);
-        let mut costs = self.step_costs.get();
-        // the read phase (address, select, write) and the transform, in one run of the step chain
-        let mut reads = crate::compose::steps::StepReads {
-            policy: self.policy.as_mut().map(|p| p.as_mut() as _),
-            every: self.derive_every,
-            made: 0,
-        };
-        let out = crate::compose::steps::run_recorded(
-            &mut self.doc.graph_mut(),
-            &self.cycle_types,
-            &self.order,
-            range,
-            &[],
-            &mut Vec::new(),
-            lp,
-            (limits, &mut costs, cancel),
-            Some(&mut reads),
-            observe,
-        );
-        let made = reads.made;
-        // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
-        self.count_reads(made);
-        let out = out?;
-        self.step_costs.set(costs);
-        self.at_end(out, observe, cancel)
+        let lp = self.stack_recorded(observe, cancel)?;
+        self.at_end(lp, observe, cancel)
     }
 
-    /// The steps at the end of the order, on the complete distribution `lp`: at a word start only (inside a
-    /// spelled-out word they are silent).
+    /// The steps at the end of the order, on the complete distribution `lp`.
     fn at_end(
         &mut self,
         lp: Vec<f64>,
@@ -374,7 +251,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         cancel: &dyn Fn() -> bool,
     ) -> Result<Vec<f64>, String> {
         let t = &self.cycle_types;
-        if self.spelling() || self.complete == self.order.len() {
+        if self.below == self.order.len() {
             return Ok(lp);
         }
         let rows = self.position_rows();
@@ -387,7 +264,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let limits = self.position_limits(held, lp.len() as u64)?;
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
-        let end = self.complete..self.order.len();
+        let end = self.below..self.order.len();
         let account = (limits, &mut costs, cancel);
         let out = crate::compose::steps::run_recorded(
             g,
@@ -398,7 +275,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             &mut kept,
             lp,
             account,
-            None,
             observe,
         );
         self.step_costs.set(costs);

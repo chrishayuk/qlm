@@ -95,34 +95,6 @@ fn inverse<T, E>(
     )
 }
 
-pub(crate) fn committed_dependant<E>(
-    g: &Graph,
-    root: NodeId,
-    charge: impl FnMut(u64) -> Result<(), E>,
-) -> Result<Option<NodeId>, E> {
-    let Some(committed) = g.types.get(names::COMMITTED) else {
-        return Ok(None);
-    };
-    // An empty exact index proves there can be no protected
-    // descendant. Do not enumerate the uncommitted prediction DAG.
-    if g.matching_nodes(committed, &qlm_alu::Value::Bool(true))
-        .next()
-        .is_none()
-    {
-        return Ok(None);
-    }
-    inverse(g, &[root], charge, |n| {
-        let protected = n != root
-            && g.kind(n) == Some(NodeKind::Result)
-            && g.attr(n, committed) == Some(&qlm_alu::Value::Bool(true));
-        if protected {
-            Step::Done(n)
-        } else {
-            Step::Into(())
-        }
-    })
-}
-
 /// Follow inverse dependencies to discover any other Goal that still
 /// reaches an affected Result, even via a child outside the closing offer.
 /// Each pass visits at most the bounded graph's nodes and adjacent edges.

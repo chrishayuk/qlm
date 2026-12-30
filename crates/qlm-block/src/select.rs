@@ -6,14 +6,11 @@
 //! - [`rate`]: a hit rate with a Beta prior, (hits + a) / (n + a + b);
 //! - [`backoff`]: a fine estimate shrunk towards a coarser one, (hits + s·prior) / (n + s).
 //!
-//! Users: the slot read's λ ([`crate::slots::ReadTables::lam`]), the counted gate's fine and
-//! coarse λ ([`crate::counted_gate::CountedGate`]), and the numeric stage's END mixture μ.
 //! A new gate uses these and the mixtures; it does not add another estimator.
 //!
 //! The fixed weights the reads share are here, once:
-//! - [`Decay`]: the recency decay of an item `age` steps old (slot read, span copy, spelling
-//!   copy memory);
-//! - [`hop_weight`]: the weight ρ^h of read h of a successive read (slot read, span copy);
+//! - [`Decay`]: the recency decay of an item `age` steps old (the copy and evidence reads);
+//! - [`hop_weight`]: the weight ρ^h of read h of a successive read;
 //! - [`finite_nonneg`]: the check of a non-negative weight parameter.
 
 mod features;
@@ -59,102 +56,6 @@ pub fn backoff(hits: f64, n: f64, s: f64, prior: f64) -> f64 {
     (hits + s * prior) / (n + s)
 }
 
-/// Primary evidence at one address in immutable model data. A fitted
-/// weight replaces the estimate, including a fitted zero of either sign.
-pub(crate) struct Observation {
-    pub total: f64,
-    pub hits: f64,
-    pub fitted: Option<f64>,
-}
-
-impl Observation {
-    pub(crate) fn weight(&self, (a, b): (f64, f64)) -> f64 {
-        self.fitted
-            .unwrap_or_else(|| rate(self.hits, self.total, a, b))
-    }
-}
-
-/// The model resolves the observations once. Keys are consecutive rows
-/// of equal width, so even wide addresses need no per-row allocation.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Rates<K> {
-    keys: Box<[K]>,
-    weights: Box<[f64]>,
-    unseen: f64,
-}
-
-impl<K: Ord + Copy> Rates<K> {
-    pub(crate) fn empty((a, b): (f64, f64)) -> Self {
-        Self {
-            keys: Box::default(),
-            weights: Box::default(),
-            unseen: rate(0., 0., a, b),
-        }
-    }
-
-    pub(crate) fn compile<T: AsRef<[K]>>(
-        prior: (f64, f64),
-        cells: impl Iterator<Item = (T, Observation)>,
-    ) -> Result<Self, String> {
-        let mut rows: Vec<_> = cells.map(|(key, o)| (key, o.weight(prior))).collect();
-        let Some((first, _)) = rows.first() else {
-            return Ok(Self::empty(prior));
-        };
-        let width = first.as_ref().len();
-        if width == 0 || rows.iter().any(|(k, _)| k.as_ref().len() != width) {
-            return Err("rate keys need one nonzero width".into());
-        }
-        rows.sort_unstable_by(|a, b| a.0.as_ref().cmp(b.0.as_ref()));
-        if rows.windows(2).any(|w| w[0].0.as_ref() == w[1].0.as_ref()) {
-            return Err("duplicate rate key".into());
-        }
-        let mut keys = Vec::with_capacity(
-            width
-                .checked_mul(rows.len())
-                .ok_or("rate table too large")?,
-        );
-        let mut weights = Vec::with_capacity(rows.len());
-        for (key, weight) in rows {
-            keys.extend_from_slice(key.as_ref());
-            weights.push(weight);
-        }
-        Ok(Self {
-            keys: keys.into_boxed_slice(),
-            weights: weights.into_boxed_slice(),
-            unseen: rate(0., 0., prior.0, prior.1),
-        })
-    }
-
-    pub(crate) fn rows(&self, width: usize) -> impl ExactSizeIterator<Item = (&[K], f64)> {
-        self.keys
-            .chunks_exact(width)
-            .zip(self.weights.iter().copied())
-    }
-
-    pub(crate) fn at(&self, key: Option<&[K]>) -> f64 {
-        let Some(key) = key else { return self.unseen };
-        let (mut lo, mut hi) = (0, self.weights.len());
-        let width = key.len();
-        if width.checked_mul(hi) != Some(self.keys.len()) {
-            return self.unseen;
-        }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let offset = width * mid;
-            match self.keys[offset..offset + width].cmp(key) {
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return self.weights[mid],
-            }
-        }
-        self.unseen
-    }
-
-    pub(crate) fn bytes(&self) -> usize {
-        std::mem::size_of_val(&*self.keys) + std::mem::size_of_val(&*self.weights)
-    }
-}
-
 /// Logistic weight of a binary choice. Centre and scale in feature order
 /// before the dot product. Clipping applies after the intercept.
 pub(crate) fn logistic(
@@ -198,47 +99,6 @@ pub use decay::{finite_nonneg, hop_weight, Decay};
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rates_compile_overrides_and_unseen_weights_before_lookup() {
-        let row = |k, total, hits, fitted| {
-            (
-                k,
-                Observation {
-                    total,
-                    hits,
-                    fitted,
-                },
-            )
-        };
-        let rates = Rates::compile(
-            (1., 4.),
-            [
-                row(vec![4u64], 7., 4., None),
-                row(vec![6], 3., 2., Some(-0.)),
-                row(vec![1], 0., 0., None),
-                row(vec![2], 0., 0., Some(0.8)),
-            ]
-            .into_iter(),
-        )
-        .unwrap();
-        assert_eq!(rates.bytes(), 64);
-        assert_eq!(rates.at(Some(&[6])).to_bits(), (-0_f64).to_bits());
-        assert_eq!(rates.at(Some(&[2])), 0.8);
-        assert_eq!(rates.at(Some(&[4])), 5. / 12.);
-        for key in [&[][..], &[1], &[3], &[2, 4]] {
-            assert_eq!(rates.at(Some(key)), 1. / 5.);
-        }
-        assert_eq!(rates.at(None), 1. / 5.);
-        assert_eq!(Rates::<u64>::empty((1., 4.)).at(Some(&[0])), 1. / 5.);
-        for second in [vec![1], vec![1, 2], vec![]] {
-            assert!(Rates::compile(
-                (1., 4.),
-                [row(vec![1], 1., 0., None), row(second, 1., 0., None)].into_iter()
-            )
-            .is_err());
-        }
-    }
 
     #[test]
     fn logistic_arithmetic_and_limits() {

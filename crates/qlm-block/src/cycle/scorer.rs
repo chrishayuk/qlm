@@ -1,6 +1,5 @@
 //! **One scorer contract** (S2.2e-1, design S2.2e-DESIGN.md §2): every family's scores reach the driver through
-//! [`Scorer`]. It replaces three hooks: the proposal-time scorer fn alias, the after-execution `AppliedScorer`, and the
-//! numeric read's policy hook as a separate kind of hook (now [`super::PolicyHook`], a [`Scorer`]).
+//! [`Scorer`]. It replaced the proposal-time scorer fn alias and the after-execution `AppliedScorer`.
 //!
 //! A scorer says when it scores ([`Scorer::when`], checked against the search's [`StepScore`] before the cycle
 //! runs), scores what it is given ([`Scored`]) and says which model data it scores with ([`Scorer::identity`]).
@@ -9,7 +8,6 @@
 //!
 //! S2.2e-2 adds evidence (terms that sum to each score) to what a scorer returns.
 
-use super::policy::PolicyError;
 use super::search::StepScore;
 use super::types::{CycleTypes, Partial};
 use super::PolicyIdentity;
@@ -106,8 +104,7 @@ pub fn check(scores: &[f64], what: Scored<'_>) -> Result<(), ScorerError> {
 }
 
 /// The one check every score passes, whoever asked for it: `want` scores, at proposal none NaN or +∞, after
-/// execution every one finite. [`check`] is it for a driver call; the numeric read's policy hook calls it for the
-/// records' first scores, which no driver call asks for.
+/// execution every one finite. [`check`] is it for a driver call.
 pub fn check_scores(scores: &[f64], want: usize, when: StepScore) -> Result<(), ScorerError> {
     let got = scores.len();
     if got != want {
@@ -134,10 +131,10 @@ pub enum ScorerError {
     IneligibleResult {
         node: crate::state::NodeId,
     },
-    /// A derivation's quantity that is no longer current ([`crate::slots::not_current`]): history, never an operand.
+    /// A derivation's quantity that is no longer current ([`crate::versions::not_current`]): history, never an operand.
     NotCurrent {
         node: crate::state::NodeId,
-        cause: crate::slots::NotCurrentCause,
+        cause: crate::versions::NotCurrentCause,
     },
     Eligibility(super::selection::EligibilityError),
     /// The supplied library could not resolve the capability candidates.
@@ -163,8 +160,6 @@ pub enum ScorerError {
     Caller {
         message: String,
     },
-    /// The numeric read's derivation policy refused.
-    Policy(PolicyError),
 }
 
 impl std::fmt::Display for ScorerError {
@@ -204,7 +199,6 @@ impl std::fmt::Display for ScorerError {
             ScorerError::Candidates(message) | ScorerError::Caller { message } => {
                 write!(f, "{message}")
             }
-            ScorerError::Policy(e) => write!(f, "{e}"),
         }
     }
 }
@@ -215,8 +209,3 @@ impl From<ScorerError> for String {
     }
 }
 
-impl From<PolicyError> for ScorerError {
-    fn from(e: PolicyError) -> ScorerError {
-        ScorerError::Policy(e)
-    }
-}

@@ -5,7 +5,7 @@ use crate::cycle::selection::{is_eligible, EligibilityError};
 use crate::cycle::DefinitionError;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::{Domain, Transform};
-use crate::slots::is_current;
+use crate::versions::is_current;
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 #[cfg(test)]

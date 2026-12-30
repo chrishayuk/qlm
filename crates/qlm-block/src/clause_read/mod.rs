@@ -248,7 +248,7 @@ impl Operator for ClauseRead {
     fn reads_word_start(&self) -> bool {
         true
     }
-    fn read(&self, g: &mut Graph, _: &mut crate::compose::StepReads<'_>) -> Result<bool, String> {
+    fn read(&self, g: &mut Graph) -> Result<bool, String> {
         self.write_selection(g).map_err(Into::into)
     }
     fn derived_types(&self) -> Vec<String> {

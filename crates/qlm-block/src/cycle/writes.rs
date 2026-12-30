@@ -5,7 +5,7 @@
 //!
 //! A write list has no content id, no roles and no state versions. It adds nodes, adds or removes edges, sets attributes and sets dense rows, nothing else. A
 //! node the list adds is named by the writes after it as [`Place::New`]. There is no edge overwrite: a relation
-//! that changes is a new version node (see [`crate::slots::versions`]), and moving a pointer to it is an explicit
+//! that changes is a new version node (see [`crate::versions`]), and moving a pointer to it is an explicit
 //! [`GraphWrite::RemoveEdges`] then [`GraphWrite::Edge`]. A set attribute or row is an overwrite: the old value is
 //! gone, not superseded by a new version.
 //!
@@ -36,11 +36,7 @@ use super::identity::{
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::lexical::{LexicalIdentity, RESERVED};
-use crate::slots::versions::names::{STATE_OF, VERSION_OF};
-use crate::slots::versions::{
-    names::{RETIRED, VALUE_OF},
-    SlotRetirement,
-};
+use crate::versions::names::{STATE_OF, VERSION_OF};
 use crate::state::NodeId;
 use crate::state::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use identity::REVISION_EXTRA_EDGES;
@@ -50,9 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod entry;
 mod list;
 pub(super) use entry::apply_checked;
-pub(crate) use entry::{
-    apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
-};
+pub(crate) use entry::{inspect_head, write_occurrence_lists, write_sequence};
 pub use entry::{apply_operator_writes, begin_sentence, join_scoped};
 use entry::{check_row, move_form_link};
 use list::{state, Source};
@@ -239,19 +233,12 @@ fn apply_writes(
                     return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
                 }
                 let src = writable(fresh, from)?;
-                if matches!(relation.as_str(), VALUE_OF | VERSION_OF | STATE_OF)
+                if matches!(relation.as_str(), VERSION_OF | STATE_OF)
                     || DEPENDENCY.contains(&relation.as_str())
                 {
                     return Err(WriteRefusal::ProtectedRelation(relation.clone()));
                 }
                 change(src, relation, &|_| 0);
-            }
-            GraphWrite::RetireSlot(retirement) => {
-                let src = writable(fresh, retirement.parts().0)?;
-                if let Source::Old(n) = src {
-                    touched.insert(n);
-                }
-                change(src, VALUE_OF, &|_| 0);
             }
             GraphWrite::Attr { at, value, .. } => {
                 if let Source::Old(n) = writable(fresh, at)? {
@@ -419,8 +406,7 @@ fn apply_writes(
         .map_err(state)?;
     // The cycle owns one fixed identity relation, independent of the candidate data.
     if revisions > 0 {
-        crate::slots::versions::declare_in(g, &[crate::slots::Declared::Identity])
-            .map_err(state)?;
+        crate::versions::declare_identity(g).map_err(state)?;
     }
     // write
     let mut out = AppliedWrites::default();
@@ -502,17 +488,6 @@ fn apply_writes(
                     }
                 }
             }
-            GraphWrite::RetireSlot(retirement) => {
-                let (at, reason) = retirement.parts();
-                let version = node(g, &out, at);
-                let value = Value::Int(reason.code().into());
-                let attr = g.intern(RETIRED).map_err(state)?;
-                g.set_attr(version, attr, value.clone()).map_err(state)?;
-                out.attrs.push((version, RETIRED.into(), value));
-                let relation = g.intern(VALUE_OF).map_err(state)?;
-                g.remove_edges(version, relation).map_err(state)?;
-                out.removed.push((version, VALUE_OF.into()));
-            }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = node(g, &out, from);
                 if let Some(r) = g.types.get(relation) {
@@ -567,7 +542,7 @@ fn apply_writes(
                     .add_node(identity::REVISION_KIND, provenance)
                     .map_err(state)?;
                 let key = g
-                    .intern(crate::slots::versions::names::RELATION)
+                    .intern(crate::versions::names::RELATION)
                     .map_err(state)?;
                 g.set_attr(rev, key, Value::Int(rel.into()))
                     .map_err(state)?;

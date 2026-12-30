@@ -22,11 +22,8 @@ use std::{
     sync::Arc,
 };
 
-mod numeric;
 mod occurrences;
 mod programs;
-mod slots;
-mod spelling;
 mod steps;
 
 use programs::Programs;
@@ -98,21 +95,6 @@ fn unsaved(s: &Sections) -> Option<&'static str> {
             orphan(s.exact.is_some(), Stage::ExactMemory),
             "exact memory without its stage",
         ),
-        (
-            orphan(s.slots.is_some() || s.slot_rules.is_some(), Stage::Slots),
-            "slots without their stage",
-        ),
-        (
-            orphan(s.spell.is_some(), Stage::Spell),
-            "spelling without its stage",
-        ),
-        (
-            orphan(
-                s.numeric.is_some() || s.read_policy.is_some() || s.read_templates.is_some(),
-                Stage::NumericRead,
-            ),
-            "numeric read without its stage",
-        ),
     ]
     .into_iter()
     .find_map(|(has, what)| has.then_some(what))
@@ -124,8 +106,6 @@ pub type Places = BTreeMap<&'static str, Option<Id>>;
 /// The sections `s` has, of those that a part's node can hold.
 fn held(s: &Sections, of: &[&'static str]) -> impl Iterator<Item = &'static str> {
     let absent = [
-        (s.read_policy.is_none(), sections::names::READ_POLICY),
-        (s.read_templates.is_none(), sections::names::READ_TEMPLATES),
         (
             s.capability_address.is_none(),
             sections::names::CAPABILITY_ADDRESS,
@@ -203,33 +183,6 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, s: &Sections) -> Re
                     draft.link(node, TERM, term)?;
                 }
                 continue;
-            }
-            Stage::Slots => (
-                CONTENT,
-                slots::write(
-                    draft,
-                    words,
-                    s.slots.as_ref().ok_or_else(lost)?,
-                    s.slot_rules.as_ref(),
-                )?,
-            ),
-            Stage::Spell => (
-                CONTENT,
-                spelling::write(draft, words, s.spell.as_ref().ok_or_else(lost)?)?,
-            ),
-            Stage::NumericRead => {
-                let n = s.numeric.as_ref().ok_or_else(lost)?;
-                (
-                    CONTENT,
-                    numeric::write(
-                        draft,
-                        words,
-                        n,
-                        &programs,
-                        s.read_policy.as_ref(),
-                        s.read_templates.as_ref(),
-                    )?,
-                )
             }
             Stage::Occurrences => (
                 CONTENT,
@@ -387,20 +340,6 @@ pub fn read(
                 terms = all
                     .map(|t| read_term(saved, t, words))
                     .collect::<Result<_>>()?;
-            }
-            Stage::Slots => {
-                let (section, rules) = slots::read(saved, saved.one(id, CONTENT)?, words)?;
-                (s.slots, s.slot_rules) = (Some(section), rules);
-            }
-            Stage::Spell => s.spell = Some(spelling::read(saved, saved.one(id, CONTENT)?, words)?),
-            Stage::NumericRead => {
-                let (section, policy, templates) = numeric::read(
-                    saved,
-                    saved.one(id, CONTENT)?,
-                    words,
-                    s.capabilities.as_ref(),
-                )?;
-                (s.numeric, s.read_policy, s.read_templates) = (Some(section), policy, templates);
             }
             Stage::Occurrences => {
                 s.occurrences = Some(occurrences::read(saved, saved.one(id, CONTENT)?, words)?)

@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn preflight_candidate_and_full_walk_agree_before_and_after_edits() {
     use crate::cycle::selection::{apply_verified, ineligibility, Eligibility};
-    use crate::slots::versions::names::RETIRED;
-    use crate::slots::versions::names::{STATE_OF, VERSION_OF};
+    use crate::versions::names::RETIRED;
+    use crate::versions::names::{STATE_OF, VERSION_OF};
     use qlm_alu::Value;
     let mut cases = 0;
     let mut hits = 0;

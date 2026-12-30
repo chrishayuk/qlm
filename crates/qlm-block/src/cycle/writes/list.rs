@@ -45,8 +45,6 @@ pub enum GraphWrite {
     /// Every `relation` edge out of `from` is removed (none: nothing to remove). Edges a later write of the
     /// same list adds out of `from` take the room these held.
     RemoveEdges { from: Place, relation: String },
-    /// Mark an authorised slot version retired and release any value it holds, together.
-    RetireSlot(SlotRetirement),
     /// Add the form node of a word; the writes after it name it [`Place::New`]. Only the lexical writer
     /// ([`crate::lexical::write_occurrence`]) supplies one.
     Form(LexicalIdentity),

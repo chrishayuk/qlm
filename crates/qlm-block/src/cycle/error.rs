@@ -7,7 +7,7 @@
 
 use super::contract_error::{GoalTestError, TransformError};
 use super::search::SearchError;
-use crate::slots::NotCurrentCause;
+use crate::versions::NotCurrentCause;
 use crate::state::NodeId;
 use crate::state::StateError;
 use qlm_program::template::DanglingStep;
@@ -44,7 +44,7 @@ pub enum ConfigError {
     NotANode(NodeId),
     /// A node given twice as an input or constant.
     DuplicateInput,
-    /// An input or constant is a quantity that is no longer current, and why ([`crate::slots::not_current`]).
+    /// An input or constant is a quantity that is no longer current, and why ([`crate::versions::not_current`]).
     NotCurrent {
         node: NodeId,
         cause: NotCurrentCause,

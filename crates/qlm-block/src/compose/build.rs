@@ -3,23 +3,8 @@
 use super::*;
 use crate::lexical::FormLimits;
 
-/// Quantity mentions a pushed id may bring (one per token; a word of several number tokens is bounded by the fallback:
-/// a segment with no room is parsed for its read).
-const MENTIONS_PER_TOKEN: usize = 1;
-/// A mention's edges: from its Token, and to the Result it is.
-const EDGES_PER_MENTION: usize = 2;
-/// Identity revisions a pushed id may bring (C2, S3 §3): its slot mention's set and its quantity mention's, each a
-/// revision node; re-points are interventions, budgeted by the edit that makes them.
+/// Identity revisions a pushed id may bring: each re-statement of what a mention is adds a revision node.
 const IDENTITY_REVISIONS_PER_TOKEN: usize = 2;
-/// Edges per kept numeric node: its links from the Goal and to what it consumed.
-const EDGES_PER_KEPT_NODE: usize = 4;
-/// Edges the numeric read keeps on each Token whatever its depth (as sized before T3: 2 + 1).
-const READ_EDGES_PER_TOKEN: usize = 3;
-/// Further edges per Token for each derivation level the read offers.
-const EDGES_PER_DERIVATION_LEVEL: usize = 1;
-/// Dense values the numeric read keeps on each Token (its weight, key and posterior rows).
-const NUMERIC_VALUES_PER_TOKEN: usize = 5;
-
 impl Composition {
     /// Total document limit declared by graph-calls/1, before a caller's tighter cap.
     pub fn graph_call_limit(&self) -> Option<usize> {
@@ -27,38 +12,13 @@ impl Composition {
     }
 
     /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
-    /// A numeric read requires a scorer declared by the composition.
     pub fn session<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,
         policy: Policy,
         max_tokens: usize,
     ) -> Result<ComposedSession<M>, String> {
-        self.try_session(model, policy, max_tokens)
-            .map_err(|e| e.to_string())
-    }
-
-    /// As [`Composition::session`] with a typed refusal for missing derivation data.
-    pub fn try_session<M: Deref<Target = Model> + Clone>(
-        &self,
-        model: M,
-        policy: Policy,
-        max_tokens: usize,
-    ) -> Result<ComposedSession<M>, NumericConfigError> {
-        self.build_session(model, policy, max_tokens, None)
-    }
-
-    /// Comparison hook only for the crate's own integration fixtures.
-    #[cfg(feature = "test-support")]
-    pub fn session_with<M: Deref<Target = Model> + Clone>(
-        &self,
-        model: M,
-        policy: Policy,
-        max_tokens: usize,
-        read_policy: Option<Box<dyn ReadPolicy>>,
-    ) -> Result<ComposedSession<M>, String> {
-        self.build_session(model, policy, max_tokens, read_policy)
-            .map_err(|e| e.to_string())
+        self.build_session(model, policy, max_tokens)
     }
 
     /// One graph per document: the base story session writes its Token and Sentence nodes (with
@@ -69,15 +29,14 @@ impl Composition {
         model: M,
         policy: Policy,
         max_tokens: usize,
-        read_policy: Option<Box<dyn ReadPolicy>>,
-    ) -> Result<ComposedSession<M>, NumericConfigError> {
+    ) -> Result<ComposedSession<M>, String> {
         let max_tokens = if let Some(graph) = &self.graph_calls {
             if graph.declaration.origin() != Some(model.id.as_str())
                 || self.saved_as.as_deref() != Some(model.id.as_str())
                 || model.id.is_empty()
                 || model.derivation.is_some()
             {
-                return Err("graph calls require the declared model".to_string().into());
+                return Err("graph calls require the declared model".into());
             }
             max_tokens.min(graph.limit)
         } else {
@@ -88,18 +47,15 @@ impl Composition {
                 "the composition covers {} ids, the model {}",
                 self.v1,
                 model.v1()
-            )
-            .into());
+            ));
         }
         if model.end() != self.config.end as usize {
             return Err(format!(
                 "the composition's end token is {}, the model's {}",
                 self.config.end,
                 model.end()
-            )
-            .into());
+            ));
         }
-        let end = self.config.end;
         let (stages, complete) = self.order();
         let (stages, complete) = {
             let (mut stages, mut complete) = (stages, complete);
@@ -109,49 +65,21 @@ impl Composition {
                         std::sync::Arc::make_mut(op).bind_limit(max_tokens)
                     }
                     (StepOperator::Invocation(_), false) | (_, true) => {
-                        return Err("detached graph invocation".to_string().into())
+                        return Err("detached graph invocation".into())
                     }
                     (StepOperator::Other(op), false) if op.needs_declaration() => {
-                        return Err("detached graph invocation".to_string().into())
+                        return Err("detached graph invocation".into())
                     }
                     _ => {}
                 }
             }
             (stages, complete)
         };
-        let spell = self.spell_step.clone();
-        let own_policy = (self.config.numeric.is_some()).then_some(read_policy.is_none());
-        let mut read_policy = read_policy;
-        let mut numeric = None;
-        if let Some(c) = &self.config.numeric {
-            let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
-            let p: Box<dyn ReadPolicy> = (read_policy.take().or_else(own))
-                .ok_or(NumericConfigError::MissingDerivationPolicy)?;
-            let step = NumericStep::from_bound(
-                Arc::new(c.clone()),
-                self.numeric_read.clone().expect("checked"),
-                spell
-                    .clone()
-                    .expect("checked: the numeric read needs spell"),
-                end,
-                self.slot_step.is_some(),
-            )?;
-            numeric = Some((Arc::new(step), p));
-        }
-        if read_policy.is_some() {
-            return Err("a derivation policy for a composition without a numeric read".into());
-        }
         let sources = session::Sources {
             composition: self.saved_as.clone(),
-            own_policy,
             acquired_execution: self.acquired_execution(),
-            contracts: (self.config.numeric.iter())
-                .flat_map(|c| &c.derive.capabilities)
-                .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
-                .collect(),
         };
-        // the one construction path: this session and every reconstruction of it are assembled from the recipe,
-        // which keeps the read policy's initial state
+        // the one construction path: this session and every reconstruction of it are assembled from the recipe
         let recipe = reconstruct::Recipe {
             model: model.clone(),
             policy: policy.clone(),
@@ -162,48 +90,19 @@ impl Composition {
             capabilities: self.capabilities.clone(),
             stages,
             complete,
-            spell,
-            numeric: (numeric.as_ref()).map(
-                |(step, p): &(Arc<NumericStep>, Box<dyn ReadPolicy>)| (step.clone(), p.initial()),
-            ),
             sources,
         };
-        std::rc::Rc::new(recipe)
-            .assemble(numeric)
-            .map_err(Into::into)
+        std::rc::Rc::new(recipe).assemble()
     }
 
     fn form_limits(&self, max_tokens: usize) -> FormLimits {
         FormLimits::for_document(max_tokens, self.lexicon.longest_word())
     }
 
-    /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each
-    /// stage's, and the numeric read's offers and quantity mentions.
+    /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's and each
+    /// stage's.
     fn document_budgets(&self, model: &Model, max_tokens: usize) -> crate::state::StateBudgets {
-        // a pushed id writes at most one forward and one reverse slot version
-        const SLOT_WRITES_PER_TOKEN: usize = 2;
-        // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
-        // Result stays as a node). The model's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
-        if let Some(c) = &self.config.numeric {
-            let widest = (self.data.numeric.as_ref()).map_or(0, |n| n.lexicon.frame_window);
-            let nodes = (c.max_offered)
-                .unwrap_or(max_tokens.saturating_mul(numeric::kept_per_read(&c.derive, widest)));
-            budgets.max_nodes = budgets.max_nodes.saturating_add(nodes);
-            // per node: its links from the Goal and to what it consumed; per Token: the step's rows and edges
-            let per_token = READ_EDGES_PER_TOKEN + c.derive.depth * EDGES_PER_DERIVATION_LEVEL;
-            budgets.max_edges = (budgets.max_edges)
-                .saturating_add(nodes.saturating_mul(EDGES_PER_KEPT_NODE))
-                .saturating_add(max_tokens.saturating_mul(per_token));
-            budgets.max_dense_values = (budgets.max_dense_values)
-                .saturating_add(max_tokens.saturating_mul(NUMERIC_VALUES_PER_TOKEN));
-            // the frame's quantity mentions (T3), written once: at most one node per token of a pushed word, with
-            // its mentions edge and at most one identity edge
-            budgets.max_nodes =
-                (budgets.max_nodes).saturating_add(max_tokens.saturating_mul(MENTIONS_PER_TOKEN));
-            budgets.max_edges = (budgets.max_edges)
-                .saturating_add(max_tokens.saturating_mul(MENTIONS_PER_TOKEN * EDGES_PER_MENTION));
-        }
         // the identity revisions written at mention time
         budgets.max_nodes = (budgets.max_nodes)
             .saturating_add(max_tokens.saturating_mul(IDENTITY_REVISIONS_PER_TOKEN));
@@ -221,32 +120,6 @@ impl Composition {
         budgets.max_dense_values =
             (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
         budgets.max_edges = budgets.max_edges.saturating_add(edges);
-        if let Some(s) = &self.slot_step {
-            // Each span value writes at most one version of a forward and one of a reverse slot: a version node
-            // each (retired ones stay), holding its holder, value, predecessor and retirement edges.
-            budgets.max_nodes = budgets
-                .max_nodes
-                .saturating_add(max_tokens.saturating_mul(SLOT_WRITES_PER_TOKEN));
-            budgets.max_edges = budgets.max_edges.max(crate::slots::VERSION_EDGES);
-            let room = crate::cycle::Operator::token_room(&**s);
-            budgets.max_edges = budgets.max_edges.saturating_add(room.1);
-            // a mention's Entity introduced beside its namesakes when its Token is written, and the support nodes of a
-            // read that marginalises (at most one per assignment and value namesake): none under one candidate
-            let p = s.identity();
-            let per_token =
-                usize::from(p.introduced_beside > 0.0).saturating_add(match p.max_assignments {
-                    1 => 0,
-                    n => n.saturating_mul(p.max_candidates),
-                });
-            budgets.max_nodes = budgets
-                .max_nodes
-                .saturating_add(max_tokens.saturating_mul(per_token));
-        }
-        // the spelled words' rows on their Token nodes
-        if let Some(s) = &self.spell_step {
-            budgets.max_dense_values =
-                (budgets.max_dense_values).saturating_add(s.document_room(max_tokens));
-        }
         budgets.max_edges = budgets
             .max_edges
             .saturating_add(token_graph::SEQUENCE_EDGES)

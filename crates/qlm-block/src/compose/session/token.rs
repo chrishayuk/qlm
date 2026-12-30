@@ -7,14 +7,12 @@ use crate::state::Mode;
 use std::ops::Deref;
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
-    /// Writes the next Token, of base id `id` (a spelled word's `surface` with the unknown id), and its occurrence
-    /// writes as one list. A further kind of identity adds its list here. Inside a transition: a refusal is rolled
+    /// Writes the next Token, of id `id`, and its occurrence writes as one list. A further kind of identity adds its list here. Inside a transition: a refusal is rolled
     /// back with it.
     pub(super) fn write_token(
         &mut self,
         id: u32,
         origin: Option<Mode>,
-        surface: Option<&str>,
     ) -> Result<(), String> {
         let node = self
             .base
@@ -23,7 +21,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.doc.push(id)?;
         node.finish(Some((
             &self.recipe.lexicon,
-            surface,
+            None,
             self.recipe.form_limits,
         )))?;
         Ok(())

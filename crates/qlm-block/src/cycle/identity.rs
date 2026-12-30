@@ -195,7 +195,7 @@ pub enum IdentityReadError {
     /// A malformed version chain cannot justify a dependency.
     History {
         mention: NodeId,
-        error: crate::slots::versions::VersionError,
+        error: crate::versions::VersionError,
     },
 }
 
@@ -244,7 +244,7 @@ pub struct Candidate {
 
 /// The kind of an identity revision node (C2: a stated identity is an event of the text or of an intervention, as a
 /// slot version is).
-pub const REVISION_KIND: NodeKind = crate::slots::versions::VERSION_KIND;
+pub const REVISION_KIND: NodeKind = crate::versions::VERSION_KIND;
 
 /// The edges an identity revision holds besides its candidates: its mention (`state_of`) and the revision it
 /// supersedes (`version_of`).

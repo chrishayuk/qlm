@@ -7,13 +7,6 @@ use crate::state::{Graph, StateError};
 
 type Rows = [(String, Vec<f64>)];
 
-/// The widest and the summed width of a chain's distributions, its input included.
-pub(super) struct Widths {
-    pub widest: usize,
-    pub total: usize,
-    out: usize,
-}
-
 /// Gets the graph ready for `unit`, a chain over a distribution of `width`: writes what its operators need from the
 /// position's `rows`, and declares the types of its distributions, of `rows` and of the rows named in `kept`.
 pub(super) fn ready(
@@ -23,7 +16,7 @@ pub(super) fn ready(
     rows: &Rows,
     kept: &[(&str, usize)],
     width: usize,
-) -> Result<Widths, String> {
+) -> Result<(), String> {
     let e = |e: StateError| format!("{e:?}");
     super::prepare(
         g,
@@ -31,24 +24,15 @@ pub(super) fn ready(
         rows,
         chain.iter().filter_map(|s| s.op.occurrences()),
     )?;
-    // each step's input type has the width of what reaches it, its output type the width its operator gives
-    let mut all = Widths {
-        widest: width,
-        total: width,
-        out: width,
-    };
     for s in chain {
-        g.declare_dense_log(s.from, all.out).map_err(e)?;
-        all.out = s.op.out_width(all.out);
-        g.declare_dense_log(s.to, all.out).map_err(e)?;
-        all.widest = all.widest.max(all.out);
-        all.total += all.out;
+        g.declare_dense_log(s.from, width).map_err(e)?;
+        g.declare_dense_log(s.to, width).map_err(e)?;
     }
     let rows = rows.iter().map(|(name, row)| (name.as_str(), row.len()));
     for (name, width) in rows.chain(kept.iter().copied()) {
         declare(g, order, name, width)?;
     }
-    Ok(all)
+    Ok(())
 }
 
 /// The distributions of a position as a replay knows them: by width, without their values.
@@ -111,7 +95,7 @@ pub(crate) fn make_ready<'a>(
                 (at.rows, kept.collect())
             }
         };
-        at.width = ready(g, order, &chain(steps), rows, &kept, at.width)?.out;
+        ready(g, order, &chain(steps), rows, &kept, at.width)?;
         at.keep(order, &steps[j - i - 1].to);
         i = j;
     }

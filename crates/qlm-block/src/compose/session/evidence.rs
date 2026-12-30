@@ -1,9 +1,8 @@
-//! As-of inspection. Reuse the transition log, graph inspection and numeric scorer.
-//! A position counts pushed ids, including END and spelling pieces.
+//! As-of inspection. Reuse the transition log and graph inspection.
+//! A position counts pushed ids.
 mod steps;
 use super::*;
 use crate::compose::reconstruct::{LoggedEdit, ReconstructError};
-use crate::compose::{CandidateEvidence, RowsRefusal};
 use crate::token_graph::Table;
 use crate::ReadSource;
 use serde_json::{json, Value};
@@ -13,18 +12,11 @@ pub use steps::DecisionRecord;
 pub enum Family {
     Block,
     Story,
-    Numeric,
     Copy,
-    Value,
-    Boolean,
-    AfterAnswer,
-    InWord,
-    Slot,
     Exact,
     Evidence,
     BaseReadout,
     MaskEvidence,
-    Spell,
     Other,
 }
 
@@ -33,18 +25,11 @@ impl Family {
         match self {
             Self::Block => "block",
             Self::Story => "story",
-            Self::Numeric => "numeric",
             Self::Copy => "copy",
-            Self::Value => "value",
-            Self::Boolean => "boolean",
-            Self::AfterAnswer => "after_answer",
-            Self::InWord => "in_word",
-            Self::Slot => "slot",
             Self::Exact => "exact",
             Self::Evidence => "evidence",
             Self::BaseReadout => "base_readout",
             Self::MaskEvidence => "mask_evidence",
-            Self::Spell => "spell",
             Self::Other => "operator",
         }
     }
@@ -70,7 +55,6 @@ pub enum EvidenceRefusal {
         source: ReadSource,
         column: usize,
     },
-    Numeric(RowsRefusal),
     Unusable,
 }
 
@@ -143,7 +127,6 @@ pub struct PositionEvidence {
     /// Executed steps without verified terms, in execution order. A family
     /// refusal alone cannot distinguish multiple instances of an operator.
     pub uncovered_steps: Vec<DecisionRecord>,
-    pub numeric: Option<(NodeId, CandidateEvidence)>,
     pub covered: Vec<Family>,
     pub refused: Vec<EvidenceRefusal>,
 }
@@ -179,13 +162,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut side = self
             .replay_prefix(end, None)
             .map_err(EvidenceRefusal::Reconstruction)?;
-        if !side.spelling() {
-            side.forget_position();
-        } else {
-            // Replay may have cached a Next inside a spelled word. Keep the
-            // lower stack frozen but observe the spelling step itself again.
-            side.extended = None;
-        }
+        side.forget_position();
         side.observed_read(position, epoch, end)
             .map(|(_, report)| report)
     }
@@ -196,7 +173,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// the next token apart from the normal read's state and transition.
     pub fn next_with_evidence(&mut self) -> Result<(Vec<f64>, PositionEvidence), EvidenceRefusal> {
         self.usable().map_err(|_| EvidenceRefusal::Unusable)?;
-        if self.extended.is_some() || (!self.spelling() && self.cache.is_some()) {
+        if self.cache.is_some() {
             return Err(EvidenceRefusal::AlreadyRead);
         }
         let start = self.transition_start();
@@ -248,15 +225,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         out.decisions = records.into_inner();
         for f in [
             Family::Copy,
-            Family::Value,
-            Family::Boolean,
-            Family::AfterAnswer,
-            Family::InWord,
-            Family::Slot,
             Family::Exact,
             Family::Evidence,
             Family::MaskEvidence,
-            Family::Spell,
             Family::Other,
         ] {
             if out.decisions.iter().any(|r| r.family == f) {
@@ -311,7 +282,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             reads: vec![],
             decisions: vec![],
             uncovered_steps: vec![],
-            numeric: None,
             covered: vec![],
             refused: vec![],
         };
@@ -319,12 +289,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // epoch tables. Stamp the report using its as-of edit count.
         if epoch > 0 {
             out.provenance[RECORD_EPOCH] = epoch.into();
-        }
-        // Inside a spelling the lower distribution is cached. It is not a fresh read.
-        if self.spelling() {
-            out.refused
-                .extend([Block, Story, Numeric, BaseReadout].map(EvidenceRefusal::NotAtPosition));
-            return Ok(out);
         }
         // Route terms cover retrieved vectors, not the final logit projection,
         // optional readout rows, filters and normalisation of the base distribution.
@@ -412,20 +376,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 out.refused.push(EvidenceRefusal::NotAtPosition(f));
             }
         }
-        match (&self.numeric, self.policy.as_deref()) {
-            (Some(n), Some(p)) if !self.spelling() => match n.offer_terms(&g, p) {
-                Ok(Some(ev)) => {
-                    out.numeric = Some(ev);
-                    out.covered.push(Numeric)
-                }
-                Ok(None) => out.refused.push(EvidenceRefusal::NotAtPosition(Numeric)),
-                Err(RowsRefusal::NoEvidence) => {
-                    out.refused.push(EvidenceRefusal::NotCovered(Numeric))
-                }
-                Err(e) => return Err(EvidenceRefusal::Numeric(e)),
-            },
-            _ => out.refused.push(EvidenceRefusal::NotAtPosition(Numeric)),
-        }
         Ok(out)
     }
 }
@@ -437,15 +387,6 @@ impl PositionEvidence {
             let terms:Vec<_>=r.terms.iter().map(|&(candidate,weight)|json!({"candidate":candidate,"weight":weight})).collect();
             json!({"source":r.source.to_string(),"policy":r.policy,"candidates":candidates,"terms":terms,"retrieved":r.retrieved,"contribution":r.contribution})
         }).collect();
-        let numeric = self.numeric.as_ref().map(|(goal, ev)| {
-            let candidates: Vec<_> = ev.candidates.iter().map(|c| c.to_json()).collect();
-            let vectors: Vec<_> = ev
-                .vectors
-                .iter()
-                .map(|(sentence, v)| json!({"sentence":sentence,"vector":v}))
-                .collect();
-            json!({"goal":goal,"chosen":ev.chosen,"policy_id":ev.policy.content_id().map(|id|id.to_string()),"terms":candidates,"vectors":vectors})
-        });
         let refused: Vec<_> = self
             .refused
             .iter()
@@ -462,6 +403,6 @@ impl PositionEvidence {
             "family":r.family.name(), "step":r.step,"index":r.index,"substage":r.substage, "policy_id":r.policy_id, "reason":"not_covered"
         })).collect();
         json!({"uncovered_steps":gaps,"decisions":decisions,"position":self.position,"epoch":self.epoch,"provenance":self.provenance,"tokens":self.tokens,
-        "reads":reads,"numeric":numeric,"covered":self.covered.iter().map(|f|f.name()).collect::<Vec<_>>(),"refused":refused})
+        "reads":reads,"covered":self.covered.iter().map(|f|f.name()).collect::<Vec<_>>(),"refused":refused})
     }
 }

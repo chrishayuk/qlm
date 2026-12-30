@@ -34,7 +34,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             committed_nodes: self.log.last().map_or(0, |c| c.nodes.end),
             revision: self.doc.graph().mutation_revision(),
             log: self.log.len(),
-            traces: self.traces.len(),
             history: self.base.history().len(),
             costs: self.step_costs(),
             incomplete: self.incomplete,
@@ -89,7 +88,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         let mut history = self.base.history().to_vec();
         history.truncate(before.history);
-        self.traces.truncate(before.traces);
         side.epochs = std::mem::take(&mut self.epochs);
         self.replace_with(side);
         // Adoption keeps the calling session's records, including any
@@ -101,7 +99,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// Whether `side` made the same committed transitions as this session, each ending at the same node (the last at
     /// `committed`): the replay is deterministic (checked at every gate request: `story_diagnostics()["replay"]`), so
     /// equal ranges are equal ids. (Not compared node by node: the failed transition may have changed committed nodes
-    /// here, e.g. closed a spelled word's region, which is what the replay restores.)
+    /// here, which is what the replay restores.)
     fn same_ids(&self, side: &Self, committed: usize) -> bool {
         let ends = |s: &Self| s.log.iter().map(|c| c.nodes.end).collect::<Vec<_>>();
         ends(self) == ends(side) && side.log.last().map_or(0, |c| c.nodes.end) == committed
@@ -127,15 +125,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The current reconstruction epoch: node ids the graph gives now are of it ([`crate::compose::reconstruct::Epoch`]).
     pub fn epoch(&self) -> crate::compose::reconstruct::Epoch {
         self.epochs.current()
-    }
-
-    /// Sets whether the computation reads derive at every word start, committed as a transition when it changes.
-    pub(in crate::compose) fn set_derive_every(&mut self, every: bool) {
-        if self.derive_every != every {
-            let start = self.transition_start();
-            self.derive_every = every;
-            self.commit(Transition::DeriveEvery(every), start);
-        }
     }
 
     /// The type names the composition's operators declare they write: derived state, which a reconstruction
@@ -179,9 +168,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The session becomes `side`, keeping its own records (the scored history and the sources).
     fn replace_with(&mut self, mut side: Self) {
-        // records of what the session emitted (never rewritten): the scored history and the values said
+        // records of what the session emitted (never rewritten): the scored history
         side.base.set_history(self.base.history().to_vec());
-        side.traces = std::mem::take(&mut self.traces);
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());
         #[cfg(feature = "test-support")]
@@ -229,7 +217,6 @@ struct Before {
     committed_nodes: usize,
     revision: u64,
     log: usize,
-    traces: usize,
     history: usize,
     costs: crate::compose::StepCosts,
     /// Whether the session had ended before the transition (it is not restored then: [`super::BROKEN`]).

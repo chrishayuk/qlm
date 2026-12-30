@@ -1,43 +1,19 @@
-//! **Compose.** A native composition of the engine's own story session with the composable
-//! sources beside the block, run as one session over one (optionally extended) vocabulary:
+//! **Compose.** A native composition of the engine's own story session with the composable sources above the block, run
+//! as one session over the model's vocabulary (its words and END).
 //!
-//! ```text
-//!  base model          stages over the base vocabulary, in configured order         open vocabulary
-//!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
-//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotStep +          (SpellStep:   
-//!   story memory)       log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
-//!                                          over a mask)      learned read)         characters)
-//!
-//!  above the open vocabulary:         -> numeric_read (NumericStep: the Boolean read over the
-//!                                        slot memory, the value read over the quantity state)
-//! ```
-//!
-//! - **Stages** over the base vocabulary (V1: words and END) are steps of the cycle ([`steps`]): each transforms
-//!   the next-token log-probabilities reading the document's working graph, and writes there what it decides
-//!   when a word is accepted. The open vocabulary sits on top: it extends the vocabulary and pushes the base's
-//!   unknown token at the end of a spelled word.
-//! - **The computation reads** ([`NumericStep`]) are a step above the open vocabulary: they act on the extended
-//!   vocabulary and read the word stream (from the Token nodes: base words by their text, spelled words
-//!   assembled) and the slot memory below; their offers and state are on the working graph, and their
-//!   derivation policy is pluggable ([`ReadPolicy`]).
-//! - **Configuration** ([`ComposeConfig`]): the stages' order, coefficients and rule settings,
-//!   a plain struct with a JSON form. **Data** ([`ComposeData`]): the tables and masks each
-//!   stage reads (the exact-context memory, the evidence mask, the slot classes and masks with
-//!   the read tables, the character n-gram), supplied by the research layer.
-//! - **Decisions** the slot memory leaves to its caller are made by generic rules over that data
-//!   ([`SlotRules`]); the engine holds no word lists.
+//! - **Stages** are steps of the cycle ([`steps`]): each transforms the next-token log-probabilities reading the
+//!   document's working graph, and writes there what it decides when a word is accepted.
+//! - **Configuration** ([`ComposeConfig`]): the stages' order and coefficients. **Data** ([`ComposeData`]): the tables
+//!   and masks each stage reads (the exact-context memory, the evidence mask).
 //!
 //! [`Composition`] holds configuration and data (shared by its sessions); [`Composition::session`]
 //! starts a document over a model.
 //!
-//! **Transitional.** Every stage is a step of the engine's cycle (`StepOperator`); the
-//! per-mechanism sessions are gone (docs/architecture/status.md, "Composed stages on the cycle").
-//! What remains transitional is the fixed list of stage kinds that a model's stages
-//! name. Do not grow new stage kinds or Python wrapper layers on it; see DESIGN.md's status of
-//! the architecture (current, transitional, target).
+//! The slot memory, the spelled vocabulary and the numeric read were retired on 2026-12-30: a model that lists one is
+//! refused by name ([`crate::sections::RETIRED`]) and runs from its archive (docs/release/retirement.md).
 //!
-//! Reference: `q-lm-arch/v6/numread.py` (with `v6/boolread.py`) over `v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
-//! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidates `nr7-em` and `ov-st-mix4em`).
+//! **Transitional.** Every stage is a step of the engine's cycle (`StepOperator`). What remains transitional is the
+//! fixed list of stage kinds that a model's stages name. Do not grow new stage kinds or Python wrapper layers on it.
 
 mod build;
 mod config;
@@ -49,93 +25,38 @@ mod evidence;
 pub mod form_edit;
 mod generate;
 pub mod graph_edit;
-pub mod holder_edit;
-mod numeric;
-mod numeric_config;
-mod numeric_step;
-mod question;
-pub mod read_log;
 pub mod reconstruct;
-mod rules;
 mod sections;
 pub mod selects_edit;
 mod session;
-pub mod slot_edit;
-mod slot_step;
 pub mod source;
-mod spell_step;
 mod steps;
-mod trace;
 
-pub use config::IdentityPolicy;
-pub use config::{
-    ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
-    SpellStageConfig, StageConfig, NONPOSITIVE_MAX_VERSIONS, UNK_WITHOUT_SPELL,
-    UNK_WITHOUT_SPELL_MISSING,
-};
+pub use config::{ComposeConfig, ExactMixConfig, MaskEvidenceConfig, StageConfig};
 pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
 pub use generate::Stop;
-pub use numeric::{
-    kept_per_read, offered_nodes, BooleanData, EndPrior, NumericData, NumericReadConfig,
-    QuestionKey, ReadPolicy, ReadTerms, NUMERIC_KEPT,
-};
-pub use numeric_config::{numeric_read_max_work, NumericConfigError, NUMERIC_READ_MAX_EXPANSIONS};
-pub use numeric_step::author;
-pub use numeric_step::{
-    AddressEstimator, AddressTable, CandidateEvidence, CandidateTerms, EvidenceCaps, Features,
-    InvokeCandidate, InvokeRead, InvokeRow, NoTerms, ReadBack, RowCap, RowsRefusal,
-    ADDRESS_FAMILIES, KINDS,
-};
-pub use numeric_step::{
-    MentionTypes, NumericStep, MENTIONS, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER,
-    NUMERIC_POSTERIOR, NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SAID_AUTHOR, SEGMENT, WORD_AUTHOR,
-};
-pub use numeric_step::{
-    HISTORY_REFUSED, NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY, ROOM_REFUSED, UNSUPPORTED_REFUSED,
-};
-pub use question::QuestionSpan;
-pub use rules::SlotRules;
 /// The family of the distributions on a position: every name of it starts with this.
 pub const PREDICTION_PREFIX: &str = "prediction/";
 
 pub use session::{
-    ComposedSession, DecisionRecord, EvidenceRefusal, Family, InvokeRowsConfig, PositionEvidence,
-    ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH,
-};
-pub use slot_step::{
-    SlotStep, SLOT_CLOCK, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
-};
-pub use spell_step::{
-    spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY, SPELL_STEP_SEMANTICS,
-    SPELL_SYMBOL,
+    ComposedSession, DecisionRecord, EvidenceRefusal, Family, PositionEvidence, ReadEvidence,
+    ValueTerm, BROKEN, RECORD_EPOCH,
 };
 pub use steps::{
     order_of, steps_of, Entry, PlacedStep, StepAllowance, StepCosts, StepLimits, StepOperator,
-    StepReads, BASE as STEPS_BASE,
+    BASE as STEPS_BASE,
 };
-pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
 use crate::lexical::Lexicon;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
-use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
-use crate::slots::SlotConfig;
-use crate::spell::{CharNgram, SpellVocab};
 use crate::token_graph;
 use std::ops::Deref;
 use std::sync::Arc;
-
-/// The slot stage's data: classes and masks (in a [`SlotConfig`]; its read parameters are
-/// replaced by the stage's configuration) and the learned read's tables.
-#[derive(Clone, Debug)]
-pub struct SlotData {
-    pub slots: SlotConfig,
-    pub tables: Arc<crate::slots::ResolvedRead>,
-}
 
 /// The data the stages read, each present when its stage is configured.
 #[derive(Clone, Debug, Default)]
@@ -143,15 +64,6 @@ pub struct ComposeData {
     pub exact: Option<Arc<ExactMemory>>,
     /// The mask evidence term's mask (over the base vocabulary).
     pub evidence_mask: Option<Arc<Vec<bool>>>,
-    pub slots: Option<SlotData>,
-    pub char_ngram: Option<Arc<CharNgram>>,
-    /// The base vocabulary's words in id order (the word stream of stages above the open
-    /// vocabulary).
-    pub words: Option<Arc<Vec<String>>>,
-    /// The computation reads' data (stage numeric_read).
-    pub numeric: Option<NumericData>,
-    /// Scores the numeric read's derivations where a session is given no policy.
-    pub scorer: Option<Arc<ScorerData>>,
     /// The order: the configuration's stages and the distribution steps among them, as they are applied
     /// (empty: the stages alone, in the configuration's order).
     pub order: Vec<Entry>,
@@ -163,25 +75,15 @@ pub struct Composition {
     graph_calls: Option<crate::invoke::scoped::language::GraphCalls>,
     config: ComposeConfig,
     data: ComposeData,
-    vocab: Option<SpellVocab>,
-    /// Size of the base vocabulary the data cover.
+    /// Size of the vocabulary the data cover.
     v1: usize,
-    /// Built once and shared by the sessions: the active gates, END weight,
-    /// lexical index and configuration above the open vocabulary.
-    numeric_read: Option<Arc<numeric_step::BoundRead>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskEvidence>>,
     /// The exact memory with its mixture as a step's operator, built (and its content id taken) once.
     exact_mix: Option<Arc<crate::exact::ExactMixStep>>,
-    /// The slot read as a step's operator, built once.
-    slot_step: Option<Arc<SlotStep>>,
-    /// The open vocabulary as a step's operator, built once.
-    spell_step: Option<Arc<SpellStep>>,
-    /// The model's capability library ([`Sections::capabilities`]): the numeric read's
-    /// capabilities resolve in it, and every session writes its Capability nodes.
+    /// The model's capability library ([`Sections::capabilities`]): every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
     /// The execution contracts its capabilities are held to ([`Sections::execution_contracts`]).
-    /// `None`: the capabilities it offers run unchecked.
     contracts: Option<Arc<ExecutionContracts>>,
     /// The id of the saved model it was read from, for a session's record.
     saved_as: Option<String>,
@@ -198,18 +100,13 @@ impl Composition {
         self
     }
 
-    /// Holds every capability the numeric read offers to its execution contract in `contracts` (the model's
-    /// section, already checked against the library). With contracts there is no unchecked capability: one the
-    /// section gives no contract is refused here, never run on its declared domain instead.
+    /// The composition of a model with execution contracts (already checked against its library). Graph calls have none.
     pub fn with_execution_contracts(
         mut self,
         contracts: ExecutionContracts,
     ) -> Result<Self, String> {
         if self.graph_calls.is_some() {
             return Err("graph calls do not support execution contracts".into());
-        }
-        for cap in (self.config.numeric.iter_mut()).flat_map(|c| &mut c.derive.capabilities) {
-            contracts.hold(cap)?;
         }
         self.contracts = Some(Arc::new(contracts));
         Ok(self)
@@ -220,21 +117,12 @@ impl Composition {
         self.contracts.as_ref()
     }
 
-    /// How the capabilities its sessions offer are executed, for a session's record: `"none"` (it offers
-    /// none), `"checked"` (each under its execution contract) or `"unchecked"`.
+    /// How its sessions run the capabilities they offer to a call, for a session's record: `"none"` (they offer none) or
+    /// `"unchecked"`.
     pub fn acquired_execution(&self) -> &'static str {
-        if self.graph_calls.is_some() {
-            return "unchecked";
-        }
-        let mut caps = (self.config.numeric.iter())
-            .flat_map(|c| &c.derive.capabilities)
-            .peekable();
-        if caps.peek().is_none() {
-            "none"
-        } else if caps.all(|c| c.contract.is_some()) {
-            "checked"
-        } else {
-            "unchecked"
+        match self.graph_calls {
+            Some(_) => "unchecked",
+            None => "none",
         }
     }
 
@@ -245,9 +133,8 @@ impl Composition {
         Self::new_with(config, data, v1, None)
     }
 
-    /// As [`Composition::new`], over the model's capability library: every capability the numeric read
-    /// offers must be in it (a composition without a library offers none), and each session writes one
-    /// Capability node per library entry into its document graph ([`ModelLibrary::write_nodes`]).
+    /// As [`Composition::new`], over the model's capability library: each session writes one Capability node per library
+    /// entry into its document graph ([`ModelLibrary::write_nodes`]).
     pub fn new_with(
         config: ComposeConfig,
         data: ComposeData,
@@ -255,40 +142,16 @@ impl Composition {
         capabilities: Option<Arc<ModelLibrary>>,
     ) -> Result<Self, String> {
         config.check()?;
-        if let Some(a) = data.numeric.as_ref().and_then(|d| d.address.as_ref()) {
-            a.check(v1)?;
-        }
-        if let Some(c) = &config.numeric {
-            for cap in &c.derive.capabilities {
-                if capabilities.as_ref().and_then(|l| l.get(cap.id)).is_none() {
-                    return Err(format!(
-                        "numeric_read offers capability {} ({}), which is not in the model's library",
-                        cap.id, cap.name
-                    ));
-                }
-            }
-        }
-        if config.end as usize >= v1 || config.unk.is_some_and(|u| u as usize >= v1) {
-            return Err(format!(
-                "end {} and unknown {:?} tokens must be inside the {v1} base ids",
-                config.end, config.unk
-            ));
+        if config.end as usize >= v1 {
+            return Err(format!("the end token {} must be inside the {v1} ids", config.end));
         }
         let has = |k: &str| config.stages.iter().any(|s| s.kind() == k);
         let pairs = [
             ("exact_log_linear", data.exact.is_some()),
             ("mask_evidence", data.evidence_mask.is_some()),
-            ("slots", data.slots.is_some()),
-            ("spell", data.char_ngram.is_some()),
-            ("numeric_read", data.numeric.is_some()),
-            ("word stream", data.words.is_some()),
         ];
         for (k, present) in pairs {
-            let wanted = match k {
-                "spell" => config.spell.is_some(),
-                "numeric_read" | "word stream" => config.numeric.is_some(),
-                _ => has(k),
-            };
+            let wanted = has(k);
             if wanted != present {
                 return Err(if wanted {
                     format!("stage {k} is configured but has no data")
@@ -305,15 +168,6 @@ impl Composition {
                 ));
             }
         }
-        if let Some(w) = &data.words {
-            if w.len() != v1 {
-                return Err(format!("{} base words for {v1} ids", w.len()));
-            }
-        }
-        numeric_step::boolean_needs_memory(
-            data.numeric.as_ref().is_some_and(|n| n.boolean.is_some()),
-            has("slots"),
-        )?;
         if let Some(m) = &data.evidence_mask {
             if m.len() != v1 {
                 return Err(format!(
@@ -345,85 +199,14 @@ impl Composition {
                 crate::exact::ExactMixStep::new(m, c.clone()).map(Arc::new)
             })
             .transpose()?;
-        for s in &config.stages {
-            if let StageConfig::Slots(c) = s {
-                let r = &c.rules;
-                let toks = r.pronouns.iter().chain(&r.label).chain(&r.question);
-                if let Some(t) = toks.into_iter().find(|&&t| t as usize >= v1) {
-                    return Err(format!("slot rule token {t} outside the vocabulary"));
-                }
-            }
-        }
-        if let Some(d) = &data.slots {
-            d.slots.check()?;
-            if d.slots.slot_of.len() != v1 {
-                return Err(format!(
-                    "the slot data cover {} ids, not {v1}",
-                    d.slots.slot_of.len()
-                ));
-            }
-        }
-        let slot_step = (config.stages.iter())
-            .find_map(|s| match s {
-                StageConfig::Slots(c) => Some(c),
-                _ => None,
-            })
-            .map(|c| {
-                let d = data.slots.as_ref().expect("checked above");
-                SlotStep::new(d.slots.clone(), d.tables.clone(), c, config.end).map(Arc::new)
-            })
-            .transpose()?;
-        let spell_step = match &config.spell {
-            Some(s) => {
-                let unk = config.unk.ok_or(config::UNK_WITHOUT_SPELL_MISSING)?;
-                let v = SpellVocab::new(v1, unk, s.symbols.clone(), s.fallback)?;
-                let ng = data.char_ngram.as_ref().expect("checked above");
-                // validates the parameters and the n-gram against the alphabet
-                Some(Arc::new(SpellStep::new(
-                    v,
-                    ng.clone(),
-                    s.params,
-                    s.max_words,
-                )?))
-            }
-            None => None,
-        };
-        let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
-        let end = config.end;
-        let numeric_read = config
-            .numeric
-            .as_ref()
-            .map(|cfg| {
-                let words = data.words.as_ref().expect("checked");
-                let ids = words
-                    .iter()
-                    .enumerate()
-                    .filter(|&(i, _)| i as u32 != end)
-                    .map(|(i, w)| (w.clone(), i as u32))
-                    .collect();
-                numeric_step::BoundRead::new(
-                    words.clone(),
-                    Arc::new(ids),
-                    cfg,
-                    data.numeric.clone().expect("checked"),
-                )
-                .map(Arc::new)
-            })
-            .transpose()?;
-        let lexicon = Lexicon::Rows {
-            unknown: config.unk,
-        };
+        let lexicon = Lexicon::Rows { unknown: None };
         let c = Composition {
             graph_calls: None,
             config,
             data,
-            vocab,
             v1,
-            numeric_read,
             evidence,
             exact_mix,
-            slot_step,
-            spell_step,
             capabilities,
             contracts: None,
             saved_as: None,
@@ -441,8 +224,8 @@ impl Composition {
         format!("{PREDICTION_PREFIX}{kind}")
     }
 
-    /// The order as a session applies it: the steps below the open vocabulary (the stages, each a step of the
-    /// cycle, and the steps among them), and the steps on the complete distribution.
+    /// The order as a session applies it: the stages, each a step of the cycle, with the steps among them, and then the
+    /// steps at the end.
     fn order(&self) -> (Vec<PlacedStep>, Vec<PlacedStep>) {
         let stage = |i: usize| {
             let s = &self.config.stages[i];
@@ -460,9 +243,6 @@ impl Composition {
                     StageConfig::Evidence(_) => {
                         StepOperator::MaskEvidence(self.evidence.clone().expect("checked"))
                     }
-                    StageConfig::Slots(_) => {
-                        StepOperator::Slots(self.slot_step.clone().expect("checked"))
-                    }
                 },
             }
         };
@@ -474,7 +254,7 @@ impl Composition {
         for e in listed {
             match e {
                 Entry::Stage(i) => below.push(stage(i)),
-                Entry::OpenVocabulary => open = true,
+                Entry::End => open = true,
                 Entry::Step(s) if open => complete.push(s),
                 Entry::Step(s) => below.push(s),
             }
@@ -486,28 +266,8 @@ impl Composition {
         &self.config
     }
 
-    /// The same composition with the numeric read's address table set (or removed): a derived model, rebuilt from
-    /// its configuration and data over the same capability library. Refused without a numeric read.
-    pub fn with_address(&self, address: Option<AddressTable>) -> Result<Composition, String> {
-        let mut data = self.data.clone();
-        let n = data
-            .numeric
-            .as_mut()
-            .ok_or("with_address: the composition has no numeric read")?;
-        n.address = address;
-        Composition::new_with(
-            self.config.clone(),
-            data,
-            self.v1,
-            self.capabilities().cloned(),
-        )
-    }
     pub fn data(&self) -> &ComposeData {
         &self.data
-    }
-    /// The extended vocabulary (with the open vocabulary).
-    pub fn vocab(&self) -> Option<&SpellVocab> {
-        self.vocab.as_ref()
     }
     /// Size of the base vocabulary.
     pub fn v1(&self) -> usize {

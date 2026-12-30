@@ -18,7 +18,6 @@
 //! [`ScoredGoal`] (a learned P(stop | state) that enters the beam score) is the intended route. A test that compares
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
-pub mod construct;
 mod contract_error;
 mod distribution;
 pub(crate) use distribution::Traversal;
@@ -38,15 +37,15 @@ mod writes;
 
 pub use contract_error::{DefinitionError, GoalTestError, LimitError, TransformError};
 pub use distribution::{
-    Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
-    Settlement, DISTRIBUTION_STEP_SEMANTICS,
+    DistributionStep, DistributionSteps, Operator, Output, Physical, Settlement,
+    DISTRIBUTION_STEP_SEMANTICS,
 };
 pub use driver::run_cycle;
 pub use error::{ConfigError, CycleError, GoalError, ProposalError};
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEPENDENCY};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
-pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
+pub use policy::PolicyIdentity;
 pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
 pub use search::{Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
@@ -57,9 +56,7 @@ pub use types::{
     Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform, Undecided,
     Verdict,
 };
-pub(crate) use writes::{
-    apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
-};
+pub(crate) use writes::{write_occurrence_lists, write_sequence};
 pub use writes::{
     apply_operator_writes as apply_writes, begin_sentence, join_scoped, AppliedWrites, GraphWrite,
     Place, WriteRefusal, ENTITY_WORD,

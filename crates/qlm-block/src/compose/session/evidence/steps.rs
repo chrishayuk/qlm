@@ -52,20 +52,6 @@ pub(super) fn observe(
         Ok(())
     };
     match &step.op {
-        StepOperator::Numeric(n) => {
-            check(
-                Family::Numeric,
-                n.mix_recorded(g, input, |which, _, _| {
-                    let f = match which {
-                        crate::quantity::ReadStage::Value => Family::Value,
-                        crate::quantity::ReadStage::Boolean => Family::Boolean,
-                        crate::quantity::ReadStage::AfterAnswer => Family::AfterAnswer,
-                        crate::quantity::ReadStage::InWord => Family::InWord,
-                    };
-                    add(f, Value::Null, None);
-                })?,
-            )?;
-        }
         StepOperator::CopyRead(c) => {
             use crate::copy_read::compute;
             if let Some(r) = c.reading(g, position)? {
@@ -98,14 +84,6 @@ pub(super) fn observe(
                     None,
                 );
             }
-        }
-        StepOperator::Slots(s) => {
-            check(
-                Family::Slot,
-                s.read_recorded(g, input, |stage, _| {
-                    add(Family::Slot, Value::Null, Some(stage))
-                })?,
-            )?;
         }
         StepOperator::ExactMix(x) => {
             let mut hits = vec![];
@@ -164,7 +142,6 @@ pub(super) fn observe(
         }
         // Exhaustive by design. Every new operator must declare coverage.
         StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
-        StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
         StepOperator::Occurrences(read) => {
             let mut visit = inspection.visitor(step.op.operator().physical(g));
             let (row, terms) = read.evidence(g, input, &mut visit)?;

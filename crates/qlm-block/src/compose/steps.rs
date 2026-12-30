@@ -4,8 +4,8 @@
 //! first row), runs the sequence on the cycle driver, reads the last row back, and discards the region: nothing
 //! of a position's prediction outlives it.
 //!
-//! **The order is one list** ([`Entry`] in a composition's data, [`PlacedStep`]s in a session): the stages
-//! below the open vocabulary, the open vocabulary, the computation reads, and the steps on the complete
+//! **The order is one list** ([`Entry`] in a composition's data, [`PlacedStep`]s in a session): the stages, the steps
+//! among them, and the steps on the complete
 //! distribution, each a step of the cycle, in the order they are applied. A step that reads the position's rows
 //! says so ([`PlacedStep::rows`]); consecutive such steps run as one sequence of the cycle. A step that reads an
 //! earlier distribution of the position names the step that made it ([`PlacedStep::reads`]).
@@ -26,7 +26,7 @@ pub(super) use costs::needed;
 pub use costs::{StepAllowance, StepCosts, StepLimits};
 pub use placement::{
     check_order, make_reads, order_of, read_place, refuse_reads, stages_only, steps_of, Entry,
-    PlacedStep, StepReads, BASE,
+    PlacedStep, BASE,
 };
 pub(crate) use ready::{make_ready, Position};
 
@@ -40,9 +40,6 @@ pub enum StepOperator {
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
     MaskEvidence(Arc<super::MaskEvidence>),
-    Slots(Arc<super::SlotStep>),
-    Spell(Arc<super::SpellStep>),
-    Numeric(Arc<super::NumericStep>),
     /// A call in a checked, model-bound graph of program uses.
     Invocation(Arc<crate::invoke::scoped::Bound>),
     /// Any other operator of the cycle (the order is open to operators the engine does not name).
@@ -63,9 +60,6 @@ impl StepOperator {
             StepOperator::CopyRead(_) => "copy_read",
             StepOperator::ExactMix(_) => "exact_log_linear",
             StepOperator::MaskEvidence(_) => "mask_evidence",
-            StepOperator::Slots(_) => "slots",
-            StepOperator::Spell(_) => "spell",
-            StepOperator::Numeric(_) => "numeric_read",
             StepOperator::Occurrences(_) => crate::occurrence::NAME,
             StepOperator::Clauses(_) => crate::clause_read::NAME,
             StepOperator::Selected(_) => crate::selected_read::NAME,
@@ -90,9 +84,6 @@ impl StepOperator {
             StepOperator::CopyRead(r) => &**r,
             StepOperator::ExactMix(r) => &**r,
             StepOperator::MaskEvidence(r) => &**r,
-            StepOperator::Slots(r) => &**r,
-            StepOperator::Spell(r) => &**r,
-            StepOperator::Numeric(r) => &**r,
             StepOperator::Occurrences(r) => r.operator(),
             StepOperator::Clauses(r) => &**r,
             StepOperator::Selected(r) => &**r,
@@ -124,7 +115,7 @@ fn unit(order: &[PlacedStep], i: usize, end: usize) -> usize {
 
 /// Checks a session's order: every sequence of row-reading steps is a chain, and a distribution a step reads
 /// by name is the base's or made by a unit before it. `bounds` are where the order is cut (a sequence does not
-/// run across the open vocabulary's place).
+/// run across the end of the stages).
 pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
     use crate::sections::steps::check_inputs;
     use std::collections::BTreeMap;
@@ -274,9 +265,7 @@ pub(crate) type Observer<'a> = dyn Fn(
 
 /// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
 /// values), written on the position node for the steps that read them, with the distributions kept so far when
-/// a step of the unit reads one. With `reads`, the steps' reads of the word start are made first ([`make_reads`]):
-/// what a read writes is document state and stays. Everything else written is discarded before returning, on success
-/// and on refusal alike.
+/// a step of the unit reads one. Everything written is discarded before returning, on success and on refusal alike.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_recorded(
     g: &mut Graph,
@@ -287,14 +276,9 @@ pub(crate) fn run_recorded(
     kept: &mut Kept,
     mut lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
-    reads: Option<&mut StepReads<'_>>,
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let (limits, costs, cancel) = account;
-    // address, select, write: the steps' reads of this word start, before any transform
-    if let Some(r) = reads {
-        make_reads(g, order, range.clone(), r)?;
-    }
     let mut i = range.start;
     while i < range.end {
         let j = unit(order, i, range.end);
@@ -358,7 +342,9 @@ fn run_chain(
     for s in &chain {
         costs.admit(g, s.name, s.op, limits)?;
     }
-    let ready::Widths { widest, total, .. } = ready::ready(g, steps, &chain, rows, &[], lp.len())?;
+    ready::ready(g, steps, &chain, rows, &[], lp.len())?;
+    // the input row and one row per step, all of one width
+    let (widest, total) = (lp.len(), lp.len() * (chain.len() + 1));
     let ty = |g: &Graph, name: &str| g.types.get(name).expect("declared above");
     let last = ty(g, last);
     let held: usize = rows.iter().map(|r| r.1.len()).sum();

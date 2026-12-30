@@ -25,13 +25,6 @@ pub fn of_stage(stage: Stage) -> &'static [&'static str] {
     match stage {
         Stage::ExactMemory => &[names::EXACT_MEMORY, names::MIXTURE],
         Stage::MaskTerms => &[names::MIXTURE],
-        Stage::Slots => &[names::SLOTS],
-        Stage::Spell => &[names::SPELL],
-        Stage::NumericRead => &[
-            names::NUMERIC_READ,
-            names::READ_POLICY,
-            names::READ_TEMPLATES,
-        ],
         Stage::Occurrences => &[crate::occurrence::NAME],
         Stage::Clauses => &[crate::clause_read::NAME],
         Stage::Selected => &[crate::selected_read::NAME],

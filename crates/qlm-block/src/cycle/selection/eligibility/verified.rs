@@ -2,8 +2,7 @@
 //! The check runs during settlement. Only the immutable dependency
 //! projection is reusable. Rankings, choices and witness paths are not.
 use super::{names, Eligibility, EligibilityError, Graph, NodeId, Visit};
-use crate::slots::versions::names::{RELATION, RETIRED, VALUE_OF};
-use crate::slots::versions::names::{STATE_OF, VERSION_OF};
+use crate::versions::names::{RELATION, STATE_OF, VERSION_OF};
 use crate::state::Watched;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,27 +11,18 @@ struct Verified;
 const WATCH: Watched = Watched {
     edges: &{
         let [usage, source, identity] = names::DEPENDENCY;
-        [usage, source, identity, STATE_OF, VERSION_OF, VALUE_OF]
+        [usage, source, identity, STATE_OF, VERSION_OF]
     },
     reverse: VERSION_OF,
     attributes: &[
         names::COMMITTED,
         names::EXPIRED,
         crate::cycle::REJECTED,
-        RETIRED,
         RELATION,
     ],
 };
 pub(super) fn checked(g: &Graph, n: NodeId) -> bool {
     g.checked(Verified, n)
-}
-
-pub(crate) fn checked_value(
-    rows: &mut crate::reads::walk::NumberedRows<'_>,
-    n: NodeId,
-    rel: Option<crate::state::TypeId>,
-) -> Option<Option<NodeId>> {
-    rows.checked_link(Verified, n, rel)
 }
 
 /// Keep application and proof in the same exclusive borrow. A caller
@@ -121,9 +111,7 @@ pub(in crate::cycle) fn verify_writes(
     // at most one key/value pair (and an option tag) per root.
     let scratch = 2 * bound + 8 * roots.len() as u64;
     visit(0, scratch)?;
-    let links = projected(g, w, &roots);
-    visit(links.values().flatten().count() as u64, scratch)?;
-    g.remember_checked(Verified, &links, &inputs, WATCH, current);
+    g.remember_checked(Verified, &roots, &inputs, WATCH, current);
     Ok(())
 }
 
@@ -231,8 +219,8 @@ fn from_receipt(
         .then_some(*target)
     };
     let mut charge = |r, h| visit(r, h + held);
-    // A fresh Event starts with no dependencies, rejection or retirement.
-    // All writes to it are in this list, including retirement attributes.
+    // A fresh Event starts with no dependencies or rejection.
+    // All writes to it are in this list, including a rejection.
     // A source with any such write takes the ordinary graph walk.
     let bare = !w
         .edges
@@ -240,7 +228,7 @@ fn from_receipt(
         .any(|(n, rel, _, _)| sources.contains(n) && names::requires(rel).is_some())
         && !w.attrs.iter().any(|(n, key, _)| {
             sources.contains(n)
-                && (key == crate::cycle::REJECTED || key == crate::slots::versions::names::RETIRED)
+                && key == crate::cycle::REJECTED
         });
     for n in sources.union(&pins).copied() {
         if let Some(target) = fresh_leaf(n).filter(|_| pins.contains(&n)) {
@@ -278,7 +266,7 @@ fn from_receipt(
             inputs.insert(n);
             continue;
         }
-        if crate::cycle::is_rejected(g, n) || crate::slots::versions::is_retired(g, n) {
+        if crate::cycle::is_rejected(g, n) {
             return Ok(None);
         }
         if pins.contains(&n) {
@@ -308,29 +296,6 @@ fn from_receipt(
         pins.remove(&last);
     }
     Ok(Some(pins))
-}
-
-// A fresh root has no earlier edges. Only an explicit Edge can
-// supply its owner. Request the graph's real value edge only where
-// ownership is unambiguous. A miss takes ordinary validation.
-fn projected(
-    g: &Graph,
-    w: &crate::cycle::AppliedWrites,
-    roots: &BTreeSet<NodeId>,
-) -> BTreeMap<NodeId, Option<crate::state::TypeId>> {
-    let mut owners: BTreeMap<_, _> = roots.iter().map(|&n| (n, 0usize)).collect();
-    for (src, name, _, _) in &w.edges {
-        if name == STATE_OF {
-            if let Some(count) = owners.get_mut(src) {
-                *count += 1;
-            }
-        }
-    }
-    let rel = g.types.get(VALUE_OF);
-    owners
-        .into_iter()
-        .map(|(n, count)| (n, rel.filter(|_| count == 1)))
-        .collect()
 }
 
 #[cfg(test)]
@@ -430,16 +395,11 @@ mod tests {
     }
 
     #[test]
-    fn receipt_refuses_rejected_or_retired_source_events() {
+    fn receipt_refuses_rejected_source_events() {
         let (g, good) = receipt(None);
         assert!(accepts(&g, &good));
-        for status in [
-            crate::cycle::REJECTED,
-            crate::slots::versions::names::RETIRED,
-        ] {
-            let (g, dirty) = receipt(Some(status));
-            assert!(!accepts(&g, &dirty), "{status}");
-        }
+        let (g, dirty) = receipt(Some(crate::cycle::REJECTED));
+        assert!(!accepts(&g, &dirty));
     }
 
     /// A checked consumer of `source`, which stood in the graph before.
@@ -480,7 +440,7 @@ mod tests {
     /// missing there is found here.
     #[test]
     fn a_standing_proof_agrees_with_a_fresh_check_after_any_attribute_is_written() {
-        use crate::slots::versions::names as versions;
+        use crate::versions::names as versions;
         let (mut said, w) = receipt(None);
         verify_writes(&mut said, &w, &BTreeMap::new(), &mut |_, _| Ok(())).unwrap();
         let superseded_elsewhere = |g: &mut Graph, n: NodeId| {
@@ -506,13 +466,9 @@ mod tests {
             names::COMMITTED,
             names::EXPIRED,
             crate::cycle::REJECTED,
-            versions::RETIRED,
-            versions::RETIRED_AT,
             versions::RELATION,
             crate::cycle::ENTITY_WORD,
             crate::quantity::graph::names::VALUE,
-            crate::compose::SAID_AUTHOR,
-            crate::compose::WORD_AUTHOR,
             mark,
             "a name that no rule knows",
         ];
