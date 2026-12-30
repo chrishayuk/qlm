@@ -27,13 +27,13 @@ pub struct CycleOutcome {
     pub chains: Vec<Chain>,
     /// Every rejection, in the order it happened.
     pub rejected: Vec<Rejection>,
-    pub expansions_by_kind: [u64; 3],
+    pub expansions_by_kind: [u64; super::Kind::COUNT],
     /// Work charged per kind: proposing and applying, refusals included (see [`CycleConfig::max_work`]).
-    pub work_by_kind: [u64; 3],
+    pub work_by_kind: [u64; super::Kind::COUNT],
     /// Applications refused (their regions discarded), per kind.
-    pub refused_by_kind: [u64; 3],
+    pub refused_by_kind: [u64; super::Kind::COUNT],
     /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
-    pub bound_refused_by_kind: [u64; 3],
+    pub bound_refused_by_kind: [u64; super::Kind::COUNT],
     /// Whether the search covered everything it was given, or which bounds removed something ([`Completeness`]).
     pub completeness: Completeness,
 }
@@ -77,7 +77,7 @@ pub enum CutBy {
     /// Applications a budget refused ([`RefusalClass::Budget`]: graph state, write room, versions, program work),
     /// under [`crate::cycle::Search::Proposal`].
     Budget { refused: usize },
-    /// Applications whose value was beyond the effect state's 64 bits ([`RefusalClass::Range`]).
+    /// Applications whose value was beyond the 64 bits of its field ([`RefusalClass::Range`]).
     Range { refused: usize },
     /// Eligible alternatives a transform's top-k bound left unexamined ([`Proposed::unexamined`]).
     TopK { unexamined: usize },

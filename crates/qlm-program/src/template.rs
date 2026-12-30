@@ -1,14 +1,13 @@
 //! Derivation templates: what a cycle derivation applied, to what, as data that replays on fresh inputs.
 //!
-//! A [`Template`] is a list of steps. Each step names its kind (an acquired capability called on operands, a
-//! semantic effect, or a distribution step), the content id of what it applied, and its operands as references
-//! RELATIVE to the derivation ([`Ref`]): the cycle's `k`-th input, its `c`-th constant, an earlier step's output, or
-//! an entity's state at a version. The cycle driver (`qlm_block::cycle`) writes templates; `qlm_synth::compose`
+//! A [`Template`] is a list of steps. Each step names its kind (an acquired capability called on operands, or a
+//! distribution step), the content id of what it applied, and its operands as references RELATIVE to the derivation
+//! ([`Ref`]): the cycle's `k`-th input, its `c`-th constant or an earlier step's output. The cycle driver (`qlm_block::cycle`) writes templates; `qlm_synth::compose`
 //! compiles an invoke-only one into a program. This module knows no task and executes nothing.
 //!
 //! **Identity.**
 //! - A **step's content id** is SHA-256 over [`TEMPLATE_SEMANTICS`], the kind, the op's content id and its operands,
-//!   where an operand that reads an earlier step (a Result, or a state version that step wrote) is replaced by that
+//!   where an operand that reads an earlier step is replaced by that
 //!   step's own content id and the output's index. So a step's id names *what* it computes from the inputs and
 //!   constants, not when it was applied.
 //! - A **template id** is SHA-256 over [`TEMPLATE_SEMANTICS`] and the SORTED list of its steps' content ids. Two
@@ -21,10 +20,8 @@
 //!   (`qlm_synth::compose::Provenance::constants`). Template ids are deliberately left index-based: the cycle
 //!   driver's deduplication of derivations within one cycle (one set of constants) relies on them.
 //!
-//! **JSON form** ([`Template::to_json`], [`Template::from_json`]): a list of steps `{"kind": "invoke" | "effect" |
-//! "dense", "op": ID, "operands": [REF, ...]}`, a REF being `{"input": k}`, `{"constant": c}`, `{"step": j,
-//! "output": o}` or `{"state": e, "version": "initial" | {"step": j, "output": o}}`. It is the form
-//! `qlm.capabilities.run_cycle` returns, so research can hand a template back to the engine unchanged.
+//! **JSON form** ([`Template::to_json`], [`Template::from_json`]): a list of steps `{"kind": "invoke" | "dense",
+//! "op": ID, "operands": [REF, ...]}`, a REF being `{"input": k}`, `{"constant": c}` or `{"step": j, "output": o}`.
 
 use crate::capability::Id;
 use serde_json::{json, Map, Value};
@@ -33,42 +30,39 @@ use sha2::{Digest, Sha256};
 /// The version of what a step's and a template's content mean. Part of every id.
 pub const TEMPLATE_SEMANTICS: &str = "qlm-cycle/template/1";
 
-/// The kind of a step, in the fixed order ties break by: Invoke < Effect < Dense.
+/// The kind of a step, in the fixed order ties break by: Invoke < Dense.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// An acquired capability called on bound operands.
     Invoke,
-    /// A semantic effect applied to entities' state.
-    Effect,
     /// A statistical (dense) map from one dense type to another.
     Dense,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Invoke, Kind::Effect, Kind::Dense];
-    /// The kind's index into per-kind arrays (`[invoke, effect, dense]`).
+    pub const ALL: [Kind; Kind::COUNT] = [Kind::Invoke, Kind::Dense];
+    /// How many kinds there are: the length of a per-kind array.
+    pub const COUNT: usize = 2;
+    /// The kind's index into per-kind arrays (`[invoke, dense]`).
     pub fn index(self) -> usize {
         self as usize
+    }
+    /// The kind's stated code in a step's content id. A code is never given to another kind; 1 is taken.
+    fn code(self) -> u64 {
+        match self {
+            Kind::Invoke => 0,
+            Kind::Dense => 2,
+        }
     }
     pub fn name(self) -> &'static str {
         match self {
             Kind::Invoke => "invoke",
-            Kind::Effect => "effect",
             Kind::Dense => "dense",
         }
     }
     pub fn from_name(s: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name() == s)
     }
-}
-
-/// Which version of an entity's state a step read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Version {
-    /// The entity's current state when the cycle started (possibly none).
-    Initial,
-    /// The state node written as output `output` of step `step` of the same derivation.
-    Step { step: usize, output: usize },
 }
 
 /// An operand of a step, relative to its derivation. Templates are written in these, so a template replays on
@@ -79,23 +73,15 @@ pub enum Ref {
     Input(usize),
     /// The cycle's `c`-th constant node.
     Constant(usize),
-    /// Output `output` of step `step` of the same derivation, in the step kind's declared output order (Invoke and
-    /// Dense: one output, 0; Effect: an update's new state nodes in role order, `Keep` roles omitted, or a query's
-    /// one Result).
+    /// Output `output` of step `step` of the same derivation (both kinds have one output, 0).
     Step { step: usize, output: usize },
-    /// The state of the entity that is input `entity`, at `version`.
-    State { entity: usize, version: Version },
 }
 
 impl Ref {
     /// The earlier step of the same derivation the reference reads, if any.
     pub fn step(&self) -> Option<usize> {
         match *self {
-            Ref::Step { step, .. }
-            | Ref::State {
-                version: Version::Step { step, .. },
-                ..
-            } => Some(step),
+            Ref::Step { step, .. } => Some(step),
             _ => None,
         }
     }
@@ -105,7 +91,7 @@ impl Ref {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TemplateStep {
     pub kind: Kind,
-    /// The capability's, effect's or distribution step's content id.
+    /// The capability's or distribution step's content id.
     pub op: Id,
     pub operands: Vec<Ref>,
 }
@@ -174,7 +160,7 @@ pub fn step_id(
 ) -> Result<Id, DanglingStep> {
     let mut h = ContentHasher::new(TEMPLATE_SEMANTICS);
     h.text("step");
-    h.n(kind.index() as u64);
+    h.n(kind.code());
     h.id(op);
     h.n(operands.len() as u64);
     let step = |j: usize| earlier(j).ok_or(DanglingStep { step: j, depth });
@@ -190,22 +176,6 @@ pub fn step_id(
             }
             Ref::Step { step: j, output } => {
                 h.n(2);
-                h.id(step(j)?);
-                h.n(output as u64);
-            }
-            Ref::State {
-                entity,
-                version: Version::Initial,
-            } => {
-                h.n(3);
-                h.n(entity as u64);
-            }
-            Ref::State {
-                entity,
-                version: Version::Step { step: j, output },
-            } => {
-                h.n(4);
-                h.n(entity as u64);
                 h.id(step(j)?);
                 h.n(output as u64);
             }
@@ -251,15 +221,10 @@ impl Template {
 
     /// The JSON form (see the module documentation).
     pub fn to_json(&self) -> Value {
-        let pair = |step: usize, output: usize| json!({"step": step, "output": output});
         let r = |r: &Ref| match *r {
             Ref::Input(k) => json!({"input": k}),
             Ref::Constant(c) => json!({"constant": c}),
-            Ref::Step { step, output } => pair(step, output),
-            Ref::State { entity, version } => json!({"state": entity, "version": match version {
-                Version::Initial => json!("initial"),
-                Version::Step { step, output } => pair(step, output),
-            }}),
+            Ref::Step { step, output } => json!({"step": step, "output": output}),
         };
         Value::Array(
             (self.steps.iter())
@@ -316,18 +281,6 @@ fn ref_json(v: &Value) -> Result<Ref, String> {
         let c = &object(v, &["constant"])?["constant"];
         return Ok(Ref::Constant(index(c, "constant")?));
     }
-    if o.contains_key("state") {
-        let o = object(v, &["state", "version"])?;
-        let version = match &o["version"] {
-            Value::String(s) if s == "initial" => Version::Initial,
-            w => {
-                let (step, output) = step_output(w)?;
-                Version::Step { step, output }
-            }
-        };
-        let entity = index(&o["state"], "state")?;
-        return Ok(Ref::State { entity, version });
-    }
     let (step, output) = step_output(v)?;
     Ok(Ref::Step { step, output })
 }
@@ -356,30 +309,20 @@ mod tests {
         Id::from_digest([b; 32])
     }
 
+    const INVOKE_STEP: &str = "a51db970ed282a2af8424e4a1222ff9f47c628dd77bb9607b455c1a0b128079f";
+    const DENSE_STEP: &str = "acf9bf33d3b12edb329856ff192b0e60750f9536c97334380f63014652d25774";
+
     fn sample() -> Template {
         let s = |kind, op, operands| TemplateStep { kind, op, operands };
         Template {
             steps: vec![
                 s(Kind::Invoke, id(1), vec![Ref::Input(0), Ref::Constant(0)]),
                 s(
-                    Kind::Effect,
+                    Kind::Invoke,
                     id(2),
-                    vec![
-                        Ref::State {
-                            entity: 1,
-                            version: Version::Initial,
-                        },
-                        Ref::Step { step: 0, output: 0 },
-                    ],
+                    vec![Ref::Input(1), Ref::Step { step: 0, output: 0 }],
                 ),
-                s(
-                    Kind::Dense,
-                    id(3),
-                    vec![Ref::State {
-                        entity: 1,
-                        version: Version::Step { step: 1, output: 0 },
-                    }],
-                ),
+                s(Kind::Dense, id(3), vec![Ref::Step { step: 1, output: 0 }]),
             ],
         }
     }
@@ -389,11 +332,16 @@ mod tests {
         let t = sample();
         let v = t.to_json();
         assert_eq!(v[0]["operands"][1], json!({"constant": 0}));
-        assert_eq!(
-            v[1]["operands"][0],
-            json!({"state": 1, "version": "initial"})
-        );
+        assert_eq!(v[1]["operands"][1], json!({"step": 0, "output": 0}));
         assert_eq!(Template::from_json(&v).unwrap(), t);
+    }
+
+    /// Computed outside the engine. Saved provenance names steps by these ids, so what a kind hashes to cannot move.
+    #[test]
+    fn the_ids_of_an_invocation_and_a_dense_step_are_pinned() {
+        let ids = sample().step_ids().unwrap();
+        assert_eq!(ids[0].to_string(), INVOKE_STEP);
+        assert_eq!(ids[2].to_string(), DENSE_STEP);
     }
 
     #[test]

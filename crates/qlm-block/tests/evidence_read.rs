@@ -358,7 +358,7 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
         .map(|u| (n(&u[0]) as u32, Mode::from_name(u[1].as_str().unwrap())))
         .collect();
     let mut g = graph(&words);
-    let t = CycleTypes::intern(&mut g, 2);
+    let t = CycleTypes::intern(&mut g);
     let lp = f(&c["lp"]);
     let region = g
         .open_region(StateBudgets {
@@ -398,9 +398,9 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
         beam: 1,
         max_branches: 1,
         max_rejected_nodes: 0,
-        max_expansions: [0, 0, 1],
-        max_work: [0, 0, read.work()],
-        kind_log_prior: [0.0; 3],
+        max_expansions: [0, 1],
+        max_work: [0, read.work()],
+        kind_log_prior: [0.0; Kind::COUNT],
         step: StepBounds {
             region: region_budgets,
             invoke: InvokeBounds {
@@ -408,14 +408,6 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
                 max_operands: 0,
                 max_bindings: 0,
                 bindings: qlm_block::invoke::Bindings::Distinct,
-            },
-            effect: EffectBounds {
-                top_effects: 0,
-                max_bindings: 0,
-                max_versions: 0,
-                store_bits: 0,
-                work: 0,
-                region: region_budgets,
             },
         },
     };

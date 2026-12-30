@@ -8,9 +8,8 @@
 - ``merge(documents) -> dict``: merge libraries of acquired programs (as ``qlm-synth merge FILE...``);
 - ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``); a model
   can hold one (``qlm.load(path).capabilities``);
-Also ``trace_call`` (per-step execution records) and effects (``Effect``, ``acquire_effect``), described where they
-are imported below. Python executes and acquires programs. It does not run the model's cycle: Rust applies
-capabilities and effects to the working graph.
+Also ``trace_call`` (per-step execution records), described where it is imported below. Python executes and acquires programs. It does not run the model's cycle: Rust applies
+capabilities to the working graph.
 
 Every bound is the caller's; a failed or over-budget call raises ``ValueError``, never a guess.
 """
@@ -50,17 +49,6 @@ from ._engine import trace_call  # noqa: E402,F401
 
 __all__ += ["trace_call"]
 
-# Effects (``qlm_program::effect``, ``qlm_block::effects``, ``qlm_synth::effect``; docs/architecture/effects.md):
-# capabilities whose output is a change of working-graph state. Rust applies them.
-# - ``Effect.from_terms(arity, updates | None, query | None, *, steps)``, ``Effect.from_json(doc)``, ``to_json()``,
-#   ``id``, ``arity``, ``kind``, ``origin`` ("acquired" from ``acquire_effect``; "supplied" from ``from_terms`` or
-#   ``from_json``, whatever the document says), ``evaluate(n, roles, *, result_bits, work_bits, store_bits, work)``;
-# - ``acquire_effect(examples, *, ops, max_size, max_terms, max_orientations, steps, store_bits, result_bits,
-#   work_bits, max_expansions, max_steps, time_limit_secs)``: the acquisition result, ``effect`` an ``Effect``.
-from ._engine import Effect, EffectRefusal, acquire_effect  # noqa: E402,F401
-
-__all__ += ["Effect", "EffectRefusal", "acquire_effect"]
-
 # Promotion (R12; ``qlm_synth::compose``; docs/architecture/capabilities.md): acquire -> compose -> verify (functional)
 # -> promote -> reuse. ``promote_template(template, constants, library, cases, *, domain, work, store_bits,
 # result_bits, work_bits, max_steps)`` compiles an invoke-only template (the JSON
@@ -68,7 +56,7 @@ __all__ += ["Effect", "EffectRefusal", "acquire_effect"]
 # id, executes it on the caller's ``cases`` ([{"inputs": [...], "output": v}]: fresh inputs, outputs from the caller's
 # own reference; a FUNCTIONAL TEST, not a proof) and inserts it into ``library`` (a ``Library``) with provenance
 # (mode "acquired", ``composed_from`` the step ids, ``template`` the template id, ``verification``). Returns {id, new,
-# entry, provenance, steps}; an identical program is not duplicated (``new`` False). Effect or dense steps, bad
+# entry, provenance, steps}; an identical program is not duplicated (``new`` False). Dense steps, bad
 # references, unknown ids, arity mismatches and failing cases raise ValueError, the library unchanged.
 # ``Library.entry(id)`` gives its entry; ``Library.provenance(id)`` the record.
 from ._engine import promote_program, promote_template  # noqa: E402,F401

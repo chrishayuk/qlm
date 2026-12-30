@@ -147,8 +147,8 @@ fn every_ordered_pair_and_operation_is_applied_in_enumeration_order_and_scored_i
     // 3 inputs: the ordered pairs of distinct inputs (first operand outer), each with every operation in the list's
     // order, all applied (no beam over applications): (2,3) (2,5) (3,2) (3,5) (5,2) (5,3) × (+, ·)
     assert_eq!(r.calls, vec![vec![5, 6, 7, 10, 5, 6, 8, 15, 7, 10, 8, 15]]);
-    assert_eq!(out.refused_by_kind, [0; 3]);
-    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+    assert_eq!(out.refused_by_kind, [0; Kind::COUNT]);
+    assert_eq!(out.bound_refused_by_kind, [0; Kind::COUNT]);
 }
 
 #[test]
@@ -208,8 +208,8 @@ fn the_enumeration_order_is_pinned_with_two_operations_a_capability_and_refusals
     // 5−(−2), (−2)−5, 5·(−2), (−2)·5, and + refused twice
     assert_eq!(r.calls[1], vec![5, -5, 6, 6, 7, 7, 7, -7, -10, -10]);
     // refusals are the invoke kind's, by the one refusal rule (Invalid: a domain refusal); none are ALU bounds
-    assert_eq!(out.refused_by_kind, [6, 0, 0]);
-    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+    assert_eq!(out.refused_by_kind, [6, 0]);
+    assert_eq!(out.bound_refused_by_kind, [0; Kind::COUNT]);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn a_result_bound_refuses_from_its_depth_only() {
     assert_eq!(r.calls[0].len(), 10);
     assert!(r.calls[0].iter().all(|&v| v <= 10));
     assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2);
-    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+    assert_eq!(out.bound_refused_by_kind, [0; Kind::COUNT]);
     // from depth 2: the first step is not bounded
     let r = run(&[2, 3, 5], &caps, bound(2), &alu(), &exhaustive(1, 1));
     assert_eq!(r.calls[0].len(), 12);
@@ -463,7 +463,6 @@ fn proposal_scores_are_checked_for_count_and_for_nan_or_plus_infinity() {
     let at = Partial {
         inputs: Vec::new(),
         constants: Vec::new(),
-        initial: Vec::new(),
         steps: Vec::new(),
         log_score: 0.0,
     };
@@ -509,7 +508,6 @@ fn a_scorer_called_at_a_time_it_does_not_score_at_is_refused_typed() {
     let at = Partial {
         inputs: Vec::new(),
         constants: Vec::new(),
-        initial: Vec::new(),
         steps: Vec::new(),
         log_score: 0.0,
     };
@@ -932,13 +930,12 @@ fn refused_with(reasons: Vec<RefusalReason>) -> CycleOutcome {
 /// beside its control.
 #[test]
 fn every_refusal_is_an_evaluation_or_a_counted_cut() {
-    use qlm_block::effects::Refusal as E;
     use qlm_block::state::StateError;
     let domain = || RefusalReason::Invalid("undefined on its operands".into());
-    // control: evaluated refusals, a domain refusal and a non-integer, leave the search complete
+    // control: evaluated refusals, a domain refusal and a malformed state, leave the search complete
     let out = refused_with(vec![
         domain(),
-        RefusalReason::Effect(E::NotInteger { role: None }),
+        RefusalReason::State(StateError::Malformed("a chain")),
     ]);
     assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2);
     assert_eq!(out.completeness, Completeness::Complete);
@@ -955,14 +952,7 @@ fn every_refusal_is_an_evaluation_or_a_counted_cut() {
             RefusalReason::Write(WriteRefusal::Budget("max_nodes")),
             CutBy::Budget { refused: 1 },
         ),
-        (
-            RefusalReason::Effect(E::Versions { role: 0 }),
-            CutBy::Budget { refused: 1 },
-        ),
-        (
-            RefusalReason::Effect(E::Range { role: None }),
-            CutBy::Range { refused: 1 },
-        ),
+        (RefusalReason::Range, CutBy::Range { refused: 1 }),
         (
             RefusalReason::Undecided(Undecided::Ambiguous {
                 first: 0,
@@ -976,7 +966,7 @@ fn every_refusal_is_an_evaluation_or_a_counted_cut() {
         assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2, "{reason:?}");
         assert_eq!(out.completeness, Completeness::Cut(vec![cut]), "{reason:?}");
         // the execution bound's own count is unchanged by the new cuts
-        assert_eq!(out.bound_refused_by_kind, [0; 3], "{reason:?}");
+        assert_eq!(out.bound_refused_by_kind, [0; Kind::COUNT], "{reason:?}");
     }
     // an evaluated state error is not a budget
     let out = refused_with(vec![RefusalReason::State(StateError::Malformed("a chain"))]);
@@ -999,7 +989,7 @@ fn a_result_bound_is_a_cut() {
     );
     let out = r.out.unwrap();
     assert_eq!(out.status, Status::Exhausted);
-    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(out.refused_by_kind, [2, 0]);
     assert_eq!(
         out.completeness,
         Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])
@@ -1139,7 +1129,7 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
     };
     // the bound refuses both products: the fresh [b, a] and the held [a, b], one cut of two, as with nothing held
     let (out, _, added) = search(5);
-    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(out.refused_by_kind, [2, 0]);
     assert_eq!(
         out.completeness,
         Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])

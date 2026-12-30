@@ -1,9 +1,8 @@
 //! **The bounded cycle driver** (engine requirement R11c; review compromise 2): ONE cycle, address → read →
-//! transform → write → re-address, common to acquired capabilities, semantic effects and statistical (dense)
+//! transform → write → re-address, common to acquired capabilities and statistical (dense)
 //! transformations. The contract is `docs/architecture/cycle.md`.
 //!
-//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
-//!   or a query writes a Result) and [`DistributionSteps`] (a distribution row computed from the one before it,
+//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands) and [`DistributionSteps`] (a distribution row computed from the one before it,
 //!   written on a NEW node). A transform proposes (log-probabilities normalised within its
 //!   kind) and applies.
 //! - The driver, [`run_cycle`], owns everything else: the beam, the budgets (expansions and work per kind,
@@ -24,7 +23,6 @@ mod contract_error;
 mod distribution;
 pub(crate) use distribution::Traversal;
 mod driver;
-mod effect;
 mod error;
 mod executed;
 mod goal;
@@ -44,7 +42,6 @@ pub use distribution::{
     Settlement, DISTRIBUTION_STEP_SEMANTICS,
 };
 pub use driver::run_cycle;
-pub use effect::EffectTransform;
 pub use error::{ConfigError, CycleError, GoalError, ProposalError};
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEPENDENCY};
@@ -55,10 +52,10 @@ pub use search::{Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
-    Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
-    EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalClass,
-    RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep,
-    Transform, Undecided, Verdict, Version,
+    Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision, GoalTest,
+    InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalClass, RefusalReason, Rejection,
+    Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform, Undecided,
+    Verdict,
 };
 pub(crate) use writes::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
@@ -80,5 +77,3 @@ pub const REJECTED: &str = "rejected";
 pub fn is_rejected(g: &Graph, n: NodeId) -> bool {
     (g.types.get(REJECTED)).is_some_and(|r| g.attr(n, r) == Some(&Value::Bool(true)))
 }
-
-pub(crate) use selection::normalise_masked as normalise;

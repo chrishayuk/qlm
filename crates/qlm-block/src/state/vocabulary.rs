@@ -47,9 +47,8 @@ pub struct ModelRef(pub [u8; 32]);
 /// One vocabulary with the execution labels of `qlm_program::modes::Mode`: the four ways an
 /// executed value can be obtained (supplied, acquired, verified, unverified-native) have the same
 /// names and meanings here, and a node also records the two ways a value is obtained without
-/// execution (statistical, observed). An executed value written to the graph keeps its label
-/// (`qlm_block::labelled::provenance` is the one mapping), so a substituted value is never written
-/// as supplied or acquired.
+/// execution (statistical, observed). An executed value written to the graph keeps its label, so a
+/// substituted value is never written as supplied or acquired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     /// Estimated statistically (a read, a learned scorer).

@@ -7,8 +7,8 @@ use super::derive::{softmax, Derivations, DeriveConfig};
 use super::graph::{link_candidates, QuantityTypes};
 use super::QuantityState;
 use crate::cycle::{
-    run_cycle, Binding, CycleConfig, CycleTypes, DerivationPolicy, EffectBounds, InvokeBounds,
-    InvokeTransform, Kind, Partial, PolicyHook, ResultBound, Search, Status, StepBounds, Verdict,
+    run_cycle, Binding, CycleConfig, CycleTypes, DerivationPolicy, InvokeBounds, InvokeTransform,
+    Kind, Partial, PolicyHook, ResultBound, Search, Status, StepBounds, Verdict,
 };
 use crate::invoke::{Bindings, Invocable};
 use crate::state::NodeId;
@@ -78,12 +78,11 @@ pub(crate) fn derivation_id(cfg: &DeriveConfig) -> Result<Id, String> {
 pub(crate) const DERIVATION_SEARCH: Search = Search::Exhaustive;
 
 /// The derivation search as the driver's data: the one configuration the run uses and a read-back names. Expansions
-/// and work are the caller's (`DeriveConfig::max_expansions`, `max_work`), on the invoke account; the effect and
-/// dense kinds do not run and their accounts are 0. The invoke and effect step bounds are unused by exhaustive
-/// binding and stated as zero.
+/// and work are the caller's (`DeriveConfig::max_expansions`, `max_work`), on the invoke account; the dense
+/// kind does not run and its account is 0. The invoke step bounds are unused by exhaustive binding and stated as zero.
 pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
     let by_invoke = |n: u64| {
-        let mut a = [0u64; 3];
+        let mut a = [0u64; Kind::COUNT];
         a[Kind::Invoke.index()] = n;
         a
     };
@@ -95,7 +94,7 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
         max_rejected_nodes: 0,
         max_expansions: by_invoke(cfg.max_expansions),
         max_work: by_invoke(cfg.max_work),
-        kind_log_prior: [0.0; 3],
+        kind_log_prior: [0.0; Kind::COUNT],
         step: StepBounds {
             // one Result node, its operand edges and the identity revision each operand may pin
             region: StateBudgets {
@@ -108,18 +107,6 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
                 max_operands: 0,
                 max_bindings: 0,
                 bindings: Bindings::Distinct,
-            },
-            effect: EffectBounds {
-                top_effects: 0,
-                max_bindings: 0,
-                max_versions: 0,
-                store_bits: 0,
-                work: 0,
-                region: StateBudgets {
-                    max_nodes: 0,
-                    max_edges: 0,
-                    max_dense_values: 0,
-                },
             },
         },
     }
@@ -164,7 +151,7 @@ pub fn derive_on_graph(
             .try_typed(
                 u64::from(crate::state::TypeId::MAX) + 1,
                 &mut crate::state::WriteWork::default(),
-                |mut w| CycleTypes::declare_in(&mut w, crate::compose::SESSION_EFFECT_ROLES),
+                |mut w| CycleTypes::declare_in(&mut w),
             )
             .map_err(|e| format!("cycle declaration: {e:?}"))?;
         let tr = InvokeTransform {
@@ -236,7 +223,7 @@ mod tests {
             |c| c.max_branches += 1,
             |c| c.max_rejected_nodes += 1,
             |c| c.max_expansions[0] += 1,
-            |c| c.max_expansions[2] += 1,
+            |c| c.max_expansions[1] += 1,
             |c| c.max_work[1] += 1,
             |c| c.kind_log_prior[1] = -1.0,
             |c| c.step.region.max_nodes += 1,
@@ -246,12 +233,6 @@ mod tests {
             |c| c.step.invoke.max_operands += 1,
             |c| c.step.invoke.max_bindings += 1,
             |c| c.step.invoke.bindings = Bindings::WithRepetition,
-            |c| c.step.effect.top_effects += 1,
-            |c| c.step.effect.max_bindings += 1,
-            |c| c.step.effect.max_versions += 1,
-            |c| c.step.effect.store_bits += 1,
-            |c| c.step.effect.work += 1,
-            |c| c.step.effect.region.max_nodes += 1,
         ];
         for (i, change) in changes.iter().enumerate() {
             let mut c = base();

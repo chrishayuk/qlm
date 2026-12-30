@@ -4,7 +4,7 @@
 //! transforms, their operations or the inputs: a caller that names a whole run hashes those with it (the numeric
 //! read's derivations do, `quantity::derive_cycle::derivation_id`).
 
-use super::types::{CycleConfig, StepBounds};
+use super::types::{CycleConfig, Kind, StepBounds};
 use crate::cycle::template::Hasher;
 use crate::invoke::Bindings;
 use qlm_program::capability::Id;
@@ -14,10 +14,9 @@ pub const SEARCH_SEMANTICS: &str =
     "qlm.cycle.search/2: cut, score, dedup, state, each by its stated code";
 
 /// What [`CycleConfig::content_id`] hashes: change it when a field is added or its meaning changes.
-pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/2: search id; max_steps, beam, max_branches, \
+pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/3: search id; max_steps, beam, max_branches, \
      max_rejected_nodes; max_expansions, max_work, kind_log_prior by kind; the step's region; invoke top_caps, \
-     max_operands, max_bindings, bindings code; effect top_effects, max_bindings, max_versions, store_bits, work, \
-     region";
+     max_operands, max_bindings, bindings code";
 
 /// When a step is scored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +66,7 @@ const fn bindings_code(b: Bindings) -> u64 {
 pub enum Search {
     /// Proposals are scored, and at most `beam` of them applied, best first; every continued child extends. Of the
     /// candidates with one template id the first is kept. An application whose graph write failed (a state budget, a
-    /// type) is refused and counted, and the cycle goes on: the step chain, invocation and effects.
+    /// type) is refused and counted, and the cycle goes on: the step chain and invocation.
     Proposal,
     /// Every proposal is applied, in enumeration order, and scored after execution; the best `beam` continued children
     /// are the parents the next depth extends. Every candidate is kept, and a failed write fails the cycle
@@ -114,7 +113,7 @@ impl CycleConfig {
         ] {
             h.n(n as u64);
         }
-        for k in 0..3 {
+        for k in 0..Kind::COUNT {
             h.n(self.max_expansions[k]);
             h.n(self.max_work[k]);
             h.f64(self.kind_log_prior[k]);
@@ -137,13 +136,6 @@ fn hash_step(h: &mut Hasher, s: &StepBounds) {
         h.n(n as u64);
     }
     h.n(bindings_code(i.bindings));
-    let e = &s.effect;
-    for n in [e.top_effects, e.max_bindings, e.max_versions] {
-        h.n(n as u64);
-    }
-    h.n(e.store_bits);
-    h.n(e.work);
-    hash_budgets(h, &e.region);
 }
 
 /// What the driver itself refuses (typed; reported at the cycle's boundary as its message).

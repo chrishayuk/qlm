@@ -6,7 +6,7 @@ use qlm_alu::{Alu, Limits, Value};
 use qlm_program::capability::{Id, Library};
 use qlm_program::exec::{call, Work};
 use qlm_program::modes::Mode;
-use qlm_program::template::{Kind, Ref, Template, TemplateStep, Version};
+use qlm_program::template::{Kind, Ref, Template, TemplateStep};
 use qlm_synth::budget::Meter;
 use qlm_synth::compose::*;
 use qlm_synth::import::library_from_export;
@@ -208,36 +208,18 @@ fn refused(t: &Template, plan: &VerifyPlan, lib: &mut Library) -> Refusal {
 fn refusals_are_named_and_change_nothing() {
     let (mut lib, names) = library();
     let t = triangular(&names);
-    // a mixed template: an effect step is not executable as a program yet
-    let mut mixed = t.clone();
-    mixed.steps[2].kind = Kind::Effect;
-    let r = refused(&mixed, &plan(), &mut lib);
-    assert_eq!(
-        r,
-        Refusal::NotExecutable {
-            step: 2,
-            kind: Kind::Effect
-        }
-    );
-    assert!(r.to_string().contains("not executable as a program yet"));
+    // a dense step is not executable as a program yet
     let mut dense = t.clone();
     dense.steps[0].kind = Kind::Dense;
-    assert!(matches!(
-        refused(&dense, &plan(), &mut lib),
-        Refusal::NotExecutable { step: 0, .. }
-    ));
-    // bad references: a missing constant, a later step, a second output, a state
+    let r = refused(&dense, &plan(), &mut lib);
+    let kind = Kind::Dense;
+    assert_eq!(r, Refusal::NotExecutable { step: 0, kind });
+    assert!(r.to_string().contains("not executable as a program yet"));
+    // bad references: a missing constant, a later step, and a second output
     for (r, why) in [
         (Ref::Constant(2), "constant 2 of 2"),
         (Ref::Step { step: 2, output: 0 }, "not an earlier step"),
         (Ref::Step { step: 0, output: 1 }, "one result"),
-        (
-            Ref::State {
-                entity: 0,
-                version: Version::Initial,
-            },
-            "state",
-        ),
     ] {
         let mut bad = t.clone();
         bad.steps[1].operands[1] = r;
@@ -355,7 +337,7 @@ fn the_json_request_promotes_the_same_capability() {
     assert_eq!(qlm_program::capability::id(&op).unwrap(), p.id);
     // refusals are errors that name the reason
     let mut bad = req.clone();
-    bad["promote"]["template"][0]["kind"] = json!("effect");
+    bad["promote"]["template"][0]["kind"] = json!("dense");
     let e = run_request(&bad, Arc::new(AtomicBool::new(false))).unwrap_err();
     assert!(e.contains("not executable as a program yet"), "{e}");
     let mut extra = req.clone();

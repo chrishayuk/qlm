@@ -138,7 +138,7 @@ fn exhaustive_considers_each_domain_and_rechecks_held_arguments() {
         let ins = [quantity(&mut g, &t, -2), quantity(&mut g, &t, 7)];
         let accepted = search(&mut g, &t, &ins, &cs);
         assert_eq!(accepted.chains.len(), 2);
-        assert_eq!(accepted.refused_by_kind, [2, 0, 0]);
+        assert_eq!(accepted.refused_by_kind, [2, 0]);
         commit(&mut g, &accepted);
         let before = fingerprint(&g);
         let strict = cs
@@ -147,7 +147,7 @@ fn exhaustive_considers_each_domain_and_rechecks_held_arguments() {
             .unwrap();
         let next = search(&mut g, &t, &ins, std::slice::from_ref(strict));
         assert!(next.chains.is_empty());
-        assert_eq!(next.refused_by_kind, [2, 0, 0]);
+        assert_eq!(next.refused_by_kind, [2, 0]);
         assert_eq!(fingerprint(&g), before);
         cs.reverse()
     }
@@ -186,7 +186,7 @@ fn checked_multiply_reuses_only_its_own_valid_executions() {
         let checked = std::slice::from_ref(&checked);
         let out = search(&mut g, &t, &inputs, checked);
         if x == 201 {
-            assert_eq!(out.refused_by_kind, [2, 0, 0]);
+            assert_eq!(out.refused_by_kind, [2, 0]);
             assert!(out.chains.is_empty());
         } else {
             assert!(out.work_by_kind[0] > 0);
@@ -194,7 +194,7 @@ fn checked_multiply_reuses_only_its_own_valid_executions() {
             assert_eq!(current.len(), 2);
             assert!(current.iter().all(|n| !old.contains(n)));
             let reused = search(&mut g, &t, &inputs, checked);
-            assert_eq!(reused.work_by_kind, [0; 3]);
+            assert_eq!(reused.work_by_kind, [0; Kind::COUNT]);
             assert_eq!(reused.chains.iter().map(last).collect::<Vec<_>>(), current);
             g.set_attr(inputs[0], t.quantity.value, Value::int(199))
                 .unwrap();
@@ -251,7 +251,7 @@ fn nested_admission_cannot_be_bypassed_by_retention_or_a_forged_plan() {
     assert_eq!(commit(&mut g, &prior).len(), 2);
     let changed = search(&mut g, &t, &inputs, std::slice::from_ref(&strict));
     assert!(changed.chains.is_empty());
-    assert_eq!(changed.refused_by_kind, [2, 0, 0]);
+    assert_eq!(changed.refused_by_kind, [2, 0]);
     let mut forged = strict.clone();
     Arc::make_mut(forged.contract.as_mut().unwrap()).nested =
         loose.contract.unwrap().nested.clone();
@@ -278,7 +278,6 @@ fn definitions_are_checked_before_scoring_and_application() {
     let at = Partial {
         inputs: vec![quantity(&mut g, &t, 2), quantity(&mut g, &t, 7)],
         constants: vec![],
-        initial: vec![None; 2],
         steps: vec![],
         log_score: 0.,
     };

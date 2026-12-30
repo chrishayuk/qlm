@@ -54,7 +54,7 @@ pub fn graph() -> (Graph, CycleTypes) {
         max_edges: 64,
         max_dense_values: 1 << 16,
     });
-    let t = CycleTypes::intern(&mut g, 2);
+    let t = CycleTypes::intern(&mut g);
     (g, t)
 }
 
@@ -81,9 +81,9 @@ pub fn config(max_steps: usize, beam: usize, bindings: Bindings) -> CycleConfig 
         beam,
         max_branches: 1,
         max_rejected_nodes: 1000,
-        max_expansions: [100_000; 3],
-        max_work: [1 << 40; 3],
-        kind_log_prior: [0.0; 3],
+        max_expansions: [100_000; Kind::COUNT],
+        max_work: [1 << 40; Kind::COUNT],
+        kind_log_prior: [0.0; Kind::COUNT],
         step: StepBounds {
             region: REGION,
             invoke: InvokeBounds {
@@ -91,14 +91,6 @@ pub fn config(max_steps: usize, beam: usize, bindings: Bindings) -> CycleConfig 
                 max_operands: 16,
                 max_bindings: 256,
                 bindings,
-            },
-            effect: EffectBounds {
-                top_effects: 8,
-                max_bindings: 64,
-                max_versions: 16,
-                store_bits: 1 << 16,
-                work: 64,
-                region: REGION,
             },
         },
     }

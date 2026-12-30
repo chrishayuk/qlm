@@ -336,8 +336,6 @@ impl<'ast> Visit<'ast> for Scan {
                 && p.path.segments.iter().any(|s| s.ident == "Graph")
             {
                 self.record("mutation", &name, c);
-            } else if name == "apply" && p.path.segments.iter().any(|s| s.ident == "effects") {
-                self.record("decision", "effects::apply", c);
             } else {
                 self.call(&name, c);
             }
@@ -488,18 +486,22 @@ fn checks_calls_not_text_and_counts_duplicates() {
         file: "qlm-block/src/model/load.rs".into(),
         ..Scan::default()
     };
-    s.visit_file(&syn::parse_file(r#"
+    s.visit_file(
+        &syn::parse_file(
+            r#"
         // g.set_attr()
         impl Operator for Shared { fn apply() {} }
         fn ok() {let _ = "x.add_edge()"; apply_writes(); run_cycle(); }
         #[cfg(test)] mod fixture {fn probe(){g.add_node();}}
         use example::invoke_step as hidden;
-        fn bad() {g.add_edge(a,b,c,d); g.add_edge(a,b,c,d); Graph::set_attr(g); effects::apply(); p.unwrap_or(1);}
-    "#).unwrap());
+        fn bad() {g.add_edge(a,b,c,d); g.add_edge(a,b,c,d); Graph::set_attr(g); p.unwrap_or(1);}
+    "#,
+        )
+        .unwrap(),
+    );
     let rows = s.inventory();
-    assert_eq!(rows.lines().count(), 6);
+    assert_eq!(rows.lines().count(), 5);
     assert!(rows.contains("#2"));
-    assert!(rows.contains("effects::apply"));
     assert!(rows.contains("unwrap_or"));
     assert!(rows.contains("invoke_step"));
 }

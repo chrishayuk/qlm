@@ -179,7 +179,7 @@ fn a_second_offer_can_reuse_the_value_without_rewriting_the_producer() {
         let origin = g.types.get("invoke.producer.v1").unwrap();
         let before = fingerprint(&g);
         let next = search(&mut g, &t, &ins, &caps[1..]);
-        assert_eq!(next.work_by_kind, [0; 3]);
+        assert_eq!(next.work_by_kind, [0; Kind::COUNT]);
         assert_eq!(next.chains.iter().map(last).collect::<Vec<_>>(), nodes);
         for (a, b) in first.chains.iter().zip(&next.chains) {
             let producer = a.offers[0].unwrap();

@@ -124,10 +124,6 @@ pub(crate) fn normalise_with_prior(row: &mut [f64], prior: Option<f64>, keep_mas
     }
 }
 
-pub(crate) fn normalise_masked(row: &mut [f64]) {
-    normalise_with_prior(row, None, true);
-}
-
 fn subtract(row: &mut [f64], z: f64, prior: Option<f64>) {
     for x in row {
         *x = prior.map_or(*x, |p| p + *x) - z;
@@ -258,7 +254,7 @@ mod tests {
         normalise_with_prior(&mut raw, Some(-0.7), false);
         assert_eq!(raw.map(f64::to_bits), expected);
         let mut masked = [f64::NEG_INFINITY; 3];
-        normalise_masked(&mut masked);
+        normalise_with_prior(&mut masked, None, true);
         assert_eq!(masked, [f64::NEG_INFINITY; 3]);
         let mut trace = vec![];
         Reduction::LogScore

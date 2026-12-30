@@ -51,8 +51,7 @@
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 //!
-//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]); one with a
-//! `promote` field promotes a cycle template into a capability (see [`crate::compose::json`]).
+//! A request with a `promote` field promotes a cycle template into a capability (see [`crate::compose::json`]).
 
 use crate::address::{Cut, Rule, Select};
 use crate::budget::{Meter, Spent};

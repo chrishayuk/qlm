@@ -224,10 +224,10 @@ share the formats, observability and interfaces: the **language model** and **co
  ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
  language model                                                │ computation
  qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
-              → decode; trace + replay                         │              search, counterexample refinement, effect
-              token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
-              cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
-              dense transforms; effects/: entity state         │              exact executor, traced calls,          
+              → decode; trace + replay                         │              search, counterexample refinement,
+              token_graph/: Token nodes; attention as Address  │              promotion of cycle templates
+              cycle/: bounded cycle over invoke and            │ qlm-program  acquired programs as data: program graphs, their
+              dense transforms                                 │              exact executor, traced calls,          
               model_library, capability_address/: the model    │              templates, the capability JSON store form
               capabilities and their counted addressing        │              step/, store/: the bounded machine; replay
               fit/: the base model and the acquired reads      │ qlm-alu      exact values and operations, explicit errors
@@ -271,8 +271,7 @@ module with its own type, and the model is their composition:
 | composition | `model/mod.rs` | `Model`, `Arm` | runs the stages |
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 | graph tokens | `token_graph/` | `TokenGraph`, `BlockAttention` | Token and Sentence nodes with their rows; the block's attention as an `Address` over them |
-| cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke, effect and dense transforms, with beams, budgets and regions |
-| effects | `effects/` | `current_state`, `apply_versions_counted` | versioned entity state and Event nodes |
+| cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke and dense transforms, with beams, budgets and regions |
 | capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the model, invoked on graph operands, addressed by a counted table |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
@@ -387,10 +386,10 @@ crates/qlm-server   local stdio and loopback HTTP transports
 crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a saved model
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-program  program graphs (graph.rs), their executor (exec.rs, with traced calls), templates
-                    (template.rs), capabilities and their JSON form (capability/), effects (effect/); the machine they run on: registers
+                    (template.rs), capabilities and their JSON form (capability/), the machine they run on: registers
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
-                    bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
+                    bottom up; compose/: promotion of cycle templates; import.rs: library import
 python/tests        parity with the Python reference (block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -466,8 +465,7 @@ for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same fo
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
 ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
-# capabilities and effects: qlm.capabilities (examples in python/tests/test_capability.py, test_effects.py,
-# test_promote.py). The cycle and every write to the working graph are Rust's alone.
-from qlm.capabilities import acquire_effect, promote_template, fit_capability_address
+# capabilities: qlm.capabilities (examples in python/tests/test_capability.py, test_promote.py). The cycle and every write to the working graph are Rust's alone.
+from qlm.capabilities import promote_template, fit_capability_address
 ```
 

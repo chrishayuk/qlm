@@ -2,15 +2,13 @@
 //! `qlm-synth` binary and the Python package (`qlm.capabilities.acquire`).
 //!
 //! A request runs in stages (`budget`), as a term search (`terms`) or as the graph search with
-//! counterexample refinement, exactly as [`crate::json`] describes; a request with an `effect` field is an
-//! effect acquisition ([`crate::effect::json`]); one with a `promote` field a promotion of a cycle
+//! counterexample refinement, exactly as [`crate::json`] describes; one with a `promote` field a promotion of a cycle
 //! template ([`crate::compose::json`]: compile, verify on the caller's cases, admit). Its budgets are its own
 //! (`plan`, `terms`, `budget`); `time_limit_secs`, when given, sets `cancel` once that much wall-clock
 //! time has passed. A caller may also set `cancel` itself. Either way the acquisition stops at its
 //! next check and reports itself cancelled: a cancellation is a result, not an error.
 
 use super::{parse_request, report_json, result_json, term_result_json};
-use crate::effect::json as effect_json;
 use crate::enumerate;
 use crate::refine::acquire;
 use crate::space::Space;
@@ -27,13 +25,6 @@ use std::time::{Duration, Instant};
 pub fn run_request(v: &Value, cancel: Arc<AtomicBool>) -> Result<Value, String> {
     if v.get("promote").is_some() {
         return crate::compose::json::run(v);
-    }
-    if v.get("effect").is_some() {
-        let mut req = effect_json::parse_effect_request(v)?;
-        let _timer = Timer::start(time_limit(v)?, &cancel);
-        let start = Instant::now();
-        let a = effect_json::run(&mut req, Some(&cancel))?;
-        return effect_json::effect_result_json(&a, &req.meter, start.elapsed().as_secs_f64());
     }
     let req = parse_request(v)?;
     if let Some((plan, mut meter)) = req.stages {
@@ -81,19 +72,6 @@ pub fn run_request(v: &Value, cancel: Arc<AtomicBool>) -> Result<Value, String> 
     )
     .map_err(|e| format!("{e:?}"))?;
     result_json(&req.task, &space, &a, start.elapsed().as_secs_f64())
-}
-
-/// `time_limit_secs`, if given.
-fn time_limit(v: &Value) -> Result<Option<Duration>, String> {
-    v.get("time_limit_secs")
-        .map(|t| {
-            t.as_f64()
-                .and_then(|s| Duration::try_from_secs_f64(s).ok())
-                .ok_or_else(|| {
-                    "`time_limit_secs` must be a finite, non-negative number".to_string()
-                })
-        })
-        .transpose()
 }
 
 /// Sets a flag once `limit` has passed, unless dropped first (then its thread ends at once, and

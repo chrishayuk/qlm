@@ -11,8 +11,8 @@
 //! earlier distribution of the position names the step that made it ([`PlacedStep::reads`]).
 
 use crate::cycle::{
-    run_cycle, CycleConfig, CycleTypes, DistributionStep, DistributionSteps, EffectBounds,
-    InvokeBounds, Kind, Operator, Partial, Status, StepBounds, Verdict,
+    run_cycle, CycleConfig, CycleTypes, DistributionStep, DistributionSteps, InvokeBounds, Kind,
+    Operator, Partial, Status, StepBounds, Verdict,
 };
 use crate::invoke::Bindings;
 use crate::state::NodeId;
@@ -214,8 +214,8 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
         max_edges: 1,
         max_dense_values: width,
     };
-    let mut expansions = [0; 3];
-    let mut work = [0; 3];
+    let mut expansions = [0; Kind::COUNT];
+    let mut work = [0; Kind::COUNT];
     expansions[Kind::Dense.index()] = chain.len() as u64;
     work[Kind::Dense.index()] = chain
         .iter()
@@ -229,7 +229,7 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
         max_rejected_nodes: 0,
         max_expansions: expansions,
         max_work: work,
-        kind_log_prior: [0.0; 3],
+        kind_log_prior: [0.0; Kind::COUNT],
         step: StepBounds {
             region,
             invoke: InvokeBounds {
@@ -237,14 +237,6 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
                 max_operands: 0,
                 max_bindings: 0,
                 bindings: Bindings::Distinct,
-            },
-            effect: EffectBounds {
-                top_effects: 0,
-                max_bindings: 0,
-                max_versions: 0,
-                store_bits: 0,
-                work: 0,
-                region,
             },
         },
     }

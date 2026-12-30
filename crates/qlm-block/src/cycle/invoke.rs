@@ -140,9 +140,8 @@ impl ResultBound {
 }
 
 /// Whether node `n`, given to an application, may still supply it: a Result must be eligible
-/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). An entity's state
-/// version is read as of its step, so a later version does not refuse it. The one check of operands a caller kept
-/// (a derivation's, a saved proposal's).
+/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). The one check
+/// of operands a caller kept (a derivation's, a saved proposal's).
 pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
     use crate::state::NodeKind;
     match g.kind(node) {
@@ -152,12 +151,10 @@ pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::Scorer
         {
             Err(super::ScorerError::IneligibleResult { node })
         }
-        Some(NodeKind::Quantity) if !crate::slots::versions::is_state_node(g, node) => {
-            match crate::slots::not_current(g, node) {
-                Some(cause) => Err(super::ScorerError::NotCurrent { node, cause }),
-                None => Ok(()),
-            }
-        }
+        Some(NodeKind::Quantity) => match crate::slots::not_current(g, node) {
+            Some(cause) => Err(super::ScorerError::NotCurrent { node, cause }),
+            None => Ok(()),
+        },
         _ => Ok(()),
     }
 }
@@ -379,7 +376,6 @@ impl Transform for InvokeTransform<'_> {
             }
             return Ok(Applied {
                 results: vec![n],
-                event: None,
                 work: 0,
                 reused: true,
             });
@@ -421,7 +417,6 @@ impl Transform for InvokeTransform<'_> {
         let n = applied.nodes[0].1;
         Ok(Applied {
             results: vec![n],
-            event: None,
             work: used,
             reused: false,
         })

@@ -510,7 +510,6 @@ mod tests {
             versions::RETIRED_AT,
             versions::RELATION,
             crate::cycle::ENTITY_WORD,
-            crate::slots::versions::names::UNKNOWN,
             crate::quantity::graph::names::VALUE,
             crate::compose::SAID_AUTHOR,
             crate::compose::WORD_AUTHOR,

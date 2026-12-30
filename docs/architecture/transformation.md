@@ -40,8 +40,8 @@ One step of the cycle:
 
 **Under the cycle.** Invocation is one transform kind of the bounded cycle ([cycle.md](cycle.md)):
 `cycle::InvokeTransform` runs the steps above under its COUNTED binding (`invoke::enumerate`); its EXHAUSTIVE binding (the numeric read's
-derivations) binds every capability over every ordered pair of distinct operands ([cycle.md](cycle.md#searches)), beside `cycle::EffectTransform` (effects) and `cycle::DenseTransform` (a
-content-addressed matrix map between dense types, written as a new node). The driver owns the beam, budgets, regions,
+derivations) binds every capability over every ordered pair of distinct operands ([cycle.md](cycle.md#searches)), beside `cycle::DistributionSteps` (a
+chain of operators over distribution rows, each written on a new node). The driver owns the beam, budgets, regions,
 templates and goal tests; multi-step derivations are run by it, not by its callers.
 
 **Constants** (`invoke::write_constant`) are operands the caller declares as data: a Quantity node with an exact value,

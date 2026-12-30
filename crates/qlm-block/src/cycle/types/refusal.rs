@@ -25,7 +25,6 @@ impl StepRefusal {
 /// What a [`StepRefusal`] refuses for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefusalReason {
-    Effect(effects::Refusal),
     State(StateError),
     /// The write contract refused the Result's write list (nothing of it was written).
     Write(crate::cycle::WriteRefusal),
@@ -36,7 +35,7 @@ pub enum RefusalReason {
     /// declared cost. **Known exceptions (DB-34):** an operand the ALU finds unknown (`AluError::Undetermined`) is
     /// missing information, not an evaluation, but is counted as one (against rule 5) until D4 gives it a pending
     /// record; a broken cost contract is a defect in the step, not an evaluation. Every bound a transform meets has its own variant ([`Self::Bound`], [`Self::ResultBound`],
-    /// [`Self::Range`], [`Self::Spent`], and budgets inside [`Self::State`], [`Self::Write`], [`Self::Effect`]).
+    /// [`Self::Range`], [`Self::Spent`], and budgets inside [`Self::State`] and [`Self::Write`]).
     Invalid(String),
     /// A declared execution bound refused this application: the program's step bound
     /// ([`crate::invoke::Classified::StepBound`]) or another declared limit ([`crate::invoke::Classified::ExecBound`]:
@@ -49,7 +48,7 @@ pub enum RefusalReason {
     /// counted in [`CycleOutcome::bound_refused_by_kind`] (the numeric read has always counted only the ALU's).
     ResultBound,
     /// A derivation's depth past the graph's 64-bit integers (the level an exhaustive binding writes). A bound of
-    /// the representation, so a cut ([`CutBy::Range`]), as [`effects::Refusal::Range`] is for a value.
+    /// the representation, so a cut ([`CutBy::Range`]).
     Range,
     /// The graph's state did not let the step decide what its application is ([`Undecided`]). Not an evaluation
     /// of the candidate: a cut ([`CutBy::Undecided`]), so a search that met one is not complete (rule 5).
@@ -105,10 +104,9 @@ pub enum RefusalClass {
     Bound,
     /// The caller's result bound ([`RefusalReason::ResultBound`]; [`CutBy::ResultBound`]).
     ResultBound,
-    /// A budget: the graph's state budget, the write contract's room, an entity's version bound or a program's
-    /// work bound ([`CutBy::Budget`]).
+    /// A budget: the graph's state budget, or the write contract's room ([`CutBy::Budget`]).
     Budget,
-    /// A value beyond the graph's 64 bits: an effect's ([`effects::Refusal::Range`]) or a derivation's depth
+    /// A value beyond the graph's 64 bits: a derivation's depth
     /// ([`RefusalReason::Range`]); [`CutBy::Range`].
     Range,
     /// The driver's allowance ran out: the cycle stops ([`CutBy::Spent`]).
@@ -121,7 +119,6 @@ impl RefusalReason {
     /// Whether this refusal is an evaluation or a cut, and which. Exhaustive over every nested reason (no
     /// wildcard): a new reason must be classified here before it compiles.
     pub fn class(&self) -> RefusalClass {
-        use effects::Refusal as E;
         use RefusalClass as C;
         let state = |e: &StateError| match e {
             StateError::Budget(_) => C::Budget,
@@ -155,19 +152,6 @@ impl RefusalReason {
             }
         };
         match self {
-            RefusalReason::Effect(r) => match r {
-                E::Versions { .. } | E::Budget(_) => C::Budget,
-                E::Range { .. } => C::Range,
-                E::State(e) => state(e),
-                E::Write(w) => write(w),
-                E::Bindings(_)
-                | E::Unread { .. }
-                | E::Negative { .. }
-                | E::NotInteger { .. }
-                | E::Effect(_)
-                | E::Mode(_)
-                | E::Identity => C::Evaluated,
-            },
             RefusalReason::State(e) => state(e),
             RefusalReason::Write(w) => write(w),
             RefusalReason::Invalid(_) => C::Evaluated,

@@ -34,7 +34,7 @@ fn one_execution_survives_either_goals_release() {
         None,
     )
     .unwrap();
-    assert_eq!(result.expansions_by_kind, [1, 0, 0]);
+    assert_eq!(result.expansions_by_kind, [1, 0]);
     assert_eq!(result.chains.len(), 1);
     let r = last(&result.chains[0]);
     assert_eq!(derived_from(&g, &t, r), [a, a]);

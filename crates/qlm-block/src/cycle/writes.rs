@@ -3,8 +3,7 @@
 //! routine every settlement's write goes through. Not every write of a push is a settlement's: the exceptions are
 //! listed at [`crate::compose::ComposedSession::last_writes`].
 //!
-//! A write list is **not** an effect ([`crate::effects`]): it has no content id, no roles and no state versions.
-//! It adds nodes, adds or removes edges, sets attributes and sets dense rows, nothing else. A
+//! A write list has no content id, no roles and no state versions. It adds nodes, adds or removes edges, sets attributes and sets dense rows, nothing else. A
 //! node the list adds is named by the writes after it as [`Place::New`]. There is no edge overwrite: a relation
 //! that changes is a new version node (see [`crate::slots::versions`]), and moving a pointer to it is an explicit
 //! [`GraphWrite::RemoveEdges`] then [`GraphWrite::Edge`]. A set attribute or row is an overwrite: the old value is

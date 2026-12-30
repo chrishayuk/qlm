@@ -14,7 +14,6 @@
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
 //! - [`trace`]: per-step execution records of a call (`trace_call`, `Library.trace`);
-//! - [`effects`]: effects (`Effect`, `EffectRefusal`, `acquire_effect`);
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
@@ -41,7 +40,6 @@ mod compose_edit;
 mod compose_edit_requests;
 mod compose_graph;
 mod compose_numeric;
-mod effects;
 mod embed_fit;
 mod features;
 mod graph;
@@ -102,7 +100,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     acquire::register(m)?;
     modes::register(m)?;
     trace::register(m)?;
-    effects::register(m)?;
     promote::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (recorded in saved models).
