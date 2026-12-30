@@ -1,10 +1,11 @@
 """Compare a consumer's final successful responses with isolated stock qlm run.
 
-Inputs are a checkpoint, successful distribution requests, and the consumer's
+Inputs are a saved model, successful distribution requests, and the consumer's
 actual final JSONL responses (one per request, no startup header). Use only
 reviewed binaries and inputs. A match is one control, never a native verdict.
 """
 import argparse
+import glob
 import hashlib
 import json
 from pathlib import Path
@@ -46,14 +47,24 @@ def compare(requests, final, stock, revision, checkpoint):
             raise ValueError(f"consumer and stock responses differ on row {i}")
 
 
-def run(cli, model, wire, timeout):
-    if model.is_symlink() or any(p.is_symlink() for p in model.rglob("*")):
-        raise ValueError("checkpoint must be self-contained")
+def copy_saved(model, folder):
+    """Copy a saved model into an empty folder: its repository file and the packs of numbers beside it. No links."""
+    files = [model, *sorted(model.parent.glob(glob.escape(model.name) + ".*.pack"))]
+    for file in files:
+        if file.is_symlink() or not file.is_file():
+            raise ValueError(f"a saved model has plain files only: {file.name}")
+        shutil.copy2(file, folder)
+    return folder / model.name
+
+
+def run(cli, model, revision, wire, timeout):
+    """Answer in a new folder that holds only the binary and the model, opened by the name of its revision."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        shutil.copytree(model, root / "model")
+        (root / "saved").mkdir()
+        copied = copy_saved(model, root / "saved").relative_to(root)
         binary = shutil.copy2(cli, root / "qlm")
-        return subprocess.run([binary, "run", "model"], cwd=root, input=wire,
+        return subprocess.run([binary, "run", f"{copied}@{revision}"], cwd=root, input=wire,
                               env={"HOME": tmp, "TMPDIR": tmp, "LANG": "C"},
                               stdout=subprocess.PIPE, check=True, timeout=timeout).stdout
 
@@ -72,7 +83,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     wire = args.requests.read_bytes()
     final = args.responses.read_bytes()
-    stock = run(args.cli, args.model, wire, args.timeout)
+    stock = run(args.cli, args.model, args.checkpoint, wire, args.timeout)
     compare(rows(wire), rows(final), rows(stock), args.revision, args.checkpoint)
     print(json.dumps(dict(rows=len(rows(wire)), revision=args.revision, checkpoint=args.checkpoint,
                           hashes={k: hashlib.sha256(b).hexdigest() for k, b in

@@ -1,5 +1,6 @@
-//! The two forms of the occurrence read that name words and programs, from the engine's own checkpoints: the same
+//! The two forms of the occurrence read that name words and programs, from models in plain data: the same
 //! probabilities after reopening, and one changed use in the saved graph changes what the model says.
+use super::common::plain;
 use super::tools::{edited, open, repoint, revision, stored, Whole, MOST_WORDS};
 use knotrail::{Id, Pin};
 use qlm_block::{
@@ -9,13 +10,13 @@ use qlm_block::{
         schema::{role, MODEL_ID},
     },
     state::Mode,
-    Model, Policy, Sections, TextLayer,
+    Policy, TextLayer,
 };
-use qlm_format::Checkpoint;
-use std::{path::Path, sync::Arc};
+use std::sync::Arc;
 
-pub const RULES: &str = "../../apps/workbench/testmodel";
-pub const PROGRAM: &str = "../qlm-cli/tests/fixtures/program_read/sentences";
+pub const RULES: &str = include_str!("../fixtures/occurrence_read/rules.json");
+pub const PROGRAM: &str =
+    include_str!("../../../qlm-cli/tests/fixtures/program_read/sentences.json");
 /// A question of the program's own fixture, and its answer.
 pub const QUESTION: &str =
     "WrenDQ has the jade key. The jade key opens the mill. WrenDQ routes WrenAQ WrenDQ. \
@@ -23,13 +24,8 @@ pub const QUESTION: &str =
     WrenBQ routes WrenBQ WrenAQ. WrenCQ has the gold key. The diamond is in the tower. | \
     WrenCQ gave the key to WrenDQ who passed it on";
 
-pub fn frozen(path: &str) -> Whole {
-    let ck = Checkpoint::open(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
-    Whole {
-        model: Model::from_checkpoint_base_only(&ck).unwrap(),
-        sections: Sections::from_checkpoint(&ck).unwrap(),
-        words: ck.vocab.clone(),
-    }
+pub fn frozen(data: &str) -> Whole {
+    plain::opened(&plain::reading(&serde_json::from_str(data).unwrap())).into()
 }
 /// The words that the model says after a text.
 const GOES_ON: usize = 6;

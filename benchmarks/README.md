@@ -61,6 +61,9 @@ cache (verified 2026-12-08: all 11 files match the manifest).
 
 ## Use
 
+The harness runs the published `qlm-engine` 0.2.2 of `requirements.lock`, with checkpoints of that time. The engine in
+this repository opens saved revisions and cannot run them (DB-99 in `docs/architecture/status.md`).
+
 ```
 uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r requirements.lock
 .venv/bin/python -c "import qlm; qlm.pull('bc'); qlm.pull('fr')"      # published checkpoints, once

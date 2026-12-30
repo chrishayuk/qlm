@@ -42,7 +42,7 @@ Check the original inputs against arms.sha256 in the review322/combined archive.
 
 ## Registered fits
 
-Nine registered fits, each repeated from a saved revision of its original parent. `refits.json` pins the request and the recorded output of each, and `refits.py` names the parents, which are in `qualify/revisions-20261230`. Every number a fit reports that it learned must equal the recorded one, and the fitted model must answer in a process of its own. Run it on mains power, for a release head. Without names it runs all nine.
+Nine registered fits, each repeated from a saved revision of its original parent. `refits.json` pins the request, the recorded output and the manifest of the checkpoint that each then wrote, and `refits.py` names the parents, which are in `qualify/revisions-20261230`. Every number a fit reports that it learned must equal the recorded one. `parts.rs` then opens the saved revision in a process of its own, and its vocabulary, every array and the settings of its parts must equal the manifest's. The model must also answer in another process. Run it on mains power, right after a workspace release build, for a release head. Without names it runs all nine.
 
 ```sh
 perl -e 'alarm 49000; exec @ARGV' python3 -B tests/release/refits.py "$Q" target/release/qlm target/refits

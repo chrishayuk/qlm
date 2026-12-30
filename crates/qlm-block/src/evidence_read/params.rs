@@ -1,5 +1,6 @@
 //! The element's model data and its shape checks.
 
+use crate::bounds;
 use crate::state::Mode;
 use crate::state_read::StateSpec;
 
@@ -170,19 +171,25 @@ impl EvidenceParams {
                 ));
             }
         }
-        let all = (self.vectors.iter().chain(&self.bias).chain(&self.gate))
-            .chain(&self.state_word)
-            .chain(&self.context)
-            .chain(&self.topic);
-        if all.chain([&self.scale]).any(|x| !x.is_finite())
-            || self
-                .state_scale
-                .iter()
-                .chain(&self.topic_scale)
-                .any(|x| !x.is_finite() || *x == 0.0)
-        {
-            return Err("evidence read: a value is not finite, or a divisor is zero".into());
-        }
+        let by_origin = self.trust.iter().flat_map(|(_, t)| t.rows()).flatten();
+        let all = [
+            &self.vectors,
+            &self.bias,
+            &self.rec,
+            &self.rec_word,
+            &self.word_free,
+            &self.count,
+            &self.gate,
+            &self.state_word,
+            &self.match1,
+            &self.match1_word,
+            &self.match2,
+            &self.context,
+            &self.topic,
+        ];
+        bounds::numbers("evidence read", all.into_iter().flatten().chain(by_origin))?;
+        bounds::divisors("evidence read: a state scale", &self.state_scale)?;
+        bounds::divisors("evidence read: a topic scale", &self.topic_scale)?;
         if self.fades.iter().any(|x| !(0.0..=1.0).contains(x)) {
             return Err("evidence read: a rate of decay outside [0, 1]".into());
         }

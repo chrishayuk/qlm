@@ -349,11 +349,12 @@ functions (`Model::explain`; its contract tests check every stage against the en
   attended role block and the prediction are recomputed; the un-intervened prediction is printed
   for comparison. The scores are still the engine's.
 
-On the learned-attention checkpoint of ATTENTION-SCALE-001 (BC-100k, in `q-lm/ckpt`; select
-4.6474 bits, reproduced by `qlm block trace` over the whole select split):
+This is what an earlier engine printed for the learned-attention model of ATTENTION-SCALE-001 (BC-100k; select 4.6474
+bits). That model is a checkpoint of an earlier form and runs on release v0.2.2. The command is the same for a saved
+revision:
 
 ```
-$ qlm block explain ckpt/fblock-F1-100k-att-learnBC "the dog wanted to play with the cat , so the dog ran to the" --top 3
+$ qlm block explain MODEL "the dog wanted to play with the cat , so the dog ran to the" --top 3
   ...
 what it reads   the weighted blend of those words' vectors (length 0.515)
   closest words to the blend (cosine): ran 0.61, hopped 0.59, to 0.59, could 0.58, walked 0.58, would 0.57
@@ -424,20 +425,13 @@ make test         # Rust contract tests (no data needed)
 make bench        # criterion microbenchmarks on synthetic stories (no data needed)
 ```
 
-**Needing the research repository and its TinyStories data** (`q-lm/data/ts`, prepared by
-`q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
-- `make parity`: the block against the Python reference;
-- `make bench-py`: engine against the reference on real data;
-
 ## Build and test (all targets)
 
 ```
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make bench        # criterion microbenchmarks on synthetic stories
-make bench-py     # engine against the reference on TinyStories (block)
 make qualify      # format, lint, Rust and Python tests and the architecture rules
 ```
 

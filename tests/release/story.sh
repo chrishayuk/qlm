@@ -4,33 +4,7 @@ set -euo pipefail
 q=${1:?expected absolute qualify archive}
 out=${2:?expected fresh output directory}
 mkdir "$out"
-shopt -s nullglob
-# Cargo 1.101 separates dependency artifacts by package and build hash.
-dirs=(target/release/build/*/*/out)
-if [[ -d target/release/deps ]]; then
-    dirs+=(target/release/deps)
-fi
-if [[ ${#dirs[@]} == 0 ]]; then
-    echo "No release dependency directories found" >&2
-    exit 1
-fi
-args=()
-for dir in "${dirs[@]}"; do
-    args+=(-L "dependency=$dir")
-done
-for crate in qlm_block serde_json rayon; do
-    files=()
-    for dir in "${dirs[@]}"; do
-        files+=("$dir"/lib"$crate"-*.rlib)
-    done
-    if [[ ${#files[@]} != 1 || ! -f "${files[0]}" ]]; then
-        echo "Expected one release library for $crate, found ${#files[@]}" >&2
-        exit 1
-    fi
-    args+=(--extern "$crate=${files[0]}")
-    shasum -a 256 "${files[0]}" >>"$out/inputs"
-done
-rustc --edition 2021 -O "${args[@]}" tests/release/story.rs -o "$out/story"
+bash tests/release/compile.sh story "$out"
 items="$q/bench-run-20261221/data/items/tinystories.jsonl"
 shasum -a 256 "$out/story" "$items" >>"$out/inputs"
 # DEL4 native 1 as a saved revision, and the name its checkpoint had when these scores were recorded

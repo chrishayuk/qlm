@@ -1,5 +1,6 @@
 //! The copy read's model data.
 
+use crate::bounds;
 use crate::state::Mode;
 use qlm_program::template::ContentHasher;
 
@@ -122,16 +123,11 @@ impl CopyParams {
             .chain(&self.projection)
             .chain(&self.address)
             .chain(&self.feature_mean)
-            .chain(&self.feature_scale)
             .chain(&self.gate)
             .chain(&self.rates)
             .chain(&scalars);
-        if all.into_iter().any(|x| !x.is_finite()) {
-            return Err("copy read: a value is not finite".into());
-        }
-        if self.feature_scale.contains(&0.0) {
-            return Err("copy read: a feature scale is zero".into());
-        }
+        bounds::numbers("copy read", all)?;
+        bounds::divisors("copy read: a feature scale", &self.feature_scale)?;
         if !(self.copy_floor > 0.0
             && self.tiny > 0.0
             && self.logit_clip > 0.0

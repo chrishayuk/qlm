@@ -343,14 +343,11 @@ First reading of the mapping, to be checked against each evaluator before code:
   those two from the release audit. **That is the owner's decision, and this note does not make it.** Until it is
   made, the controls stay, expressed as declarations over a reassigned relation if that is possible, and otherwise as
   the one named exception with an owner and an exit test.
-- **Existing checkpoints (rule 10).** Reuse is `occurrence_read` version 3, and its policy is hashed into the
-  checkpoint id. Rule 10 says `main` must load every format 3 checkpoint that is not historical. So before the old
-  form stops loading, each format 3 checkpoint with a reuse section is either made historical first (a verified
-  archive tag and artifacts stored outside the engine), or it still loads. No delivered model holds one (DB-62), so
-  the expected answer is to archive them, but the list must be made and the owner must agree it before code. Once a
-  checkpoint is historical, the old form is refused with a typed reason. An explicit command may write a new
-  checkpoint with declarations and a new id, recording the old id as its parent. Nothing is translated silently at
-  load.
+- **Models with the earlier form (rule 10).** Rule 10 says that `main` opens saved revisions of its own form only, and
+  that earlier models run on archived engines. A model saved with the reuse form names its meaning, so once that form
+  goes, this engine refuses such a model by name. Nothing is translated when a model is opened. The checkpoints with a
+  reuse section (occurrence read version 3) open on the archived engine `0979580a`, the last that loads format 3, and on
+  those of the tags `archive/model/del4-native-1` and `archive/model/compose-005-regulated`.
 
 Then the copy experiment: a scored-occurrence read built only from declarations, compared with the copy read on
 held-out text, with abstention, origin filtering and causal interventions.

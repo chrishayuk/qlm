@@ -61,13 +61,15 @@ One edit changes what the model finds likeliest, a second undoes it exactly, and
 **All eight rules that wait for a word are read** (`occurrences.rs`). Each has a text on which it decides the likeliest
 word. Pointing the rule at another word lowers that word's probability, and pointing it back restores every bit.
 
-**A model that opens can answer** (`extremes.rs`). Every real number of the test models is set to ten values between
--1e300 and 1e300. Each is refused at opening, or every distribution still adds up to one. This found numbers that opened
-and then failed at a later word: a strength of 1e6 in the spelling memory, a copy weight outside [0, 1], an identity
-weight of zero. They are refused now. Weights on log-probabilities are at most 1e6, the spelling strength at most 700,
-rates of decay lie
-in [0, 1], and what the copy step adds to every probability is at most 1e-6 over all words. One exception is a budget: a document can need more identity candidates than the model
-allows, and the read that reaches it is refused.
+**A model that opens can answer** (`extremes.rs`). Every real number that a node of the test models has, and the first,
+middle and last number of each table of real numbers, is set to ten values between -1e300 and 1e300. Each is refused at
+opening, or every distribution still adds up to one. This found numbers that opened and then failed at a later word: a
+strength of 1e6 in the spelling memory, a copy weight outside [0, 1], an identity weight of zero, and in tables an
+embedding, a projection or an evidence weight of 1e300 and a scale of 5e-324. They are refused now. The learned numbers
+of an embedding, the copy step and the evidence step are at most 1e6, what they are divided by is at least 1e-6
+(`src/bounds.rs`), weights on log-probabilities are at most 1e6, the spelling strength at most 700, rates of decay lie in
+[0, 1], and what the copy step adds to every probability is at most 1e-6 over all words. One exception is a budget: a
+document can need more identity candidates than the model allows, and the read that reaches it is refused.
 
 The other tests refuse damage at 40 places of a pack, a missing pack, an unknown revision, a revision that holds something
 else, another meaning, a missing or unknown part, anything that nobody reads, and a second writer that read an older
@@ -101,8 +103,10 @@ opens the results.
   154,931 slot weights equal those the archived engine 4e8b2ec7 prints. Nobody fitted its base, so its answers say
   nothing about quality, and they are not the 80 answers recorded for `97cd2d6f`. Only the archived engine gives those.
 - **Copy and evidence steps** are shown on built models only. No saved model that this engine can read has them.
-- **Nine registered fits of real size**, started from published parents (`tests/release/refits.py`): each learned the numbers
-  recorded for it, was saved as a revision and answered in a new process.
+- **Nine registered fits of real size**, started from published parents (`tests/release/refits.py`): each reported
+  the learned numbers and stages recorded for it. A new process opened the saved revision: its vocabulary, every array
+  (21 to 23) and the settings of its parts equal those of the checkpoint the fit wrote when it was registered, the arrays
+  by their digests. It answered in another process.
 
 ## Evidence from the trial
 

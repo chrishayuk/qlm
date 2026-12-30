@@ -33,16 +33,23 @@ WORDS = ["the", ".", "dog", "cat", "to", "ran", "mat", "park", "a", "on", "sat",
 def binary():
     """The qlm binary: $QLM_BIN, else the release build under $CARGO_TARGET_DIR (or target/)."""
     path = os.environ.get("QLM_BIN") or str(Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release" / "qlm")
+    path = os.path.abspath(path)  # the fit runs in another folder
     if not os.path.exists(path):
         raise FileNotFoundError(f"no qlm binary at {path}: build it (cargo build --release -p qlm-cli) or set QLM_BIN")
     return path
 
 
+def _write(path, text):
+    """Write the text as these bytes on every system (write_text changes line ends on Windows); their sha256."""
+    data = text.encode()
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
+
+
 def _split(work, name, first, stories):
     """One split of the population: its text, and one story id per sentence."""
     def write(file, text):
-        (work / file).write_text(text)
-        return hashlib.sha256(text.encode()).hexdigest()
+        return _write(work / file, text)
     ids = ["\n".join([str(first + i)] * len(s.splitlines())) for i, s in enumerate(stories)]
     return {"text": name, "text_sha256": write(name, "\n".join(stories)),
             "story_ids_sha256": write(name + ".story", "\n".join(ids))}
@@ -81,8 +88,8 @@ def fitted(folder, name="model"):
     manifest = json.dumps({"statistics": _split(work, "stats.txt", 0, [PARK, PLAY, PARK, RARE, PLAY]),
                            "readout": _split(work, "read.txt", 10, [PLAY, PARK, PLAY]),
                            "heldout": _split(work, "held.txt", 20, [PARK, PLAY, PARK, PLAY])})
-    (work / "population.json").write_text(manifest)
-    (work / "request.json").write_text(json.dumps(request(hashlib.sha256(manifest.encode()).hexdigest())))
+    digest = _write(work / "population.json", manifest)
+    _write(work / "request.json", json.dumps(request(digest)))
     run = subprocess.run([binary(), "fit", "request.json", str(out), "progress", CREATED], cwd=work,
                          capture_output=True, text=True, timeout=300)
     if run.returncode != 0:

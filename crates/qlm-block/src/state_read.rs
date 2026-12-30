@@ -11,6 +11,7 @@
 //! Working state: none. The rows are graph data; the read is handed nothing but the node. Matrix products are
 //! plain ordered sums.
 
+use crate::bounds;
 use crate::state::Graph;
 use crate::state::NodeId;
 use qlm_program::template::ContentHasher;
@@ -54,7 +55,7 @@ impl StateSpec {
     }
 
     /// Checks the shapes: each group k means, k × k values and (when given) k columns; one scale per projected
-    /// column; every value finite.
+    /// column; every value within [`bounds`].
     pub fn check(&self) -> Result<(), String> {
         for g in &self.groups {
             let k = g.mean.len();
@@ -64,13 +65,12 @@ impl StateSpec {
             if g.columns.as_ref().is_some_and(|c| c.len() != k) {
                 return Err("state read: a projection's columns are k".into());
             }
-            if g.mean.iter().chain(&g.matrix).any(|x| !x.is_finite()) {
-                return Err("state read: a projection value is not finite".into());
-            }
+            bounds::numbers("state read: a projection", g.mean.iter().chain(&g.matrix))?;
         }
-        if self.scale.len() != self.projected() || self.scale.iter().any(|x| !x.is_finite()) {
+        bounds::numbers("state read: a scale", &self.scale)?;
+        if self.scale.len() != self.projected() {
             return Err(format!(
-                "state read: {} projected columns and {} finite scales",
+                "state read: {} projected columns and {} scales",
                 self.projected(),
                 self.scale.len()
             ));

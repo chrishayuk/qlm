@@ -12,14 +12,18 @@ from frozen import read, require, sha
 
 RECORDS = "native2-20261222/delivery/review322/combined/records/main"
 COMPOSED = "run-20261222"
-# Each fit's registered request and recorded output.
+# Each fit's registered request, its recorded output, and the manifest of the checkpoint it then wrote.
 FITS = {
     **{
-        key: (f"{RECORDS}/{key}.req", f"{RECORDS}/{key}.out")
+        key: (f"{RECORDS}/{key}.req", f"{RECORDS}/{key}.out", f"{RECORDS}/{key}.manifest.json")
         for key in ("reuse", "clause", "mixed", "additive", "regulated")
     },
     **{
-        key: (f"{COMPOSED}/{run}/requests/{key}.json", f"{COMPOSED}/{run}/{key}-fit.json")
+        key: (
+            f"{COMPOSED}/{run}/requests/{key}.json",
+            f"{COMPOSED}/{run}/{key}-fit.json",
+            f"{COMPOSED}/{run}/{key}/manifest.json",
+        )
         for run, keys in (
             ("compose-006b", ("linear", "table")),
             ("copyrun", ("2-full", "7-control_b")),
@@ -50,38 +54,85 @@ CREATED = "2026-12-30T00:00:00Z"
 SECONDS = 5400
 
 
-def learned(output):
-    """What a fit reports of the numbers it learned and how it got there."""
+# The parts of a manifest's settings that a fit writes or carries over.
+SETTINGS = ("exact_memory", "mixture", "occurrence_read", "clause_read", "selected_read")
+
+
+def learned(output, spec):
+    """What a fit reports of the numbers it learned, how it got there, and what it read."""
     require(output["progress_error"] is None, "progress")
-    return json.dumps([output["result"], output["stages"]], sort_keys=True)
+    corpus = dict(output["corpus"])
+    # the parent is asked for by another name than when the fit was recorded
+    for key in ("parent", "parent_id"):
+        if key in corpus:
+            require(corpus.pop(key) == spec[key], key)
+    return json.dumps([output["result"], output["stages"], corpus], sort_keys=True)
+
+
+def numbers(value):
+    """Manifests wrote real numbers as decimal strings."""
+    if isinstance(value, dict):
+        return {k: numbers(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [numbers(v) for v in value]
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return value
+    return value
+
+
+def recorded_parts(manifest):
+    """What the program parts.rs prints of a revision, from the manifest of the checkpoint."""
+    config = manifest["config"]
+    settings = {k: config[k] for k in SETTINGS if k in config}
+    settings["stages"] = config["composition"]["stages"]
+    return {
+        "vocab": manifest["vocab"]["sha256"],
+        "arrays": {name: a["sha256"] for name, a in manifest["arrays"].items()},
+        "settings": settings,
+    }
+
+
+def ran(command, **more):
+    return subprocess.run(command, check=True, stdout=subprocess.PIPE, **more).stdout
 
 
 def main(q, binary, folder, keys):
     pins = read(Path(__file__).with_name("refits.json"))
     folder.mkdir()
+    ran(["bash", Path(__file__).with_name("compile.sh"), "parts", folder])
     for key in keys:
-        request, recorded = (q / p for p in FITS[key])
-        require([sha(request), sha(recorded)] == pins[key], f"{key}: records")
+        request, recorded, manifest = (q / p for p in FITS[key])
+        require(
+            [sha(p) for p in (request, recorded, manifest)] == pins[key],
+            f"{key}: records",
+        )
         spec = read(request)
+        want = learned(read(recorded), spec)
         name, revision = PARENTS[spec["parent_id"]]
         spec["parent"] = str(q / "revisions-20261230" / name / "model.qlm")
         spec["parent_id"] = revision
         asked, model = folder / f"{key}.json", folder / key
         asked.write_text(json.dumps(spec))
         fit = [binary, "fit", asked, model, folder / f"{key}.progress", CREATED]
-        run = subprocess.run(fit, check=True, stdout=subprocess.PIPE, timeout=SECONDS)
-        output = json.loads(run.stdout)
-        (folder / f"{key}.out").write_bytes(run.stdout)
+        said = ran(fit, timeout=SECONDS)
+        (folder / f"{key}.out").write_bytes(said)
+        output = json.loads(said)
         require(output["engine"] == sha(binary), f"{key}: another binary")
-        require(learned(output) == learned(read(recorded)), f"{key}: learned otherwise")
-        # the fitted model answers in a process of its own
-        row = json.dumps({"prompt": "Once upon a time", "max_tokens": 1}).encode()
+        require(learned(output, spec) == want, f"{key}: learned otherwise")
+        # the saved model, opened in processes of their own: every array and setting is the recorded one, and it answers
         named = f"{model}@{output['checkpoint_id']}"
-        said = subprocess.run(
-            [binary, "run", named], input=row, check=True, stdout=subprocess.PIPE
-        )
-        require("error" not in json.loads(said.stdout.splitlines()[1]), key)
-        print(key, "learned the recorded numbers", output["checkpoint_id"], flush=True)
+        saved = json.loads(ran([folder / "parts", named]))
+        parts = recorded_parts(read(manifest))
+        for part, held in parts.items():
+            require(numbers(saved[part]) == numbers(held), f"{key}: another {part}")
+        row = json.dumps({"prompt": "Once upon a time", "max_tokens": 1}).encode()
+        answer = ran([binary, "run", named], input=row).splitlines()[1]
+        require("error" not in json.loads(answer), key)
+        counted = f"{len(parts['arrays'])} arrays, {len(parts['settings'])} settings"
+        print(key, "is the recorded model:", counted, output["checkpoint_id"], flush=True)
 
 
 if __name__ == "__main__":
