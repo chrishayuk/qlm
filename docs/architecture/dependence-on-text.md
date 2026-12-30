@@ -78,7 +78,7 @@ Putting the relation back restored the distribution bit for bit in all 336.
   61), and by more than 0.1 bits at 30 (15 and 15).
 - Selecting one clause alone costs about 0.2 bits, whichever clause it is.
 - The dealt weights are the test of *which* clause to select. What was learned about that does not show here.
-- Ordinary positions seldom ask who did what. Nothing here says what the read is worth where that is asked.
+- Ordinary positions seldom ask who did what. What the read is worth where that is asked is [below](#the-same-relation-where-a-question-asks-who-or-what).
 
 **A correction.** This page first said that the fitted weights do no better than equal ones. Guardian found that this
 comparison is empty: the read acts only when its weights differ, so equal weights switch it off. We confirmed it: at all 336
@@ -86,6 +86,25 @@ positions, equal weights give what the model gives without the selected read, to
 not used 431, gives +0.0016 bits [-0.010, +0.015] for the read against no read.
 
 So this graph relation has authority over the prediction, and that authority is worth nothing measurable on ordinary text.
+
+### The same relation where a question asks who or what
+
+512 made-up questions of the kind this read was built for ("the plane was brown . the bike was red . the color of the plane
+was"), not ordinary text. The relation is `clause.selects`, from the last word to the earlier clauses. The design and its
+prediction were committed before the run.
+
+| | Question straight after the facts (256, two clauses) | After four filler sentences (256, six clauses) |
+|---|---|---|
+| Bits on the answer: fitted weights over the same ones dealt to other clauses | +3.27 [+3.11, +3.43] | +1.15 [+1.08, +1.23] |
+| Bits on the answer: fitted weights over no relation | +2.77 [+2.70, +2.83] | +1.45 [+1.38, +1.53] |
+| Right first choice: fitted, dealt, none | 156, 4, 0 | 22, 3.4, 0 |
+| Questions in which the clause that states the fact weighs most | 256 | 192 |
+
+- **Here the fitted weights choose.** Removing the relation shows only that the answer depends on it. The dealt weights show
+  that another choice of clause does worse.
+- With two clauses every other order puts the larger weight on the wrong one, so dealing is a hard test in the first half.
+- After filler the answer is seldom the first choice, even with the fitted weights.
+- Nobody else has repeated the dealt weights. The removals, 512 of 512, equal those recorded on 22 December byte for byte.
 
 ## Repeated by Guardian
 
