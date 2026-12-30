@@ -1,6 +1,6 @@
 # A supplied program as the occurrence read
 
-The occurrence read can hold a program as its policy. The policy names one operation of the checkpoint's capability
+The occurrence read can hold a program as its policy. The policy names one operation of the model's
 library by content id. The operation reads the document's Tokens in the order the graph gives them, and decides the
 next word or the end. The binary knows no program: another ability is another capability in the model.
 
@@ -9,11 +9,12 @@ and no delivered model has this form.
 
 ## Declaration
 
-`config.occurrence_read`, version 4, format 3 only, with `occurrence-read/1` and `capabilities/1` required.
+A saved model says each field below as typed settings, and uses the program and each word by its node
+([persistence](persistence.md)).
 
 | Field | Meaning |
 |---|---|
-| `capability` | content id of the operation in `config.capabilities` |
+| `capability` | content id of the operation in the model's library |
 | `symbols` | the words the program names, in the order of its symbols |
 | `weight` | share of the mass the decided word takes over the row below. More than one half |
 | `limits` | bits of a result, of one operation's work, of the frame and of the trace |
@@ -37,19 +38,13 @@ executor that scoped graph calls use.
 | Identity | A policy cannot be edited once made. Its content id covers the declaration and the rows its symbols stand for |
 
 A library is admitted only with a read of this form. It may hold operations that the read does not name, as any library
-may: they are data under their own ids, and nothing runs them. A library that no read uses stays refused in format 3. Section version 25, the research form with the program embedded
-as rules, stays refused.
+may: they are data under their own ids, and nothing runs them. A library that no read uses is refused.
 
 ## From rules to a capability
 
 `qlm_program::lower` turns a rule set into one operation, or refuses it. It is the inverse of
-`ProgramGraph::to_rules`. The example below reads a research checkpoint and writes a separate native copy that records
-its source.
-
-```sh
-cargo run --release -p qlm-block --example program_read -- SOURCE OUT 2026-12-26T00:00:00Z
-target/release/qlm run OUT --max-tokens 512
-```
+`ProgramGraph::to_rules`. The example that converted research checkpoints with it was last at revision `0979580a`.
+`crates/qlm-cli/tests/program_read.rs` makes the same programs from plain data and holds their 334 recorded answers.
 
 ## Qualification
 

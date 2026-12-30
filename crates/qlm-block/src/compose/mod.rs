@@ -185,7 +185,7 @@ pub struct Composition {
     /// `None`: the capabilities it offers run unchecked.
     contracts: Option<Arc<ExecutionContracts>>,
     /// The id of the saved model it was read from, for a session's record.
-    checkpoint: Option<String>,
+    saved_as: Option<String>,
     /// How its sessions resolve a word's lexical identity.
     lexicon: Lexicon,
     /// The caller's bounds on a session's forms; `None`: what its token limit can need.
@@ -202,8 +202,8 @@ impl Composition {
     /// Names the saved model this composition was read from, unchanged, for the record of its
     /// sessions ([`ComposedSession::record`]). Whoever opened the model says so; nothing here
     /// checks it.
-    pub fn of_checkpoint(mut self, id: &str) -> Self {
-        self.checkpoint = Some(id.to_string());
+    pub fn of_model(mut self, id: &str) -> Self {
+        self.saved_as = Some(id.to_string());
         self
     }
 
@@ -449,7 +449,7 @@ impl Composition {
             spell_step,
             capabilities,
             contracts: None,
-            checkpoint: None,
+            saved_as: None,
             lexicon,
             form_limits: None,
         };
