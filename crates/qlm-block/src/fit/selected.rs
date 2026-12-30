@@ -13,7 +13,9 @@ use crate::selected_read::{
     Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
 };
 use crate::state::Mode;
-use crate::{Composition, Policy};
+use crate::text::predict::cell;
+use crate::text::{Limits, Session};
+use crate::Composition;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -573,9 +575,13 @@ pub(crate) fn fit_recorded(
             docs.par_iter()
                 .zip(&sizes)
                 .map(|(doc, &n)| {
-                    let mut session = composition
-                        .session(model, Policy::Threshold, n + 2)
-                        .map_err(session)?;
+                    let limits = Limits {
+                        max_tokens: n,
+                        // one document of the size checked above, and nothing here goes back
+                        max_bytes: usize::MAX,
+                    };
+                    let mut session =
+                        Session::new(model, &composition, words, limits).map_err(session)?;
                     let mut sample = Sample {
                         positions: n,
                         ..Sample::default()
@@ -585,8 +591,7 @@ pub(crate) fn fit_recorded(
                             return Err(Refusal::Cancelled);
                         }
                         let row = session.next_log_probs().map_err(self::session)?;
-                        let found =
-                            (read.found(&session.document().graph())).map_err(self::session)?;
+                        let found = session.found(&read).map_err(self::session)?;
                         if !found.is_empty() {
                             use std::sync::atomic::Ordering::Relaxed;
                             members
@@ -600,22 +605,19 @@ pub(crate) fn fit_recorded(
                                     ));
                                 }
                             } else if let Stage::Fitted { predicates, .. } = &request.stage {
-                                let g = session.document().graph();
-                                let k = (read.condition(predicates, &g, &row, &found))
+                                let seen = session.seen().map_err(self::session)?;
+                                let k = (cell(&read, predicates, &seen, &row, &found))
                                     .map_err(self::session)?;
                                 sample
                                     .points
                                     .push(fitted::Point::new(k, &row, &found, target));
                             } else {
                                 let k = match &request.stage {
-                                    Stage::Conditional { conditions, .. } => read
-                                        .condition(
-                                            &conditions.predicates,
-                                            &session.document().graph(),
-                                            &row,
-                                            &found,
-                                        )
-                                        .map_err(self::session)?,
+                                    Stage::Conditional { conditions, .. } => {
+                                        let seen = session.seen().map_err(self::session)?;
+                                        cell(&read, &conditions.predicates, &seen, &row, &found)
+                                            .map_err(self::session)?
+                                    }
                                     _ => 0,
                                 };
                                 let strengths = request.stage.strengths();
@@ -634,8 +636,7 @@ pub(crate) fn fit_recorded(
                                 sample.losses.push((k, deltas));
                             }
                         }
-                        (session.push_unscored_from(target, Mode::Observed))
-                            .map_err(self::session)?;
+                        (session.push(target as usize, Mode::Observed)).map_err(self::session)?;
                     }
                     Ok(sample)
                 })

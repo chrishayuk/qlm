@@ -2,8 +2,8 @@
 //! chooses Clauses writes its choice, and the step after it reads what was written.
 use super::clauses;
 use super::features::{scaled, Features, Subject};
-use super::seen::{form, named, row_of, Seen};
-use super::{last_words, words, Lexis, Text, SELECTS};
+use super::seen::{form, named, row_of, targets, Seen};
+use super::{last_words, words, Lexis, Text, HOLDS, IS, SELECTS};
 use crate::clause_read::ClauseRead;
 use crate::compose::steps::StepOperator;
 use crate::compose::{Composition, Stop};
@@ -12,8 +12,8 @@ use crate::cycle::Selection;
 use crate::exact::ExactMixStep;
 use crate::lexical::Rows;
 use crate::occurrence::reuse::Reuse;
-use crate::occurrence::{paths, Form};
-use crate::selected_read::SelectedRead;
+use crate::occurrence::{paths, Form, ReadError};
+use crate::selected_read::{Predicate, SelectedRead};
 use crate::state::Mode;
 use crate::Model;
 use knotrail::ordered2::Graph;
@@ -79,7 +79,10 @@ impl<M: Deref<Target = Model>> Session<M> {
                     lexis.cuts = c.cuts.rows.clone();
                     Some(&c.rows)
                 }
-                StepOperator::Selected(s) => Some(&s.rows),
+                StepOperator::Selected(s) => {
+                    reads_the_choice(s)?;
+                    Some(&s.rows)
+                }
                 other => return Err(format!("step {} is not in the text runtime", other.kind())),
             };
             if let (Some(rows), true) = (rows, lexis.named.is_empty()) {
@@ -198,42 +201,64 @@ impl<M: Deref<Target = Model>> Session<M> {
         Ok(row)
     }
 
-    /// The words of the Clauses that the choice on the graph takes from.
-    fn selected(&self, read: &SelectedRead, seen: &Seen, row: &[f64]) -> Result<Vec<f64>, String> {
+    /// The words that one Clause of the choice on the graph holds, each with what the choice gives that Clause, in the
+    /// order of the vocabulary.
+    pub(crate) fn found(&self, read: &SelectedRead) -> Result<Vec<(u32, f64)>, String> {
+        reads_the_choice(read)?;
         let g = self.text.graph().map_err(said)?;
         let mut held = Members::new(read.unknown);
-        if let Some(choice) = self.text.choice().map_err(said)? {
-            let rows = g.rows().map_err(said)?;
-            for used in rows.row(choice).map_err(said)?.uses() {
-                if used.record.label != SELECTS {
-                    continue;
-                }
-                let weight =
-                    crate::occurrence::witness::selection_weight(used.weight).map_err(said)?;
-                let clause = rows.row(used.target).map_err(said)?;
-                for token in super::seen::targets(clause.uses(), super::HOLDS) {
-                    let token = rows.row(token).map_err(said)?;
-                    let word = super::seen::targets(token.uses(), super::IS)
-                        .next()
-                        .and_then(row_of);
-                    if let Some(word) = word {
-                        held.offer(word, used.target, || weight, |_| {});
-                    }
+        let Some(choice) = self.text.choice().map_err(said)? else {
+            return Ok(vec![]);
+        };
+        let rows = g.rows().map_err(said)?;
+        let row = rows.row(choice).map_err(said)?;
+        for used in row.uses().iter().filter(|u| u.record.label == SELECTS) {
+            let weight = crate::occurrence::witness::selection_weight(used.weight).map_err(said)?;
+            let clause = rows.row(used.target).map_err(said)?;
+            for token in targets(clause.uses(), HOLDS) {
+                let token = rows.row(token).map_err(said)?;
+                let form = targets(token.uses(), IS).next();
+                if let Some(word) = form.and_then(row_of) {
+                    held.offer(word, used.target, || weight, |_| {});
                 }
             }
         }
-        let found: Vec<(u32, f64)> = held.eligible().map(|(word, _, w)| (word, w)).collect();
+        Ok(held.eligible().map(|(word, _, w)| (word, w)).collect())
+    }
+
+    fn selected(&self, read: &SelectedRead, seen: &Seen, row: &[f64]) -> Result<Vec<f64>, String> {
+        let found = self.found(read)?;
         let mixed = read.member_row(row, &found).map_err(said)?;
         let Some(policy) = &read.contribution else {
             return Ok(mixed);
         };
-        let recent = |id: u32, tokens: usize| {
-            let mut last = seen.tokens.iter().rev().take(tokens);
-            Ok(last.any(|t| t.form == Some(form(id))))
-        };
-        let settled = read.resolved(policy, |p| read.cell(p, &mixed, &found, recent));
+        let settled = read.resolved(policy, |p| cell(read, p, seen, &mixed, &found));
         settled.and_then(|c| c.settle(&mixed, &found)).map_err(said)
     }
+}
+
+/// The selected read names its relations as data. The text has one choice and one way that a Clause holds its words, so
+/// any other name is refused, never read as these.
+fn reads_the_choice(read: &SelectedRead) -> Result<(), String> {
+    use crate::clause_read::{MEMBER, SELECTS};
+    match (&read.selects[..], &read.members[..]) {
+        ([s], [m]) if s == SELECTS && m == MEMBER => Ok(()),
+        _ => Err("the selected read follows relations that a text does not have".into()),
+    }
+}
+
+/// Which case of `predicates` the present text is.
+pub(crate) fn cell(
+    read: &SelectedRead,
+    predicates: &[Predicate],
+    seen: &Seen,
+    row: &[f64],
+    found: &[(u32, f64)],
+) -> Result<usize, ReadError> {
+    read.cell(predicates, row, found, |id, tokens| {
+        let mut last = seen.tokens.iter().rev().take(tokens);
+        Ok(last.any(|t| t.form == Some(form(id))))
+    })
 }
 
 fn exact(step: &ExactMixStep, g: &Graph<'_>) -> Result<Vec<f64>, String> {

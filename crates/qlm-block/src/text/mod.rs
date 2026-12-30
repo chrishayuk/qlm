@@ -11,7 +11,7 @@ use knotrail::{Error, Id, Pin};
 mod block;
 pub(crate) mod clauses;
 mod features;
-mod predict;
+pub(crate) mod predict;
 mod seen;
 
 pub use predict::{Limits, Session};
