@@ -6,7 +6,9 @@ use crate::{
     state::{Graph, Mode, Provenance},
 };
 
+#[cfg(test)]
 mod bindings;
+#[cfg(test)]
 mod chain;
 
 /// Applies one binding at once, as an edit does. A slot that already holds `max` versions retires its oldest.

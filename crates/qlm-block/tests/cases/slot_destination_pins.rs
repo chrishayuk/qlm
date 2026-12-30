@@ -1,7 +1,7 @@
 //! LI-12. Two different destinations within a single assignment can
 //! realise one word. Keep support local to the paths that reach each.
 use super::*;
-use crate::common::slots::{declare_relations, first_binding, read_support};
+use crate::common::slots::{declare_relations, first_binding, next_binding, read_support};
 use qlm_block::cycle::{
     apply_writes, identity::IdentityReason, selection::is_eligible, GraphWrite, Place, ENTITY_WORD,
 };
@@ -115,7 +115,13 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
             (b, 0, [true, true, false]),
         ] {
             let mut changed = g.clone();
-            write(&mut changed, owner, class, other, 2);
+            let revised = Binding {
+                source: owner,
+                class,
+                target: other,
+                revision: 2,
+            };
+            next_binding(&mut changed, revised);
             assert_eq!(eligible(&changed), expected);
             assert_eq!(read_support(&changed, token), before);
             assert_eq!(eligible(&g), [true; 3]);

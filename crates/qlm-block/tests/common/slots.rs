@@ -1,11 +1,12 @@
-//! Slot fixtures: declared relations, a first binding on a bare graph, and the account of a settled slot read.
+//! Slot fixtures: declared relations, bindings on a bare graph, and the account of a settled slot read.
 #![allow(dead_code)]
 use qlm_alu::Value;
 use qlm_block::compose::SLOT_READ;
 use qlm_block::cycle::identity::{resolve, Resolution};
 use qlm_block::cycle::selection::names::{DERIVED_FROM, IDENTITY};
+use qlm_block::cycle::{apply_writes, GraphWrite, Place};
 use qlm_block::slots::versions::names::{RELATION, REVISION, STATE_OF, VALUE_OF};
-use qlm_block::slots::versions::VERSION_KIND;
+use qlm_block::slots::versions::{supersede, VERSION_KIND};
 use qlm_block::slots::{is_version, Binding, Declared, SUPPORT_VALUE, SUPPORT_VIA};
 use qlm_block::state::{Graph, Mode, NodeId, NodeKind, Provenance};
 
@@ -29,13 +30,36 @@ pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
 
 /// Writes the first version of a slot: what a read needs, with none of the writer's checks.
 pub fn first_binding(g: &mut Graph, b: Binding) -> NodeId {
+    let slot = g.types.get(&slot_name(b.class)).expect("a declared class");
+    assert!(g.edges(b.source, slot).is_empty(), "a first version");
+    write_version(g, b)
+}
+
+/// Writes a version that supersedes the slot's current one and takes its place at the head.
+pub fn next_binding(g: &mut Graph, b: Binding) -> NodeId {
+    let relation = slot_name(b.class);
+    let slot = g.types.get(&relation).expect("a declared class");
+    let [old] = g.edges(b.source, slot)[..] else {
+        panic!("one current version")
+    };
+    let old = old.dst;
+    let head = GraphWrite::RemoveEdges {
+        from: Place::Node(b.source),
+        relation,
+    };
+    apply_writes(g, None, &[head]).unwrap();
+    let new = write_version(g, b);
+    apply_writes(g, None, &[supersede(Place::Node(old), Place::Node(new))]).unwrap();
+    new
+}
+
+fn write_version(g: &mut Graph, b: Binding) -> NodeId {
     let by = Provenance {
         mode: Mode::Supplied,
         by: None,
         op: "fixture".into(),
     };
     let slot = g.types.get(&slot_name(b.class)).expect("a declared class");
-    assert!(g.edges(b.source, slot).is_empty(), "a first version");
     let version = g.add_node(VERSION_KIND, by).unwrap();
     for (name, value) in [
         (RELATION, Value::Int(slot.into())),
