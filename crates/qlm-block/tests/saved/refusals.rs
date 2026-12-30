@@ -67,6 +67,27 @@ fn a_changed_word_is_refused() {
     );
 }
 #[test]
+fn a_word_that_the_vocabulary_has_twice_is_refused_when_saving_and_when_opening() {
+    let mut twice = words();
+    twice[1] = WORDS[0].into();
+    let sections = Sections::default();
+    let parts = Parts {
+        model: &model(),
+        sections: &sections,
+        words: &twice,
+        provenance: &provenance(&sections),
+    };
+    let saving = saved::commit(parts).err().unwrap().to_string();
+    let opening = after(|s| {
+        let vocabulary = s.one(MODEL_ID, role::VOCABULARY).unwrap();
+        let second = s.uses(vocabulary, role::WORD).unwrap()[1];
+        vec![with_property(s, second, name::TEXT, Value::Text(WORDS[0]))]
+    });
+    for said in [saving, opening] {
+        assert!(said.contains("twice"), "{said}");
+    }
+}
+#[test]
 fn a_missing_block_is_refused() {
     let said = after(|s| {
         let table = s.one(MODEL_ID, role::READOUT).unwrap();

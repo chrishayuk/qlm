@@ -3,6 +3,7 @@ use super::{made::*, reopen};
 use crate::library::library;
 use qlm_block::{
     compose::{self, EndPrior, NumericConfigError, NumericReadConfig},
+    execution_contracts::MAX_DIGITS,
     sections::{ReadPolicySection, ScorerParamNames},
     *,
 };
@@ -159,4 +160,22 @@ fn the_end_prior_is_its_own_and_not_the_gates() {
     let mut section = all(false);
     section.numeric.as_mut().unwrap().data.end_prior = EndPrior::new(0., 123.).unwrap();
     assert_eq!(reopen(&section).unwrap(), section);
+}
+
+#[test]
+fn a_number_words_value_has_a_bounded_number_of_digits() {
+    let with = |digits: usize| {
+        let mut s = all(false);
+        let value = qlm_alu::Value::parse_bounded(&"9".repeat(digits), digits).unwrap();
+        let lexicon = &mut s.numeric.as_mut().unwrap().data.lexicon;
+        Arc::make_mut(lexicon)
+            .number_words
+            .insert("big".into(), value);
+        s
+    };
+    let most = with(MAX_DIGITS);
+    assert!(reopen(&most).unwrap() == most);
+    let said = reopen(&with(MAX_DIGITS + 1));
+    let said = said.unwrap_err().to_string();
+    assert!(said.contains("4097 characters, limit 4096"), "{said}");
 }

@@ -118,3 +118,35 @@ fn a_revision_that_holds_something_else_is_no_model() {
         "{said}"
     );
 }
+
+/// Whichever of two writers is first, one model is saved whole and the other writer is told that it saved none.
+#[test]
+fn two_models_saved_to_one_place_at_once_leave_one_whole() {
+    const ROUNDS: usize = 8;
+    let (words, sections) = (super::small::words(), qlm_block::Sections::default());
+    let provenance = provenance(&sections);
+    for round in 0..ROUNDS {
+        let dir = Dir::new(&format!("at-once-{round}"));
+        let start = std::sync::Barrier::new(2);
+        let save = |scale: f64| {
+            let mut m = model();
+            m.readout.w[0] = scale;
+            let parts = saved::Parts {
+                model: &m,
+                sections: &sections,
+                words: &words,
+                provenance: &provenance,
+            };
+            start.wait();
+            saved::save(parts, &dir.file())
+        };
+        let done = std::thread::scope(|s| {
+            let writers = [1., 2.].map(|scale| s.spawn(move || save(scale)));
+            writers.map(|w| w.join().unwrap())
+        });
+        let saved_as: Vec<_> = done.iter().flatten().collect();
+        assert_eq!(saved_as.len(), 1, "round {round}: {done:?}");
+        let opened = saved::open(&dir.file(), *saved_as[0]).unwrap();
+        assert_eq!(opened.model.id, saved::name_of(saved_as[0]));
+    }
+}
