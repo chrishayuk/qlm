@@ -99,9 +99,6 @@ See [`architecture/status.md`](architecture/status.md) for the current list. Fro
 - The contextual conjunction decoder (WG-003). It is still a research result, so it
   stays configurable in Python until it is confirmed.
 - Factorised addressing: a Python prototype first.
-- Learning rules for routes and embeddings (T2, T3-lite): research hypotheses, kept in
-  Python. The engine provides their primitives (`slot_sweep`, `replay`, the matched-slot
-  policy).
 - The n-gram (already in Rust in the research repo, `qlm knprobs`), the class models and
   the mixture.
 
@@ -145,10 +142,6 @@ When the readout is unchanged, decoding is a delta on the recorded logits: only 
 rows of the changed blocks (r, f) are multiplied, batched over candidates. Input embeddings
 are not yet an intervention: they reach addressing, routes and reads at every later
 position that sees the token.
-
-**What stays in Python.** Credit estimators (T2's centred same-slot values), refits, the
-embedding-intervention policies and every other learning rule. The engine supplies their raw
-material: `slot_sweep` (every slot × every alternative occupant) and `replay`.
 
 ## Saved models
 
@@ -262,8 +255,7 @@ None of this is built until an experiment asks for heads or depth.
 
 ## Representations as first-class, replaceable tables (a design; not implemented)
 
-*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`, checkpoint feature
-`values/1`), as do the further heads' own value tables; the general named-table binding below does not.
+*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`), as do the further heads' own value tables; the general named-table binding below does not.
 
 **The motivation:**
 - the block reads the same static embedding for addressing, reading and transforming;
@@ -360,6 +352,3 @@ the weights of the route the engine used.
 **Parity.** The batch, Fast, Inspect, Full and incremental-session paths agree bit for bit under
 every tested configuration: legacy, unit-sum, dense softmax, uniform, self + START, and a window
 with top k.
-
-**Python** adds `with_attention(dict)` and `attention_config()`. `with_reads(...)` remains as a
-shorthand onto the configuration, for the existing experiment scripts.

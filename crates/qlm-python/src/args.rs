@@ -1,10 +1,10 @@
 //! Converting between Python values and the block's: arrays, policies, interventions and
-//! sequences in; the slot sweep's columns out.
+//! sequences in.
 
-use numpy::{IntoPyArray, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
+use numpy::{PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyList, PyTuple};
 use qlm_block as b;
 
 /// A 2-D float64 array's values in row-major order, refused unless it is C-contiguous. numpy also calls a
@@ -142,74 +142,6 @@ pub(crate) fn check_seq(m: &b::Model, seq: &[usize]) -> PyResult<()> {
         )));
     }
     Ok(())
-}
-
-/// One slot sweep row: sentence, position, slot, weight, occupant, node, log-probability, base.
-pub(crate) type SweepRow = (usize, usize, usize, f64, usize, usize, f64, f64);
-
-/// The slot sweep's rows as flat column arrays.
-pub(crate) fn sweep_columns<'py>(
-    py: Python<'py>,
-    flat: &[SweepRow],
-) -> PyResult<Bound<'py, PyDict>> {
-    let o = PyDict::new(py);
-    o.set_item(
-        "sent",
-        flat.iter()
-            .map(|r| r.0 as i64)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "pos",
-        flat.iter()
-            .map(|r| r.1 as i64)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "slot",
-        flat.iter()
-            .map(|r| r.2 as i64)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "weight",
-        flat.iter()
-            .map(|r| r.3)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "occupant",
-        flat.iter()
-            .map(|r| r.4 as i64)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "node",
-        flat.iter()
-            .map(|r| r.5 as i64)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "logp",
-        flat.iter()
-            .map(|r| r.6)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    o.set_item(
-        "base",
-        flat.iter()
-            .map(|r| r.7)
-            .collect::<Vec<_>>()
-            .into_pyarray(py),
-    )?;
-    Ok(o)
 }
 
 /// Token ids of a caller's integers; `what` names them in a refusal.

@@ -86,11 +86,6 @@ impl PyTextLayer {
     fn unk(&self) -> Option<u32> {
         self.inner.unk()
     }
-    /// Ids the layer encodes to (V + 1, or the extended vocabulary's size when open).
-    #[getter]
-    fn n_ids(&self) -> usize {
-        self.inner.n_ids()
-    }
     /// True with a spell section (an open vocabulary).
     #[getter]
     fn open(&self) -> bool {

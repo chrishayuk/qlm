@@ -448,15 +448,14 @@ a document costs with the revision before (`scripts/qualify/cost.py`).
 import qlm
 
 # the embedding-native block, from a saved model
-blk = qlm.block.BlockModel("models/small")               # the newest revision, verified
+blk = qlm.load("models/small").engine                    # the newest revision, verified
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
 e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
-sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
 
 # ask the engine for its state instead of rebuilding it
-s = blk.session()                                  # incremental: equals run() bit for bit
+s = blk.session(max_tokens=40)                               # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in every saved model
