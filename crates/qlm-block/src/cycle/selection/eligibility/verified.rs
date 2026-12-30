@@ -3,13 +3,25 @@
 //! projection is reusable. Rankings, choices and witness paths are not.
 use super::{names, Eligibility, EligibilityError, Graph, NodeId, Visit};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
-use crate::slots::versions::names::VALUE_OF;
+use crate::slots::versions::names::{RELATION, RETIRED, VALUE_OF};
+use crate::state::Watched;
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Verified;
-const WATCH: &[&str] = &{
-    let [usage, source, identity] = names::DEPENDENCY;
-    [usage, source, identity, STATE_OF, VERSION_OF, VALUE_OF]
+/// Everything that eligibility reads by name.
+const WATCH: Watched = Watched {
+    edges: &{
+        let [usage, source, identity] = names::DEPENDENCY;
+        [usage, source, identity, STATE_OF, VERSION_OF, VALUE_OF]
+    },
+    reverse: VERSION_OF,
+    attributes: &[
+        names::COMMITTED,
+        names::EXPIRED,
+        crate::cycle::REJECTED,
+        RETIRED,
+        RELATION,
+    ],
 };
 pub(super) fn checked(g: &Graph, n: NodeId) -> bool {
     g.checked(Verified, n)
@@ -111,7 +123,7 @@ pub(in crate::cycle) fn verify_writes(
     visit(0, scratch)?;
     let links = projected(g, w, &roots);
     visit(links.values().flatten().count() as u64, scratch)?;
-    g.remember_checked(Verified, &links, &inputs, WATCH, VERSION_OF, current);
+    g.remember_checked(Verified, &links, &inputs, WATCH, current);
     Ok(())
 }
 
@@ -427,6 +439,27 @@ mod tests {
         ] {
             let (g, dirty) = receipt(Some(status));
             assert!(!accepts(&g, &dirty), "{status}");
+        }
+    }
+
+    /// Every attribute that eligibility reads is watched: written on the source of a checked consumer, none leaves the
+    /// proof standing. The mark that an edit leaves on a word it changed is read by no rule and does.
+    #[test]
+    fn a_proof_ends_with_an_attribute_that_eligibility_reads_and_with_no_other() {
+        let (mut g, w) = receipt(None);
+        verify_writes(&mut g, &w, &BTreeMap::new(), &mut |_, _| Ok(())).unwrap();
+        let (root, source) = (w.nodes[0].1, w.nodes[1].1);
+        assert!(checked(&g, root));
+        let write = |g: &mut Graph, name: &str| {
+            let t = g.types.id(name);
+            g.set_attr(source, t, Value::Bool(true)).unwrap();
+        };
+        write(&mut g, crate::compose::graph_edit::NODE_MARK);
+        assert!(checked(&g, root));
+        for name in WATCH.attributes {
+            let mut g = g.clone();
+            write(&mut g, name);
+            assert!(!checked(&g, root), "{name}");
         }
     }
 }

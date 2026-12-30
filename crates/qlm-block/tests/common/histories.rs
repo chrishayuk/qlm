@@ -20,7 +20,7 @@ pub const PAST_ITS_LIMIT: &str = "did not finish (Exhausted)";
 const NOT_REALIGNED: [&str; 3] = [
     "transition count changed",
     "transition kind or anchor changed",
-    "said/author",
+    qlm_block::compose::SAID_AUTHOR,
 ];
 
 /// How many requests apart the session is compared with its own replay, which costs the whole history.
@@ -50,8 +50,6 @@ pub struct Seen {
     pub evidence: usize,
     /// Edits that left a read in the log whose distribution the edited words cannot afford.
     pub unaffordable: usize,
-    /// Histories that ended because the edited session reached a work limit before the new one.
-    pub limit_first: usize,
     /// Comparisons of the whole graph, and of the Tokens alone ([`assert_same_tokens`]).
     pub whole: usize,
     pub tokens: usize,
@@ -232,13 +230,6 @@ impl<M: Deref<Target = Model> + Clone> Check<'_, M> {
                     // an edit forgets that this position was read, and the new session was asked for that read
                     if said.is_ok() && expected.as_ref().is_err_and(|e| e == ALREADY_READ) {
                         expected = self.answer(s, Request::Next);
-                    }
-                    // An edited session can reach a work limit before a new one does, whichever way it replays its
-                    // reads: its graph also holds what its edits left. Nothing more can be compared then.
-                    if expected.is_ok() && said.as_ref().is_err_and(|e| e.contains(PAST_ITS_LIMIT))
-                    {
-                        seen.limit_first += 1;
-                        return;
                     }
                     let worded =
                         |x: &Result<Vec<u64>, String>| x.clone().map_err(|e| unnumbered(&e));

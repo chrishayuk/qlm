@@ -44,8 +44,11 @@ fn sample() -> Graph {
         Proof,
         &[(0, None)].into(),
         &[1].into(),
-        &["a", "b"],
-        "c",
+        crate::state::Watched {
+            edges: &["a", "b"],
+            reverse: "c",
+            attributes: &["a", "b"],
+        },
         &[].into(),
     );
     assert!(g.checked(Proof, 0));
