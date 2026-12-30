@@ -123,6 +123,54 @@ fn history_can_be_let_go() {
     assert_eq!(state(&text), state(&kept));
 }
 
+/// A text saved and opened in another store is the same text: the same state, each occurrence under its own identity,
+/// and every commit still there. An identity that is gone stays refused and is never given out again. The same after
+/// an edit, and after history was let go.
+#[test]
+fn a_saved_text_opens_as_itself() {
+    let mut text = cut_text();
+    let started = text.at();
+    let clause = seen::Seen::read(&text.graph().unwrap()).unwrap().clauses[0].0;
+    text.choose(&[(clause, 1.0)]).unwrap();
+    let gone = text.choice().unwrap().unwrap();
+    let last_use = text.next - 1;
+    text.push(2, Mode::Observed, &lexis(5)).unwrap();
+    text.revise(&[Edit::PutNode(900, Body::new("Clause", 900, &[]).unwrap())])
+        .unwrap();
+    text.revise(&[Edit::RemoveNode(900)]).unwrap();
+    for forgotten in [false, true] {
+        if forgotten {
+            text.forget_history().unwrap();
+        }
+        let saved = text.save(1 << 24).unwrap();
+        let (bytes, pin) = (saved.bytes().to_vec(), saved.pin());
+        let mut damaged = bytes.clone();
+        *damaged.last_mut().unwrap() ^= 1;
+        assert!(Text::reopen(damaged, pin, text.at()).is_err());
+        let mut again = Text::reopen(bytes, pin, text.at()).unwrap();
+        let ids = |t: &Text| -> Vec<Id> {
+            let seen = seen::Seen::read(&t.graph().unwrap()).unwrap();
+            seen.tokens.iter().map(|t| t.id).collect()
+        };
+        assert_eq!(ids(&again), ids(&text));
+        assert!(again.graph().unwrap().get(gone).is_err());
+        assert_eq!(again.go_to(started).is_ok(), !forgotten);
+        again.go_to(text.at()).unwrap();
+        let mut before =
+            Text::reopen(text.save(1 << 24).unwrap().bytes().to_vec(), pin, text.at()).unwrap();
+        let next = again.push(3, Mode::Observed, &lexis(5)).unwrap();
+        assert!(next > last_use && next > 900);
+        assert_eq!(before.push(3, Mode::Observed, &lexis(5)).unwrap(), next);
+        assert_eq!(again.at(), before.at());
+    }
+}
+
+/// The same words give the same commits, so a text can be made again from what was said.
+#[test]
+fn a_replay_is_the_same_commit() {
+    assert_eq!(cut_text().at(), cut_text().at());
+}
+
 #[test]
 fn a_refused_change_changes_nothing() {
     let mut text = cut_text();

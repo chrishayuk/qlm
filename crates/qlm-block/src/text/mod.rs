@@ -5,7 +5,9 @@
 //! This module has no graph of its own: it says which occurrences and uses a text is made of, and hands out
 //! [`knotrail::ordered2::Graph`].
 use crate::state::Mode;
-use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, Value};
+use knotrail::ordered2::{
+    commit, compact, Body, EdgeDecl, Edit, Failure, Graph, Outgoing, Segment, Store, Value, Verify,
+};
 use knotrail::{Error, Id, Pin};
 
 mod block;
@@ -27,6 +29,8 @@ pub const IS: &str = "is";
 /// The last Token's use of the choice made after it, and that Choice's of a Clause, with the weight it has.
 pub const CHOICE: &str = "choice";
 pub const SELECTS: &str = "selects";
+/// The next unused identity of a Text.
+const NEXT: &str = "next";
 /// A Token's word.
 pub const WORD: &str = "word";
 /// How a Token came to be in the text.
@@ -52,7 +56,7 @@ impl Text {
     pub fn new() -> Result<Self, Error> {
         let mut store = Store::new();
         let edits = [
-            Edit::PutNode(TEXT, Body::new("Text", TEXT, &[])?),
+            Edit::PutNode(TEXT, text_body(4)?),
             Edit::PutNode(2, Body::new("Sentence", 2, &[])?),
             Edit::InsertEdge(TEXT, 0, used(3, HOLDS, 2)?),
         ];
@@ -77,9 +81,18 @@ impl Text {
     /// complete are held a second time by its Clauses. The choice made for the text as it was is let go.
     pub fn push(&mut self, word: usize, mode: Mode, lexis: &Lexis) -> Result<Id, Error> {
         let (edits, token, next) = self.pushed(word, mode, lexis)?;
+        self.write(edits, next)?;
+        Ok(token)
+    }
+
+    /// One commit, or nothing. The Text says which identity is the next unused one, so that a text opened again from
+    /// its bytes gives none out twice, not even one whose occurrence is gone. Identities given out on a side that was
+    /// left with [`Text::go_to`] are not in those bytes and are not known there.
+    fn write(&mut self, mut edits: Vec<Edit>, next: Id) -> Result<(), Error> {
+        edits.push(Edit::PutNode(TEXT, text_body(next)?));
         self.at = commit(&self.store, &[self.at], &edits)?.admit(&mut self.store)?;
         self.next = next;
-        Ok(token)
+        Ok(())
     }
 
     fn pushed(&self, word: usize, mode: Mode, lexis: &Lexis) -> Result<(Vec<Edit>, Id, Id), Error> {
@@ -152,9 +165,7 @@ impl Text {
         }
         let slot = self.graph()?.row(last)?.uses().len();
         new.insert(last, slot, CHOICE, choice)?;
-        self.at = commit(&self.store, &[self.at], &new.edits)?.admit(&mut self.store)?;
-        self.next = new.next;
-        Ok(())
+        self.write(new.edits, new.next)
     }
 
     /// The choice that stands for the text as it is now, if one was made.
@@ -171,8 +182,32 @@ impl Text {
 
     /// Any other change, as Knotrail's own edits: one commit, or nothing.
     pub fn revise(&mut self, edits: &[Edit]) -> Result<(), Error> {
-        self.at = commit(&self.store, &[self.at], edits)?.admit(&mut self.store)?;
-        Ok(())
+        let named = edits.iter().flat_map(|e| match e {
+            Edit::PutNode(id, _) => vec![*id],
+            Edit::InsertEdge(_, _, used) => vec![used.id],
+            Edit::SetRow(_, uses) => uses.iter().map(|u| u.id).collect(),
+            Edit::RemoveNode(_) | Edit::ReplaceEdge(_) | Edit::RemoveEdge(_) => vec![],
+        });
+        let own = named.filter(|&id| seen::row_of(id).is_none());
+        let next = own.fold(self.next, |next, id| next.max(id.saturating_add(1)));
+        self.write(edits.to_vec(), next)
+    }
+
+    /// The text and its history as bytes, to open again with [`Text::reopen`] at [`Text::at`]. `limit` bounds the
+    /// bytes read to make them.
+    pub fn save(&self, limit: usize) -> Result<Segment, Failure> {
+        compact(&self.store, &[self.at], limit)
+    }
+
+    /// A saved text in a store of its own, at the commit it was saved at. The bytes are checked against `segment`.
+    pub fn reopen(bytes: Vec<u8>, segment: Pin, at: Pin) -> Result<Self, Error> {
+        let mut store = Store::new();
+        store.attach(bytes, segment, Verify::Now)?;
+        let next = match Graph::open(&store, at)?.get(TEXT)?.record.get(NEXT) {
+            Some(Value::Uint(next)) => next,
+            _ => return Err(Error::Invalid),
+        };
+        Ok(Text { store, at, next })
     }
 
     /// Lets every earlier commit go: the present text, with the identities it has, becomes the first commit of a new
@@ -279,6 +314,10 @@ fn chosen(g: &Graph<'_>, token: Id) -> Result<Option<(Id, Id)>, Error> {
 fn cut<'a>(held: &'a [(Id, usize)], cuts: &'a [u32]) -> impl Iterator<Item = &'a [(Id, usize)]> {
     let begins = |w: usize| cuts.iter().any(|&c| c as usize == w);
     held.chunk_by(move |_, next| !begins(next.1))
+}
+
+fn text_body(next: Id) -> Result<Body, Error> {
+    Body::new("Text", TEXT, &[(NEXT, Value::Uint(next))])
 }
 
 fn used(id: Id, role: &str, target: Id) -> Result<EdgeDecl, Error> {
