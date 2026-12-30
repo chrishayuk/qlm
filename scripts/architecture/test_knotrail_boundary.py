@@ -39,9 +39,10 @@ class Boundary(unittest.TestCase):
 
     def test_an_unreviewed_feature_is_refused(self):
         self.assertEqual(len(self.changed(0, uses_default_features=True)), 1)
-        self.assertEqual(len(self.changed(0, features=["compute", "sqlite"])), 2)
+        self.assertEqual(len(self.changed(0, features=["compute", "query"])), 2)
+        self.assertEqual(self.changed(0, features=["sqlite"]), [])
         graph = copy.deepcopy(GRAPH)
-        graph["resolve"]["nodes"][1]["features"] = ["sqlite"]
+        graph["resolve"]["nodes"][1]["features"] = ["sqlite", "ordered2", "digest", "compute"]
         self.assertEqual(len(list(in_graph(graph))), 1)
 
     def test_storage_below_the_api_is_refused(self):

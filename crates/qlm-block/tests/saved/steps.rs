@@ -2,7 +2,7 @@
 use super::{
     common::evidence,
     small::{model, some, words, WORDS},
-    tools::{edited, open, revision, run, stored, Whole, MOST_WORDS},
+    tools::{edited, open, revision, run, stored, with_property, Whole, MOST_WORDS},
 };
 use knotrail::ordered2::{Body, Edit, Value};
 use qlm_block::{
@@ -91,8 +91,10 @@ fn copy_step() -> StepSection {
 }
 const TEXT: [u32; 9] = [0, 1, 2, 4, 0, 1, 2, 5, 1];
 
-/// Steps with these reads answer alike after reopening, and unlike the model without them.
-fn steps_come_back(steps: Vec<StepSection>) {
+/// A step with this read answers alike after reopening, unlike the model without it, and unlike one in which this
+/// setting has another value.
+fn comes_back(step: StepSection, setting: &str, other: f64) {
+    let steps = vec![step];
     let was = || Whole {
         model: model(),
         sections: Sections {
@@ -101,7 +103,7 @@ fn steps_come_back(steps: Vec<StepSection>) {
         },
         words: words(),
     };
-    let (store, at) = stored(&model(), &was().sections, &words());
+    let (mut store, at) = stored(&model(), &was().sections, &words());
     let now: Whole = open(&store, at).unwrap().into();
     assert!(now.sections == was().sections);
     let answers = run(was(), &TEXT);
@@ -110,7 +112,15 @@ fn steps_come_back(steps: Vec<StepSection>) {
         sections: stage(),
         ..was()
     };
-    assert_ne!(run(without, &TEXT), answers, "the steps act");
+    assert_ne!(run(without, &TEXT), answers, "the step acts");
+    let edit = {
+        let s = revision(&store, at);
+        let settings = s.one(s.one(MODEL_ID, role::STEP).unwrap(), role::SETTINGS);
+        with_property(&s, settings.unwrap(), setting, Value::Float(other))
+    };
+    let next = edited(&mut store, at, &[edit]);
+    let after = run(open(&store, next).unwrap().into(), &TEXT);
+    assert_ne!(after, answers, "{setting} acts");
 }
 #[test]
 fn an_evidence_step_with_and_without_a_projected_group_comes_back() {
@@ -120,12 +130,12 @@ fn an_evidence_step_with_and_without_a_projected_group_comes_back() {
             p = evidence::read_params(&model(), true);
             p.floor = None;
         }
-        steps_come_back(vec![evidence_step(p)]);
+        comes_back(evidence_step(p), "scale", 0.4);
     }
 }
 #[test]
 fn a_copy_step_comes_back() {
-    steps_come_back(vec![copy_step()]);
+    comes_back(copy_step(), "copy_floor", 0.2);
 }
 #[test]
 fn a_step_that_says_it_does_something_else_is_refused() {
