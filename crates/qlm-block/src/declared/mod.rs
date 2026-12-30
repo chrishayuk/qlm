@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EngineInput {
-    /// The candidate's surprise in the statistics text (a checkpoint array), in nats.
+    /// The candidate's surprise in the statistics text (an array of the model), in nats.
     Rarity,
     /// The base distribution's log-probability of the candidate at this position.
     Base,

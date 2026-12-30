@@ -110,7 +110,7 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
 /// What a composed session's record says of the parts the model's id does not cover.
 #[derive(Clone, Default)]
 pub(crate) struct Sources {
-    /// The checkpoint whose composition it is.
+    /// The model whose composition it is.
     pub composition: Option<String>,
     /// The numeric read's derivation policy: the composition's own (`true`), or the caller's;
     /// `None`: no numeric read.
@@ -307,7 +307,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// What produced this session's results: [`StorySession::record`], and the parts a model's id
-    /// does not cover: `composition`, the id of the checkpoint it was read from, and `read_policy`,
+    /// does not cover: `composition`, the id of the model it was read from, and `read_policy`,
     /// what scores the numeric read's derivations (`"composition"`: its own scorer; `"none"`: there
     /// is no such read). Either is `"untracked"` if the caller gave it: the record then does not
     /// identify the run. `acquired_execution` says how the capabilities the read offers are executed (`"none"`:
@@ -351,7 +351,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// The id of the supplied operation set this engine resolves supplied Results in (`SuppliedSet::id`): with the
-    /// checkpoint id, it identifies what a numeric read could compute. It is fixed by the engine revision, so it is
+    /// model id, it identifies what a numeric read could compute. It is fixed by the engine revision, so it is
     /// not part of [`Self::record`] (whose fields a zero-difference gate compares).
     pub fn supplied_set(&self) -> Result<&'static str, String> {
         crate::quantity::supplied::set().map(|s| s.id())

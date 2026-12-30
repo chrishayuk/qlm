@@ -1,6 +1,6 @@
 //! The composition's configuration: which stages, in which order, with which coefficients and
 //! rule settings. A plain struct with a JSON form (floats as decimal strings, as the story
-//! section stores its coefficients), so a checkpoint layer can store it beside the stages' data.
+//! section stores its coefficients), so a saved model can hold it beside the stages' data.
 //!
 //! The configuration holds no tables and no masks: those are data ([`super::ComposeData`]).
 

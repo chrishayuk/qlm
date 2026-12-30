@@ -39,7 +39,7 @@ pub struct Columns {
     pub lam: HashMap<Key, f64>,
 }
 
-/// Editable observations for constructing a read or inspecting a legacy file.
+/// Editable observations for constructing a read, and for inspecting one.
 pub type ReadTables = Tables<Columns>;
 
 /// Addressed evidence and the class and continuation statistics it governs.
@@ -172,7 +172,7 @@ impl ReadTables {
         }
     }
 
-    // The three sparse checkpoint columns may have different support.
+    // The three sparse columns may have different support.
     // Preserve every address, including one with only a fitted weight.
     pub(crate) fn rates(&self) -> Result<Rates<i64>, String> {
         let keys = self
@@ -187,7 +187,7 @@ impl ReadTables {
         Rates::compile((self.a, self.b), keys.map(|k| (k, self.observation(k))))
     }
 
-    /// Inspect one observation of editable checkpoint data. The composed
+    /// Inspect one observation of editable data. The composed
     /// model compiles the same observations once during construction.
     pub fn lam(&self, key: &Key) -> f64 {
         self.observation(key).weight((self.a, self.b))

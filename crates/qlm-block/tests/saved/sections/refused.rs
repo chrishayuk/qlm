@@ -205,7 +205,10 @@ fn an_offer_says_a_domain_and_bounds_that_the_engine_knows() {
             plus(&s, offer, name, value)
         };
         let next = edited(&mut store, at, &[edit]);
-        let said = open(&store, next).err().expect(name).to_string();
+        let Err(refusal) = open(&store, next) else {
+            panic!("{name} = {value:?} opened")
+        };
+        let said = refusal.to_string();
         assert!(said.contains(want), "{want}: {said}");
     }
 }

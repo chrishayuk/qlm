@@ -1,4 +1,4 @@
-//! Records the engine's source revision (`QLM_ENGINE_REVISION`) for checkpoint provenance.
+//! Records the engine's source revision (`QLM_ENGINE_REVISION`) for model provenance.
 
 #[path = "build/revision.rs"]
 mod revision;

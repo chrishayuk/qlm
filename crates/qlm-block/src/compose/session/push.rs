@@ -117,7 +117,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// **Spelled words and regions.** A word being spelled is state on the document's working graph, in a
     /// region of its own from SPELL to its end. So every id of a spelled word (SPELL, a character, the end of
     /// the word) is refused while the caller holds a region open on that graph: the cause named is the open
-    /// region. SPELL is also refused, by name, when the checkpoint's declared budget of spelled words is spent
+    /// region. SPELL is also refused, by name, when the model's declared budget of spelled words is spent
     /// ([`crate::compose::SpellStep::room`]).
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
         self.append(tok, None)

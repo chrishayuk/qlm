@@ -1,4 +1,4 @@
-//! Held-out bits, paired controls and calibration of the reuse read. Evidence only: it writes no checkpoint.
+//! Held-out bits, paired controls and calibration of the reuse read. Evidence only: it writes no model.
 //! reuse_report REQUEST SKIP TAKE [read | final]
 //! With `read`, only the read itself is fitted and scored, without its controls. Stories from CLOSED_FROM on are
 //! scored only with `final`. Every arm is fitted on the request's stories and scored on TAKE stories of the same

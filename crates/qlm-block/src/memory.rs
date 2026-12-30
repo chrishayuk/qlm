@@ -1,7 +1,7 @@
 //! **Transform.** An associative key-value memory over the input u = [e_cur; r]: the nearest
 //! keys, weights exp(-(d_k - d_0) / tau) normalised, output f = Σ w v_k.
 //!
-//! Two versioned semantics (a checkpoint records which; specification in
+//! Two versioned semantics (the saved model says which; specification in
 //! `q-lm/docs/qlm-block-parity-001-plan.md`, "Memory semantics v2"):
 //! - **v1** (every earlier model): the `soft` nearest keys by |u|² - 2 u.k + |k|² (the
 //!   reference's expansion), ties by key index.

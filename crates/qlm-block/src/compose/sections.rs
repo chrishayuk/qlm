@@ -1,5 +1,5 @@
-//! A composition and the checkpoint's sections, both ways: [`Composition::from_sections`]
-//! builds the composition a checkpoint describes (the composition section's stage order,
+//! A composition and the model's sections, both ways: [`Composition::from_sections`]
+//! builds the composition a model's sections describe (the composition section's stage order,
 //! exact prefix and slot rules over the data sections, with the capability library), and [`Composition::to_sections`] gives
 //! the sections that persist a composition. One configuration ([`ComposeConfig`]) and one
 //! mask term ([`crate::MaskTerm`]) serve both.
@@ -21,7 +21,7 @@ use std::sync::Arc;
 pub const SPELL_STAGE_WITHOUT_SECTION: &str = "the spell stage needs the spell section";
 
 impl Composition {
-    /// The composition the sections describe, over a checkpoint vocabulary of `vocab.len()`
+    /// The composition the sections describe, over the vocabulary of a model, of `vocab.len()`
     /// words (the end token is the id after them). The model sections are not used (they are
     /// part of the base model). Refuses sections that do not make a complete composition: a
     /// stage the composed session does not run (span copy, a linear exact mixture, the slot
@@ -42,7 +42,7 @@ impl Composition {
                 let bound = p.bound.as_ref();
                 indexes.push(
                     &bound
-                        .ok_or("the program read is not bound to its checkpoint")?
+                        .ok_or("the program read is not bound to its model")?
                         .rows,
                 );
             }
@@ -81,7 +81,7 @@ impl Composition {
         let graph_calls = s.graph_calls;
         let declared = graph_calls.is_some();
         if composition.is_empty() && !declared {
-            return Err("the checkpoint has no composition section".into());
+            return Err("the model has no composition section".into());
         }
         let mut stages: Vec<StageConfig> = Vec::new();
         // per listed stage: how many composed stages there are once it is in place
@@ -319,7 +319,7 @@ impl Composition {
         }
     }
 
-    /// The sections that persist this composition (no model sections), over a checkpoint
+    /// The sections that persist this composition (no model sections), over the model's
     /// vocabulary `vocab` (the base words, the end token after them); `text` names the open
     /// vocabulary's text layer (e.g. "sentences/1").
     pub fn to_sections(&self, vocab: &[String], text: &str) -> Result<Sections, String> {
@@ -392,7 +392,7 @@ impl Composition {
             let want = vocab.iter().chain(std::iter::once(&nc.end_word));
             if !words.iter().eq(want) {
                 return Err(
-                    "the composition's base words are not the checkpoint vocabulary and the end word"
+                    "the composition's base words are not the model's vocabulary and the end word"
                         .into(),
                 );
             }
@@ -459,7 +459,7 @@ impl Composition {
                     .find(|sc| Composition::stage_output(sc.kind()) == name)
                     .map(|sc| StepPlace::Stage(kind(sc)))
                     .ok_or_else(|| {
-                        format!("step {:?} reads {name}: a checkpoint keeps a stage's distribution or the base's", st.name)
+                        format!("step {:?} reads {name}: a saved model keeps a stage's distribution or the base's", st.name)
                     })
             };
             s.steps.push(crate::sections::StepSection {

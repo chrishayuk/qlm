@@ -1,4 +1,4 @@
-//! The weights of the clause read ([`crate::clause_read`]) over a frozen checkpoint, with or without an occurrence
+//! The weights of the clause read ([`crate::clause_read`]) over a frozen model, with or without an occurrence
 //! read below it. EXPERIMENT (21 Dec 2026).
 //!
 //! Both steps are fitted at the positions whose next word stands in exactly one earlier clause, read from the text

@@ -432,8 +432,8 @@ impl Operator for Read {
     }
 }
 
-// Format 3 stores scalar probabilities as canonical decimal strings.
-// The wire representation must round-trip each bit and rejects alternate spellings.
+// A policy as plain data has its probabilities as canonical decimal strings.
+// They round-trip each bit, and other spellings are refused.
 mod weight_values {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(values: &[f64; 4], s: S) -> Result<S::Ok, S::Error> {

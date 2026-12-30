@@ -3,10 +3,10 @@
 //! ```text
 //! acquire_save CORPUS OUT CREATED < requests.jsonl
 //! CORPUS     UTF-8 documents, one per line
-//! OUT        the checkpoint directory to write (refused if it exists)
+//! OUT        the model folder to write (refused if it exists)
 //! requests   one request per line, as `qlm run` reads them
 //! ```
-//! Prints the header of the saved checkpoint, then each request's answer after the cold open. Exits 1 if any answer
+//! Prints the header of the saved model, then each request's answer after the cold open. Exits 1 if any answer
 //! or the header differs from the one given before saving.
 use qlm_api::acquisition::{self, Limits};
 use std::io::BufRead;

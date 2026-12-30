@@ -78,7 +78,7 @@ pub struct SpellVocab {
     pub unk: u32,
     /// Character symbols, in id order.
     pub symbols: Vec<char>,
-    /// Checkpoint metadata. The designated symbol represents only itself.
+    /// Which symbol stands for an unknown one. The designated symbol represents only itself.
     pub fallback: usize,
 }
 

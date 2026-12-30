@@ -58,7 +58,7 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usi
 
     // 1. where to look
     if !m.arm.attention {
-        println!("\nwhere to look   this checkpoint has no attention");
+        println!("\nwhere to look   this model has no attention");
     } else if e.candidates.is_empty() {
         println!("\nwhere to look   no earlier word to read yet");
     } else {
@@ -160,7 +160,7 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usi
 pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>) {
     let m = &l.m;
     if m.arm.memory || !m.arm.attention {
-        fail("probe covers attention-only checkpoints (F1)");
+        fail("probe covers attention-only models (F1)");
     }
     let need_node = || {
         let j = node.unwrap_or_else(|| fail(&format!("{arm} needs --node")));
@@ -222,7 +222,7 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
         .and_then(|j| e.candidates.iter().find(|c| c.node == j))
         .map(|c| c.weight);
     println!(
-        "# arm {arm}; node {}; weight on node {}; checkpoint {}",
+        "# arm {arm}; node {}; weight on node {}; model {}",
         node.map(|j| j.to_string()).unwrap_or("-".into()),
         w_node.map(|w| format!("{w:.6}")).unwrap_or("-".into()),
         l.m.id

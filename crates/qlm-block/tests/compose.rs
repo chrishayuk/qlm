@@ -878,7 +878,7 @@ fn a_spelled_word_is_written_in_its_own_region() {
 }
 
 /// A declared budget of spelled words refuses the SPELL that would pass it, by name, and changes nothing; the
-/// configuration and the checkpoint section carry it only when declared.
+/// configuration and the section carry it only when declared.
 #[test]
 fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
     let m = model();

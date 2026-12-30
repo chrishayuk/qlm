@@ -163,7 +163,7 @@ async fn request(s: Service, v: Value, chat: Option<bool>) -> Response {
             return fail(
                 StatusCode::NOT_FOUND,
                 "model_not_found",
-                "Use the checkpoint ID from /v1/models",
+                "Use the model ID from /v1/models",
             );
         }
         match wire::decode(v, chat, s.limit) {

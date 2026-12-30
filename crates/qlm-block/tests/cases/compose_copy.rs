@@ -7,7 +7,7 @@
 //! - reading a position twice changes nothing; no region stays open; a refused push changes nothing;
 //! - inside a spelled word the step is silent and writes nothing; the word is settled once, when it ends, as the
 //!   unknown word, with the read made at its start;
-//! - the step round-trips through a checkpoint with its content id.
+//! - the step round-trips through a saved model with its content id.
 
 #[path = "flat_copy.rs"]
 mod flat_copy;

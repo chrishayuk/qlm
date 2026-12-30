@@ -52,7 +52,7 @@ fn parity(opened: &Opened, text: &str, lines: usize, docs: usize) {
     let sections = opened.sections.clone();
     assert!(
         sections.clauses.is_some(),
-        "a checkpoint with the clause read"
+        "a saved model with the clause read"
     );
     let (with, parent) = (
         Arm::new(opened, sections.clone()),
@@ -107,7 +107,7 @@ fn rows(path: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// The passages' questions by the checkpoint's own text policy (as clause_report reads them).
+/// The passages' questions by the model's own text policy (as clause_report reads them).
 fn questions(opened: &Opened, text: &str, key: &str) -> Vec<Question> {
     let layer = qlm_block::TextLayer::closed(opened.words.clone()).unwrap();
     let keys: std::collections::BTreeMap<String, serde_json::Value> = (rows(key).into_iter())
@@ -380,7 +380,7 @@ fn arms(opened: &Opened, text: &str, key: &str, labels: &str, verify: bool) {
 }
 
 /// Compare two real sessions, not a projection of saved scores.
-/// Report-only: each story document's observed bits under the whole checkpoint, whatever its reads, so checkpoints
+/// Report-only: each story document's observed bits under the whole model, whatever its reads, so models
 /// with different sections (the language base, the reuse parent, a composed read) are compared on the same documents.
 fn bits(opened: &Opened, args: &[String]) {
     use rayon::prelude::*;
@@ -571,7 +571,7 @@ fn force(opened: &Opened, args: &[String]) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [cmd, path, rest @ ..] = args.as_slice() else {
-        panic!("expected command and checkpoint")
+        panic!("expected command and model")
     };
     let opened = saved::find(path).unwrap();
     match (cmd.as_str(),rest){

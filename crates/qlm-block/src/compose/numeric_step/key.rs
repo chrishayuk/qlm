@@ -7,7 +7,7 @@ use std::borrow::Cow;
 #[derive(Debug)]
 pub(super) struct Query {
     gate: Arc<CountedGate>,
-    // Legacy checkpoints supply two preceding surfaces followed by a
+    // A read without columns supplies two preceding surfaces followed by a
     // variable-length question prefix. A short prefix stays short (PAD).
     previous: usize,
     prefix: Option<QuestionKey>,
