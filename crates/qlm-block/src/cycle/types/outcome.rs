@@ -77,7 +77,7 @@ pub enum CutBy {
     /// Applications a budget refused ([`RefusalClass::Budget`]: graph state, write room, versions, program work),
     /// under [`crate::cycle::Search::Proposal`].
     Budget { refused: usize },
-    /// Applications whose value was beyond the effect state's 64 bits ([`RefusalClass::Range`]).
+    /// Applications whose value was beyond the 64 bits of its field ([`RefusalClass::Range`]).
     Range { refused: usize },
     /// Eligible alternatives a transform's top-k bound left unexamined ([`Proposed::unexamined`]).
     TopK { unexamined: usize },

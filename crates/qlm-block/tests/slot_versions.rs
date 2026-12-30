@@ -494,3 +494,33 @@ fn an_absent_dependency_blocks_only_the_answers_that_select_it() {
         }
     }
 }
+
+/// A slot says 2, then 3, then 2 again. What was computed from the first 2 is history, although the slot says the same
+/// now, and a version that the cycle rejected does not count.
+#[test]
+fn an_equal_value_does_not_make_a_superseded_version_current() {
+    use qlm_block::cycle::selection::{is_eligible, names::DERIVED_FROM};
+    let mut g = fixture(slots::VERSION_EDGES);
+    let slot = g.types.get("slot/0").unwrap();
+    let mut said = vec![];
+    for b in [fact(0, 2, 1), fact(0, 3, 2), fact(0, 2, 3)] {
+        commit_binding(&mut g, b, 3).unwrap();
+        said.push(g.edges(0, slot)[0].dst);
+    }
+    let from = g.types.id(DERIVED_FROM);
+    let mut result = |version| {
+        let by = g.provenance(0).unwrap().clone();
+        let n = g.add_node(NodeKind::Result, by).unwrap();
+        g.add_edge(n, from, version, 1.0).unwrap();
+        n
+    };
+    let [first, second, last] = [result(said[0]), result(said[1]), result(said[2])];
+    let current = |g: &Graph| [first, second, last].map(|n| is_eligible(g, n).unwrap());
+    let holds = |v| slots::version_value(&g, v).unwrap();
+    assert_eq!(holds(said[0]), holds(said[2]));
+    assert_eq!(current(&g), [false, false, true]);
+    let rejected = g.types.id(qlm_block::cycle::REJECTED);
+    g.set_attr(said[2], rejected, qlm_alu::Value::Bool(true))
+        .unwrap();
+    assert_eq!(current(&g), [false, true, false]);
+}

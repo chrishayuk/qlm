@@ -35,7 +35,7 @@ struct Candidate {
 /// start a new independent branch (read no earlier step) beyond `max_branches`; adds `kind_log_prior` and
 /// renormalises over the union. A candidate's score is its derivation's plus the step's combined log-probability.
 /// Candidates are deduplicated by template id (the first in order is kept) and ordered by score, ties by kind
-/// (Invoke, Effect, Dense), op id, operand refs, then frontier position and template id. They are applied in that
+/// (Invoke, Dense), op id, operand refs, then frontier position and template id. They are applied in that
 /// order, each in its own region with at most the rest of its kind's work account, until `beam` are applied:
 /// - a refusal discards the region and writes nothing (its work is charged);
 /// - otherwise the goal test decides. Accept (only for a connected derivation: an Accept with a dead branch is

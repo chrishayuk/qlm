@@ -140,9 +140,8 @@ impl ResultBound {
 }
 
 /// Whether node `n`, given to an application, may still supply it: a Result must be eligible
-/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). An entity's state
-/// version is read as of its step, so a later version does not refuse it. The one check of operands a caller kept
-/// (a derivation's, a saved proposal's).
+/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). The one check
+/// of operands a caller kept (a derivation's, a saved proposal's).
 pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
     use crate::state::NodeKind;
     match g.kind(node) {

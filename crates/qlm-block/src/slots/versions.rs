@@ -195,8 +195,8 @@ pub(super) fn slot_holder<E>(
 /// cycle did not reject) and it was not retired. A node never superseded (a Token, an unedited mention) is current; a
 /// superseded one is not, and keeps what it held for reads as of its time. A slot's head version is its only version
 /// without a successor. A node the cycle's goal test rejected (`crate::cycle::REJECTED`, kept as evidence) is never
-/// current, and as a successor it supersedes nothing, as an effect state's rejected step never did. The one definition every eligibility check and
-/// every state chain uses.
+/// current, and as a successor it supersedes nothing. The one definition that every eligibility check
+/// and every chain of versions uses.
 pub fn is_current(g: &Graph, n: NodeId) -> bool {
     not_current(g, n).is_none()
 }
@@ -276,7 +276,7 @@ fn superseded_charged<E>(
 }
 
 /// Whether `a` and `b` are versions of one relation: the same kind, the same holders (`state_of`; none for a
-/// mention) and the same relation attribute (none for an entity's state).
+/// mention) and the same relation attribute (none for a mention).
 fn same_relation<E>(
     g: &Graph,
     a: NodeId,
