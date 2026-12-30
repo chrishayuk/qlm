@@ -188,3 +188,24 @@ fn an_end_whose_total_is_no_number_is_refused_when_the_model_is_opened() {
     });
     assert!(said.contains("finite post_n + a + b"), "{said}");
 }
+
+#[test]
+fn an_offer_says_a_domain_and_bounds_that_the_engine_knows() {
+    let offering = crate::numeric::sections(true, false);
+    let (model, words) = (crate::small::model(), crate::small::words());
+    let (mut store, at) = stored(&model, &offering, &words);
+    for (want, name, value) in [
+        ("no program works on reals", "domain", Value::Text("reals")),
+        ("work", "work", Value::Int(-1)),
+        ("nobody reads", "teacher", Value::Uint(1)),
+    ] {
+        let edit = {
+            let s = revision(&store, at);
+            let offer = way(&s, numeric(&s), &["offers"]);
+            plus(&s, offer, name, value)
+        };
+        let next = edited(&mut store, at, &[edit]);
+        let said = open(&store, next).err().expect(name).to_string();
+        assert!(said.contains(want), "{want}: {said}");
+    }
+}
