@@ -22,7 +22,9 @@ traversals, leaving 57 rows. [L34](knotrail.md#sequence-groups-and-contract-reac
 transfers contract reachability. L02 is deleted without a
 replacement, leaving 55 rows. L27 went with the historical value fit that owned it,
 also without a replacement, leaving 54 rows. [W16 and the storage of W01](knotrail.md#edges-and-attributes) transfer
-edges in both directions, exact attributes and their index. This leaves 53 rows including 26 structural or shared candidates.
+edges in both directions, exact attributes and their index, leaving 53 rows. L05 to L09 went with formats 1 and 2 (#432), and
+L04 went with K-18 of [the 0.10.1 register](remediation-0101.md), all without a replacement. This leaves 47 rows including 24
+structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -213,12 +215,6 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 |---|---|---|---|---|
 | L01 | Dependencies | Shared | Prefix order proof, on the graph for every reader since K-5 of [the 0.10.1 register](remediation-0101.md) · [token_graph/order.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/order.rs) | Extend the proof at each append, take back what an edit touched, and fall back to the authoritative walk. Exit: [U-1](remediation-0101.md#upstream-gaps) |
 | L03 | Cache | QLM | Pending prediction · [session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/session.rs) | Demand-sensitive distribution and invalidation before next push |
-| L04 | Cache | Shared | Story counts, history and recent window · [story/state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/state.rs) | Match exact counts, recency, distinct order and END effects after edits |
-| L05 | Traversal | Shared | Admitted story fold · [story/admission.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/admission.rs) | Keep position, origin and completion eligibility through revision |
-| L06 | Cache | QLM | Sentence terms · [story/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/mod.rs) | Rebuild numeric terms on relevant history changes with identical arithmetic |
-| L07 | Cache | QLM | Story context · [story/read.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/read.rs) | Match held context and every future use after reorder |
-| L08 | Cache | QLM | Story decay · [story/session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/session.rs) | Recompute origin-aware decay and preserve read order |
-| L09 | Cache | QLM | Occurrence role filter rows · [session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/session.rs) | Preserve role-specific recurrence and reset semantics |
 | L10 | Cache | QLM | Composed distribution regions · [compose/session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/session.rs) | Retain intermediate evidence through downstream demand and release |
 | L11 | Identity | Shared | Logical keys, stamped nodes and epochs · [compose/reconstruct/identity.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/reconstruct/identity.rs) | Reject stale and foreign handles across reassembly and local ID reuse |
 | L12 | Mutation | Shared | Session transitions and atomic edits · [compose/session/log.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/session/log.rs) | Preserve prediction demands, refusal effects and exact edit order |
@@ -233,7 +229,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | L24 | Identity | QLM | Numeric operand uses · [quantity/graph/uses.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/quantity/graph/uses.rs) | Preserve ambiguous roles and ordered independent operand positions |
 | L25 | Dependencies | QLM | Scoped call dependency lowering · [invoke/scoped/wiring.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/invoke/scoped/wiring.rs) | Respect branch guards, operand order and dormant branches |
 | L26 | Dependencies | QLM | Pending consumers and attempts · [invoke/scoped/state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/invoke/scoped/state.rs) | Retain refusal reason, retry eligibility and precise reactivation |
-| L30 | Dependencies | Shared | Post-write receipt validation · [cycle/selection/verified.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/verified.rs) | Match full proof after edits including negative dependencies |
+| L30 | Dependencies | Shared | Post-write receipt validation · [cycle/selection/eligibility/verified.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/eligibility/verified.rs) | Match full proof after edits including negative dependencies |
 | L31 | Cache | Shared | Validated head reuse · [slots/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/mod.rs) | Prove same heads, ordinals and budget on every read and failed edit |
 | L32 | Dependencies | Shared | Pinned destination support · [slots/retention.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/retention.rs) | Preserve distinct destinations and protection during settlement |
 | L33 | Identity | QLM | Model capability resolution · [model_library.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/model_library.rs) | Preserve content references, model scope and program provenance |

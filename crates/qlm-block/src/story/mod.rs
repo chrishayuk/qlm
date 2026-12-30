@@ -1,24 +1,16 @@
 //! **Story execution.** The block is sentence-level: each sentence starts afresh at START. A story
-//! runs sentence by sentence above it ([`StorySession`]), with its counts in a [`StoryState`].
+//! runs sentence by sentence above it ([`StorySession`]).
 //!
-//! ## State and transitions ([`StoryState`])
-//!
-//! - **Tokens.** Words 0..V and END = V. Appending a word adds it to the current sentence;
-//!   appending END closes the sentence.
-//! - **Sentence boundary.** At END the current sentence's words (END excluded) are folded into
-//!   the story: each word's count rises by its occurrences, its last-sentence index becomes this
-//!   sentence's, and a word seen for the first time joins the story's first-occurrence order.
-//!   The current sentence is then empty. Story-level quantities change only here.
-//! - **Story boundary.** [`StoryState::reset`] empties everything (the caller decides where
-//!   stories, or evaluation chunks, begin).
-//! - **Bounds.** A state holds two V1-length arrays and at most `max_tokens` appended tokens
-//!   ([`StoryLimits`], caller-supplied, no default); appending past it is an error, not a
-//!   truncation.
+//! - **Tokens.** Words 0..V and END = V. END closes a sentence.
+//! - **One record of the story.** The Token and Sentence nodes of its graph, in order, are the story. The session keeps
+//!   no words or counts beside them.
+//! - **Bounds.** A story takes at most `max_tokens` tokens ([`StoryLimits`], caller-supplied, no default); one past it
+//!   is refused, not cut off.
 
 mod features;
+mod limits;
 mod session;
-mod state;
 
 pub use features::{story_features, FeatureRow};
-pub use session::{index_names, IndexMismatch, StorySession, UNTRACKED};
-pub use state::{StoryError, StoryLimits, StoryState};
+pub use limits::{StoryError, StoryLimits};
+pub use session::{StorySession, UNTRACKED};

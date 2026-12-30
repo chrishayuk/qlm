@@ -6,7 +6,7 @@ composed in that checkpoint. (A format 3 checkpoint holds no slot read and no op
 without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
 and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). token_edits
 edits a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
-marked, and the story's stores are indexes of the Token nodes before and after it (story_diagnostics). control_edge:
+marked, and a replay gives the same graph before and after it (story_diagnostics). control_edge:
 a control edge changes no later log-probability.
 
 A read's hold on its mentions, a mention's edits and the accounts of numeric reads are the Rust tests' (tests/cases:
@@ -129,10 +129,7 @@ def token_edits(make):
             check(False, "a tuple is not an edit request")
         except TypeError:
             check(True, "a tuple is not an edit request")
-        diag = s.story_diagnostics()
-        check(diag["indexes"] is None, "the story's stores are indexes of its Token nodes")
         s.apply_graph_edit(E.TokenSet(toks[0], word))
-        check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS
         got = s.record().get(E.GRAPH_EDITS_KEY, [])
         check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == s.graph().nodes_of("token")[0]
@@ -150,7 +147,6 @@ def token_edits(make):
               "the edited session reads as a session given the edited text")
         D = E.STORY_DIAGNOSTICS_KEYS
         diag = s.story_diagnostics()
-        check(diag[D["indexes"]] is None, "the reconstructed stores are indexes of the Token nodes")
         check(diag[D["replay"]] is None, f"the edited session is its own reconstruction ({diag[D['replay']]})")
         # node ids are read in the epoch they were taken in: an authoritative id of epoch 0 (a Token's) still names
         # the same Token; an id taken now needs no epoch

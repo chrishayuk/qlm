@@ -160,8 +160,8 @@ class Session:
         self._s.apply_graph_edit(edit)
 
     def story_diagnostics(self):
-        """The story's stores at the current position, for diagnosis: {"indexes": None when every store the story keeps
-        beside its Token nodes is their index, else {"store", "error"}; "replay"; "unclassified"}."""
+        """Whether a replay of this session's log gives the same graph, for diagnosis: {"replay": None, or the first
+        difference; "unclassified": node types that are neither authoritative nor derived}."""
         return self._s.story_diagnostics()
 
     def record(self):

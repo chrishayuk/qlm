@@ -9,7 +9,7 @@
 //!   logical key, at the push it was made at);
 //! - **derived**: everything else, reconstructible without semantic loss by running the log through the one
 //!   execution cycle: the Tokens' rows, sentence structure, the slot memory, quantity mentions, a read's Goals and
-//!   candidates, the copy read's rows, the story's indexes, every prediction cache.
+//!   candidates, the copy read's rows, every prediction cache.
 //!
 //! The invariant: *authoritative nodes, their identities and committed state survive reconstruction; only invalidated
 //! derived state is regenerated.* Reconstruction builds a new session from the same construction recipe
@@ -19,7 +19,7 @@
 //! in whole, or refused, typed ([`ReconstructError`]), with the live session unchanged (atomicity).
 //!
 //! A Token edit is the first transition that needs it: the edited word is folded into the push that created its
-//! Token, so everything derived from the word downstream (the story's stores, the slot memory, the copy read's rows,
+//! Token, so everything derived from the word downstream (the Tokens' rows, the slot memory, the copy read's rows,
 //! the numeric read's state) is what a session given the edited text from the start derives. History is never
 //! rewritten: the log keeps the original push (its word and origin) and the edit (old word, new word, where it was
 //! made); the record shows both.
@@ -37,7 +37,6 @@ pub use authority::{
 pub use identity::{Epoch, EpochError, Epochs, KeyMap, LogicalKey};
 pub(crate) use replay::Pending;
 pub(crate) use replay::Recipe;
-pub use replay::ReplayDifference;
 
 use super::edit_request::GraphEditRequest;
 use crate::state::Mode;

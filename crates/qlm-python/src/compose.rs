@@ -153,14 +153,11 @@ impl PyComposedSession {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
 
-    /// The story's stores at the current position, for diagnosis (one entry point: the index check and the replay
-    /// check together), keyed by `STORY_DIAGNOSTICS_KEYS`:
-    /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
-    ///   {"store", "error"} for the first that is not;
+    /// What the session's own checks say at the current position, keyed by `STORY_DIAGNOSTICS_KEYS`:
     /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
-    ///   construction give the same graph, every node, row and edge bit for bit at the same ids, and the same story
-    ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
-    ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
+    ///   construction give the same graph, every node, row and edge bit for bit at the same ids); else
+    ///   {"refused": the reconstruction's refusal kind} or {"difference": the first difference}. It runs the whole
+    ///   log again: a check for the end of a story, not for every position;
     /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
     ///   with hidden authority; empty for a compliant composition.
     ///
@@ -168,26 +165,11 @@ impl PyComposedSession {
     /// Python method of the unification branch.
     fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         use diagnostics_keys as k;
-        let story = self.inner.base();
         let out = PyDict::new(py);
-        match story.check_indexes() {
-            Ok(()) => out.set_item(k::INDEXES, py.None())?,
-            Err(e) => {
-                let d = PyDict::new(py);
-                d.set_item(k::STORE, e.store())?;
-                d.set_item(k::ERROR, e.to_string())?;
-                out.set_item(k::INDEXES, d)?;
-            }
-        }
         match self.inner.replay_difference() {
             Ok(None) => out.set_item(k::REPLAY, py.None())?,
             Ok(Some(diff)) => {
                 let d = PyDict::new(py);
-                let at = match diff {
-                    b::compose::reconstruct::ReplayDifference::Graph(_) => k::IN_GRAPH,
-                    b::compose::reconstruct::ReplayDifference::Store(_) => k::IN_STORE,
-                };
-                d.set_item(k::WHERE, at)?;
                 d.set_item(k::DIFFERENCE, diff.to_string())?;
                 out.set_item(k::REPLAY, d)?;
             }
@@ -413,10 +395,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
-    // the names story_diagnostics reports: the stores of check_indexes
-    use b::story::index_names as names;
-    let stores = [names::STORE_COUNTS];
-    m.add("STORY_INDEX_STORES", stores.to_vec())?;
     let keys = PyDict::new(m.py());
     for (name, key) in diagnostics_keys::ALL {
         keys.set_item(name, key)?;
@@ -429,27 +407,15 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 /// The keys and values of `ComposedSession.story_diagnostics`'s dict (Python: `STORY_DIAGNOSTICS_KEYS`, by name).
 mod diagnostics_keys {
-    pub const INDEXES: &str = "indexes";
-    pub const STORE: &str = "store";
-    pub const ERROR: &str = "error";
     pub const REPLAY: &str = "replay";
     pub const REFUSED: &str = "refused";
-    pub const WHERE: &str = "where";
     pub const DIFFERENCE: &str = "difference";
-    pub const IN_GRAPH: &str = "graph";
-    pub const IN_STORE: &str = "store";
     pub const UNCLASSIFIED: &str = "unclassified";
     /// (name, key), for Python.
-    pub const ALL: [(&str, &str); 10] = [
-        ("indexes", INDEXES),
-        ("store", STORE),
-        ("error", ERROR),
+    pub const ALL: [(&str, &str); 4] = [
         ("replay", REPLAY),
         ("refused", REFUSED),
-        ("where", WHERE),
         ("difference", DIFFERENCE),
-        ("in_graph", IN_GRAPH),
-        ("in_store", IN_STORE),
         ("unclassified", UNCLASSIFIED),
     ];
 }

@@ -262,7 +262,7 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     }
     assert!(total.is_finite());
     assert!(!s.spelling());
-    assert_eq!(s.base().state().tokens(), 4);
+    assert_eq!(s.base().tokens(), 4);
     // each word is settled once, a spelled word as the unknown word at its end; the same words are the
     // document graph's Token nodes
     assert_eq!(*log.0.lock().unwrap(), vec![5, UNK, 7, UNK]);
