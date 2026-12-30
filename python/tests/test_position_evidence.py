@@ -1,103 +1,81 @@
-"""Position evidence on a delivered graph, including spelling and historical token edits."""
-import os
-
+"""The evidence of a position, on the small model that the Rust CLI fits: a read of it changes nothing, its terms make
+the vectors that were retrieved, bit for bit, and a position keeps its evidence after an earlier word is edited.
+Evidence of slots, spelling and numeric reads is the Rust tests' (tests/cases/row_evidence.rs, quantity_scorer.rs)."""
 import numpy as np
 import pytest
 
 import qlm
+from native_fixture import fitted
 from qlm import observe as E
 
 
-@pytest.mark.skipif("QLM_DEL4_CK" not in os.environ, reason="requires a composed checkpoint")
-def test_evidence():
-    m = qlm.load(os.environ["QLM_DEL4_CK"], offline=True)
-    s = m.session()
+@pytest.fixture(scope="module")
+def model(tmp_path_factory):
+    return qlm.load(fitted(tmp_path_factory.mktemp("evidence")))
+
+
+def same_bits(a, b):
+    np.testing.assert_array_equal(np.asarray(a).view("u8"), np.asarray(b).view("u8"))
+
+
+def read(model):
+    s = model.session()
+    s.push_text("the dog ran to the park . the cat")
+    return s, len(s.ids)
+
+
+def test_reading_evidence_changes_nothing(model):
+    s, at = read(model)
+    distribution, record = s.next_log_probs(), s.record()
+    evidence = s.evidence(at)
+    assert s.record() == record
+    same_bits(distribution, s.next_log_probs())
+    assert [t for _, t in evidence["tokens"]] == list(s.ids)
     assert s.evidence(0)["tokens"] == []
-    s.push_text("Lily has a red ball.\nTom sees the ball")
-    p = len(s.ids)
-    distribution = s.next_log_probs()
-    before = s.record()
-    live = s.evidence(p)
-    assert s.record() == before
-    np.testing.assert_array_equal(distribution.view("u8"), s.next_log_probs().view("u8"))
-    assert {"block", "story"} <= set(live["covered"])
-    families = set(live["covered"]) | {f["family"] for f in live["refused"]}
-    assert families == {
-        "block", "story", "numeric", "copy", "value", "boolean", "after_answer", "in_word",
-        "slot", "exact", "evidence", "base_readout", "mask_evidence", "spell", "operator",
-    }
-    assert len(live["covered"]) + len(live["refused"]) == len(families)
-    assert {"family": "spell", "reason": "not_covered"} in live["refused"]
-    assert {"family": "base_readout", "reason": "not_covered"} in live["refused"]
-    for gap in live["uncovered_steps"]:
-        assert isinstance(gap["index"], int) and gap["index"] >= 0
-        if gap["family"] == "slot":
-            assert gap["substage"] in {"read", "post"}
-        assert gap["step"] and gap["policy_id"]
-        assert {"family": gap["family"], "reason": gap["reason"]} in live["refused"]
-    assert [t for n, t in live["tokens"]] == [s.graph().token(n) for n in s.graph().nodes_of("token")]
-    assert all(r["candidates"] for r in live["reads"])
-    for read in live["reads"]:
-        total = np.zeros(len(read["retrieved"]))
-        for term in read["terms"]:
-            c = read["candidates"][term["candidate"]]
-            start = c["offset"]
-            total[start:start + len(c["value"])] += term["weight"] * np.array(c["value"])
-        np.testing.assert_array_equal(total.view("u8"), np.array(read["retrieved"]).view("u8"))
-    for decision in live["decisions"]:
-        if decision["family"] == "evidence":
-            terms = decision["terms"]
-            sums = np.array(terms["bias"])
-            for use in terms["uses"]:
-                sums[use["word"]] += use["value"]
-            sums += terms["topic"]
-            np.testing.assert_array_equal(sums.view("u8"), np.array(terms["scores"]).view("u8"))
-    s.push_text(" .")
-    node = s.graph().nodes_of("token")[0]
-    s.apply_graph_edit(E.TokenSet(node, m.index["tom"]))
-    assert s.evidence(p) == live
-    assert s.evidence(len(s.ids))["tokens"][0][1] == m.index["tom"]
     with pytest.raises(ValueError):
-        s.evidence(len(s.ids) + 1)
-    s = m.session()
-    s.push_text("Question: Tom has 6 cats and 4 dogs. How many pets?\nAnswer:")
+        s.evidence(at + 1)
+
+
+def test_every_family_is_covered_or_refused_and_none_is_both(model):
+    s, at = read(model)
     s.next_log_probs()
-    report = s.evidence(len(s.ids))
-    # deferred commitment: the read selects and commits nothing; its offer is open, so nothing is held yet
-    assert report["numeric"]["chosen"] is None
-    assert s.reads()[-1]["committed"] == []
-    assert report["numeric"]["policy_id"]
-    incomplete = {"value", "boolean", "slot", "in_word", "after_answer"}
-    assert incomplete.isdisjoint(report["covered"])
-    assert all(r["family"] not in incomplete for r in report["decisions"])
-    assert {"family": "value", "reason": "not_covered"} in report["refused"]
-    assert all(r["policy_id"] for r in report["decisions"])
-    s = m.session()
-    pieces = m.encode("zxqvxxx")
-    assert len(pieces) > 2
-    for piece in pieces[:2]:
-        s.push(piece, "observed")
-    saved = s.record()
-    spelling = s.evidence(len(s.ids))
-    assert s.record() == saved
-    assert {"numeric", "block", "story"}.isdisjoint(spelling["covered"])
-    assert {"family": "spell", "reason": "not_covered"} in spelling["refused"]
-    assert {"family": "base_readout", "reason": "not_at_position"} in spelling["refused"]
-    assert {"family": "mask_evidence", "reason": "not_at_position"} in spelling["refused"]
-    assert [r["family"] for r in spelling["uncovered_steps"]].count("spell") == 1
-    distribution, streamed = s.next_with_evidence()
-    assert streamed == spelling == s.evidence(len(s.ids))
-    np.testing.assert_array_equal(distribution.view("u8"), s.next_log_probs().view("u8"))
+    evidence = s.evidence(at)
+    covered, refused = set(evidence["covered"]), [r["family"] for r in evidence["refused"]]
+    assert {"block", "exact"} <= covered
+    assert covered.isdisjoint(refused) and len(set(refused)) == len(refused)
+    assert all(d["policy_id"] for d in evidence["decisions"])
 
 
-@pytest.mark.skipif("QLM_DEL4_CK" not in os.environ, reason="requires a composed checkpoint")
-def test_streamed_evidence_matches_historical():
-    m = qlm.load(os.environ["QLM_DEL4_CK"], offline=True)
-    live, ref = m.session(), m.session()
-    for i, tok in enumerate(m.encode("Lily has three apples.\nTom has two.\nHow many altogether?\nZzxyz")):
-        expected = ref.evidence(i)
-        lp, report = live.next_with_evidence()
-        assert report == expected
-        np.testing.assert_array_equal(lp.view("u8"), ref.next_log_probs().view("u8"))
-        assert live.push(int(tok), "observed") == ref.push(int(tok), "observed")
-        assert live.evidence(i) == report
+def test_the_terms_make_what_was_retrieved(model):
+    s, at = read(model)
+    s.next_log_probs()
+    reads = s.evidence(at)["reads"]
+    assert reads and any(r["terms"] for r in reads)
+    for r in reads:
+        total = np.zeros(len(r["retrieved"]))
+        for term in r["terms"]:
+            c = r["candidates"][term["candidate"]]
+            total[c["offset"]:c["offset"] + len(c["value"])] += term["weight"] * np.array(c["value"])
+        same_bits(total, np.array(r["retrieved"]))
+
+
+def test_a_position_keeps_its_evidence_after_an_earlier_word_is_edited(model):
+    s, at = read(model)
+    s.next_log_probs()
+    evidence = s.evidence(at)
+    s.push(model.index["sat"], "observed")
+    cat = model.index["cat"]
+    s.apply_graph_edit(E.TokenSet(s.graph().nodes_of("token")[1], cat))
+    assert s.evidence(at) == evidence
+    assert s.evidence(len(s.ids))["tokens"][1][1] == cat
+
+
+def test_evidence_read_as_the_text_arrives_is_the_evidence_read_later(model):
+    live, later = model.session(), model.session()
+    for i, word in enumerate(model.encode("the dog saw the big cat . the mat")):
+        expected = later.evidence(i)
+        distribution, evidence = live.next_with_evidence()
+        assert evidence == expected
+        same_bits(distribution, later.next_log_probs())
+        assert live.push(int(word), "observed") == later.push(int(word), "observed")
+        assert live.evidence(i) == evidence

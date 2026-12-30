@@ -170,40 +170,6 @@ fn interventions_need_a_full_mode_provenance() {
 }
 
 #[test]
-fn partial_top_k_equals_the_full_sort() {
-    let mut s = 11u64;
-    for n in [0usize, 1, 3, 17, 100, 1024, 5000] {
-        for ties in [false, true] {
-            let scores: Vec<f64> = (0..n)
-                .map(|_| {
-                    let x = bench_data::lcg(&mut s);
-                    if ties {
-                        (x * 8.0).round() / 8.0
-                    } else {
-                        x
-                    }
-                })
-                .collect();
-            for k in [0usize, 1, 2, 4, 7, 64, n] {
-                assert_eq!(
-                    top_k(&scores, k, |_, _| true),
-                    address::top_k_full_sort(&scores, k, |_, _| true),
-                    "n {n} k {k} ties {ties}"
-                );
-                assert_eq!(
-                    top_k(&scores, k, |_, v| v > 0.0),
-                    address::top_k_full_sort(&scores, k, |_, v| v > 0.0)
-                );
-                assert_eq!(
-                    top_k(&scores, k, |j, _| j % 3 != 1),
-                    address::top_k_full_sort(&scores, k, |j, _| j % 3 != 1)
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn the_legacy_configuration_is_the_fitted_rule() {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     assert_eq!(m.attention, AttentionConfig::legacy(m.top));

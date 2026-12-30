@@ -120,6 +120,38 @@ fn a_spelled_word_the_base_refuses_keeps_its_spelling() {
     assert_eq!(s.pushed(), 4);
 }
 
+/// The word under construction is spelled over a row that was read before it began, so its evidence names no read of
+/// this position but the spelling's own step.
+#[test]
+fn inside_a_spelled_word_the_evidence_says_that_nothing_below_was_read() {
+    use Family::{BaseReadout, Block, Numeric, Spell, Story};
+    let m = model();
+    let c = spelled(&m);
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    for word in [5, 1, 2, 5] {
+        s.push_unscored(word).unwrap();
+    }
+    let (_, outside) = s.next_with_evidence().unwrap();
+    assert!(outside.covered.contains(&Block));
+
+    s.push_unscored(v.spell_id()).unwrap();
+    s.push_unscored(v.first_char_id()).unwrap();
+    let (lp, inside) = s.next_with_evidence().unwrap();
+    assert!(inside.reads.is_empty() && inside.numeric.is_none());
+    for f in [Block, Story, Numeric, BaseReadout] {
+        assert!(!inside.covered.contains(&f), "{}", f.name());
+        let refusal = EvidenceRefusal::NotAtPosition(f);
+        assert!(inside.refused.contains(&refusal), "{}", f.name());
+    }
+    let steps = inside.uncovered_steps.iter();
+    assert_eq!(steps.filter(|step| step.family == Spell).count(), 1);
+    assert!(inside.refused.contains(&EvidenceRefusal::NotCovered(Spell)));
+    // looking changes neither the row nor what is seen later
+    assert_eq!(s.evidence(s.pushed()).unwrap(), inside);
+    assert_eq!(s.next_log_probs().unwrap(), lp);
+}
+
 #[test]
 fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
     let sg = qlm_block::state::shared_graph(StateBudgets {

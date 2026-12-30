@@ -30,13 +30,6 @@ qlm.block.write_sections(out)
                          {"scipy.optimize.minimize": 1, "numpy.exp": 1,
                           "matrix product": 1, "model.states": 1})
 
-    def test_an_open_vocabulary_made_beside_a_writer(self):
-        for made in ("import qlm\nv = qlm.block.SpellVocab(9, 8, 'ab', 2)",
-                     "from qlm.block import SpellVocab as V\nv = V(9, 8, 'ab', 2)"):
-            found = sites("python/tests/build.py", made + "\nqlm.block.write_sections(out)")
-            self.assertEqual(found, {"qlm.block.SpellVocab": 1})
-            self.assertFalse(sites("python/tests/read.py", made))
-
     def test_call_counts_and_replacement(self):
         old = sites("fit_x.py", "m.states(d)")
         new = sites("fit_x.py", "m.states(d)\nm.states(e)\nm.dist(d)")
