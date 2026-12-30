@@ -7,8 +7,8 @@ tests alone do not complete it. Assessed on 26 December 2026 against 971b9946 an
 
 | Measurement | Required | Now |
 |---|---:|---|
-| Unjustified independent graph implementations | 0 | Open. The [inventory](graph-implementations.md) lists 65 rows, 38 of them structural or shared candidates |
-| Unjustified specialised execution paths | 0 | Open. The [completion register](completion.md) holds 37 obligations |
+| Unjustified independent graph implementations | 0 | Open. The [inventory](graph-implementations.md) lists 45 rows, 23 of them structural or shared candidates |
+| Unjustified specialised execution paths | 0 | Open. The [completion register](completion.md) holds 32 obligations |
 | Mandatory execution contract gaps | 0 | Open. See below |
 | Silent computational fallbacks | 0 | Not established. The new program read has none. No audit covers every read |
 | Research-specific production dispatch | 0 | None added. Section version 25 stays refused |
