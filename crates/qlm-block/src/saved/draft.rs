@@ -1,5 +1,9 @@
 //! A graph being declared, and its publication as one commit.
-use crate::saved::{content::table::MOST_BLOCK_BYTES, schema::ORIGIN, Result};
+use crate::saved::{
+    content::table::MOST_BLOCK_BYTES,
+    schema::{ORIGIN, PORT, WEIGHT},
+    Result,
+};
 use knotrail::{
     ordered2::{load, Body, Commit, EdgeDecl, Store, Value},
     Error, Id, Pin,
@@ -49,8 +53,8 @@ impl Draft {
         owner.uses.push(EdgeDecl {
             id: self.uses,
             target,
-            port: 0,
-            weight: 1.0,
+            port: PORT,
+            weight: WEIGHT,
             body: Body::new(role, ORIGIN, properties)?,
         });
         Ok(())

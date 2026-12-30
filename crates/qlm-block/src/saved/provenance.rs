@@ -5,14 +5,11 @@ use super::{
     content::settings,
     draft::Draft,
     reads::Places,
-    revision::{digest, field, text, Revision},
+    revision::{digest, field, maybe_field, text, Revision},
     schema::{label, name, role},
     Refusal, Result,
 };
-use knotrail::{
-    ordered2::{Occurrence, Value as Property},
-    Id, Pin,
-};
+use knotrail::{ordered2::Value as Property, Id, Pin};
 use serde_json::{Map, Value};
 use std::collections::{btree_map::Entry, BTreeMap};
 
@@ -29,14 +26,6 @@ const ENTRY_POINT: &str = "entry_point";
 const CREATED: &str = "created";
 const POPULATION: &str = "population_sha256";
 const LABEL: &str = "label";
-const NAMES: [&str; 6] = [
-    ENGINE_REVISION,
-    ENGINE,
-    ENTRY_POINT,
-    CREATED,
-    POPULATION,
-    LABEL,
-];
 /// A record of what one part learned, and from what.
 const RECORD: &str = "record";
 /// The part that a record is about.
@@ -171,18 +160,14 @@ pub fn write(draft: &mut Draft, p: &Provenance, places: &Places) -> Result<Id> {
 }
 
 fn read_record(saved: &Revision<'_>, id: Id, places: &Places) -> Result<(String, Record)> {
-    let roles = [ABOUT, SOURCE, DETAIL];
-    let node = saved.node(id, label::RECORD, &[name::TEXT, WRITER], &roles)?;
+    let node = saved.node(id, label::RECORD)?;
     let part = field(&node, name::TEXT, text)?;
-    let about = match saved.uses(id, ABOUT)?[..] {
-        [] => None,
-        _ => Some(saved.one(id, ABOUT)?),
-    };
+    let about = saved.maybe(id, ABOUT)?;
     if places.get(part).copied().flatten() != about {
         return refused(format!("the record of {part} is about another node"));
     }
     let source = |id: Id| -> Result<Source> {
-        let node = saved.node(id, label::SOURCE, &[PATH, SHA256], &[])?;
+        let node = saved.node(id, label::SOURCE)?;
         Ok(Source {
             path: field(&node, PATH, text)?.into(),
             sha256: field(&node, SHA256, digest)?,
@@ -199,13 +184,11 @@ fn read_record(saved: &Revision<'_>, id: Id, places: &Places) -> Result<(String,
 }
 
 pub fn read(saved: &Revision<'_>, model: Id, places: &Places) -> Result<Provenance> {
-    let id = match saved.uses(model, role::PROVENANCE)?[..] {
-        [id] => id,
-        [] => return refused("the model does not say where it comes from".into()),
-        _ => return refused("the model says twice where it comes from".into()),
+    let Some(id) = saved.maybe(model, role::PROVENANCE)? else {
+        return refused("the model does not say where it comes from".into());
     };
-    let node = saved.node(id, label::PROVENANCE, &NAMES, &[RECORD, EARLIER])?;
-    let says = |node: &Occurrence<'_>, name| field(node, name, text).map(String::from);
+    let node = saved.node(id, label::PROVENANCE)?;
+    let says = |name| field(&node, name, text).map(String::from);
     let mut records = BTreeMap::new();
     for r in saved.uses(id, RECORD)? {
         let (part, record) = read_record(saved, r, places)?;
@@ -214,14 +197,13 @@ pub fn read(saved: &Revision<'_>, model: Id, places: &Places) -> Result<Provenan
         }
     }
     check(&records, places)?;
-    let label = node.record.get(LABEL).is_some();
     Ok(Provenance {
-        engine_revision: says(&node, ENGINE_REVISION)?,
+        engine_revision: says(ENGINE_REVISION)?,
         engine: field(&node, ENGINE, digest)?,
-        entry_point: says(&node, ENTRY_POINT)?,
-        created: says(&node, CREATED)?,
+        entry_point: says(ENTRY_POINT)?,
+        created: says(CREATED)?,
         population: field(&node, POPULATION, digest)?,
-        label: label.then(|| says(&node, LABEL)).transpose()?,
+        label: maybe_field(&node, LABEL, text)?.map(String::from),
         records,
         earlier: (saved.uses(id, EARLIER)?.into_iter())
             .map(|step| settings::read(saved, step))

@@ -77,13 +77,7 @@ pub fn write(draft: &mut Draft, words: Words<'_>, parts: &str, rows: &Rows) -> R
 }
 
 pub fn read(saved: &Revision<'_>, table: Id, words: Words<'_>, parts: &str) -> Result<Rows> {
-    let names = [name::ROWS, KEY_WIDTH, VALUE_WIDTH, PARTS];
-    let node = saved.node(
-        table,
-        label::KEYED,
-        &names,
-        &[role::ROWS_FOLLOW, role::BLOCK],
-    )?;
+    let node = saved.node(table, label::KEYED)?;
     if field(&node, PARTS, text)? != parts {
         return Err(format!("the keys of {table} are not {parts}").into());
     }
@@ -99,7 +93,7 @@ pub fn read(saved: &Revision<'_>, table: Id, words: Words<'_>, parts: &str) -> R
         ..Rows::default()
     };
     for id in saved.uses(table, role::BLOCK)? {
-        let block = saved.node(id, label::BLOCK, &[KEYS, name::VALUES], &[])?;
+        let block = saved.node(id, label::BLOCK)?;
         rows.keys.extend(decode::<i64>(field(&block, KEYS, bytes)?));
         rows.values
             .extend(decode::<f64>(field(&block, name::VALUES, bytes)?));

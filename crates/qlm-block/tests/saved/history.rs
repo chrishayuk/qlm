@@ -19,7 +19,7 @@ const PRIOR: &str = "distance_1";
 
 /// The commit that changes one number of the model at `from`.
 fn next(store: &Store<'_>, from: Pin, to: f64) -> knotrail::ordered2::Commit {
-    let s = Revision(Graph::open(store, from).unwrap());
+    let s = Revision::new(Graph::open(store, from).unwrap());
     let edit = with_property(&s, MODEL_ID, PRIOR, Value::Float(to));
     commit(store, &[from], &[edit]).unwrap()
 }

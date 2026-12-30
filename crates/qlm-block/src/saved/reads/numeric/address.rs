@@ -49,25 +49,18 @@ pub fn write(draft: &mut Draft, words: Words<'_>, a: &AddressTable) -> Result<Id
     Ok(node)
 }
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<AddressTable> {
-    saved.node(
-        id,
-        label::ADDRESS,
-        &[],
-        &[role::SETTINGS, CLASS_OF, VALUE, YES_NO],
-    )?;
+    saved.node(id, label::ADDRESS)?;
     let set: Families = settings::of(saved, id)?;
     let classes = table::read(saved, saved.one(id, CLASS_OF)?, PER_OUTCOME, words, 1)?;
     let gate = |role| gate::read(saved, saved.one(id, role)?, words).map(Arc::new);
-    let yes_no = match saved.uses(id, YES_NO)?[..] {
-        [] => None,
-        _ => Some(gate(YES_NO)?),
-    };
+    let yes_no = saved.maybe(id, YES_NO)?;
+    let yes_no = yes_no.map(|g| gate::read(saved, g, words).map(Arc::new));
     Ok(AddressTable::new(
         set.families,
         set.bins,
         Arc::new(classes),
         gate(VALUE)?,
-        yes_no,
+        yes_no.transpose()?,
         words.words.len() + 1,
     )?)
 }

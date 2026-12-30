@@ -4,7 +4,7 @@ use crate::saved::{
     content::settings,
     content::table::{self, Shape, Words},
     draft::Draft,
-    revision::{field, text, uint, Revision},
+    revision::{field, maybe_field, text, uint, Revision},
     schema::{axis, label, name},
     Result,
 };
@@ -53,21 +53,12 @@ pub fn write(
     Ok(node)
 }
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<ReadPolicySection> {
-    let node = saved.node(
-        id,
-        label::READ_POLICY,
-        &[name::KIND],
-        &[DESCRIPTION, PARAMETER],
-    )?;
+    let node = saved.node(id, label::READ_POLICY)?;
     let parameter = |p: Id| -> Result<(String, Array)> {
-        let node = saved.node(p, label::PARAMETER, &[name::TEXT, WIDTH], &[VALUES])?;
-        let width = node
-            .record
-            .get(WIDTH)
-            .map(|_| field(&node, WIDTH, uint))
-            .transpose()?;
+        let node = saved.node(p, label::PARAMETER)?;
+        let width = maybe_field(&node, WIDTH, uint)?;
         let values = saved.one(p, VALUES)?;
-        let by_word = field(&saved.0.get(values)?, name::ROW_IS, text)? == VECTORS.row_is;
+        let by_word = field(&saved.any(values)?, name::ROW_IS, text)? == VECTORS.row_is;
         let shape = if by_word { VECTORS } else { OWN };
         let data = table::read(saved, values, shape, words, width.unwrap_or(1))?;
         let rows = data.len() / width.unwrap_or(1);

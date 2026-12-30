@@ -14,11 +14,9 @@ const SOFT: &str = "soft";
 const SEMANTICS: &str = "semantics";
 /// How many training positions were assigned to keys. Absent where the memory's version records none.
 const POSITIONS: &str = "positions";
-const NAMES: [&str; 4] = [TAU, SOFT, SEMANTICS, POSITIONS];
 const KEYS: &str = "keys";
 const VALUES: &str = "values";
 const SUPPORT: &str = "support";
-const ROLES: [&str; 3] = [KEYS, VALUES, SUPPORT];
 const PER_KEY: Shape = Shape {
     row_is: axis::MEMORY_KEYS,
     place_is: axis::FEATURES,
@@ -58,7 +56,7 @@ pub fn read(
     din: usize,
     d: usize,
 ) -> Result<Memory> {
-    let node = saved.node(id, label::MEMORY, &NAMES, &ROLES)?;
+    let node = saved.node(id, label::MEMORY)?;
     let get = |role, width| table::read(saved, saved.one(id, role)?, PER_KEY, words, width);
     let (tau, soft) = (field(&node, TAU, real)?, field(&node, SOFT, uint)?);
     let memory = Memory::new(din, d, get(KEYS, din)?, get(VALUES, d)?, tau, soft);
@@ -67,7 +65,7 @@ pub fn read(
     }
     let has_support = !saved.uses(id, SUPPORT)?.is_empty();
     match (field(&node, SEMANTICS, uint)? as u32, has_support) {
-        (1, false) if node.record.get(POSITIONS).is_none() => {
+        (1, false) if node.get(POSITIONS).is_none() => {
             memory.validate()?;
             Ok(memory)
         }

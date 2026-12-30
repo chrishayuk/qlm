@@ -6,7 +6,7 @@ use super::{
 };
 use knotrail::{ordered2::Value, Id};
 use qlm_block::{
-    compose::Composition,
+    compose::{Composition, ReadPolicy},
     saved::{
         self,
         revision::Revision,
@@ -39,9 +39,12 @@ fn text() -> Vec<u32> {
     [&question[..], &spelt, &after, &spelt].concat()
 }
 /// The bits of every probability after each word of the text.
-fn said(o: Opened) -> Vec<Vec<u64>> {
+pub fn said(o: Opened) -> Vec<Vec<u64>> {
+    said_with(o, Some(Box::new(Flat)), text())
+}
+/// The same with a caller's scores for the derivations, or with the model's own.
+pub fn said_with(o: Opened, policy: Option<Box<dyn ReadPolicy>>, text: Vec<u32>) -> Vec<Vec<u64>> {
     let c = Composition::from_sections(o.sections, &o.words).unwrap();
-    let policy = Some(Box::new(Flat) as _);
     let mut s = c
         .session_with(Arc::new(o.model), Policy::Threshold, MOST_WORDS, policy)
         .unwrap();
@@ -50,7 +53,7 @@ fn said(o: Opened) -> Vec<Vec<u64>> {
         s.push(word).unwrap();
         p.into_iter().map(f64::to_bits).collect()
     };
-    text().into_iter().map(one).collect()
+    text.into_iter().map(one).collect()
 }
 pub fn unsaved() -> Opened {
     let sections = sections();
@@ -61,9 +64,9 @@ pub fn unsaved() -> Opened {
         sections,
     }
 }
-fn stage(s: &Revision<'_>, kind: &str) -> Id {
+pub fn stage(s: &Revision<'_>, kind: &str) -> Id {
     let is = |id: &Id| {
-        let node = s.0.get(*id).unwrap();
+        let node = s.graph.get(*id).unwrap();
         matches!(node.record.get(name::KIND), Some(Value::Text(t)) if t == kind)
     };
     let mut stages = s.uses(MODEL_ID, role::STAGE).unwrap().into_iter();

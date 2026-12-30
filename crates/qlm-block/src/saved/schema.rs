@@ -4,6 +4,9 @@
 pub const MODEL_ID: u64 = 1;
 /// Every node here comes from the one writer.
 pub const ORIGIN: u64 = 1;
+/// No use has a port or a weight of its own.
+pub const PORT: u32 = 0;
+pub const WEIGHT: f64 = 1.0;
 /// The branch a model's revisions are published to.
 pub const MAIN: &str = "main";
 
@@ -99,6 +102,8 @@ pub mod name {
     pub const KIND: &str = "kind";
     /// What the engine that wrote it means by it: see [`crate::meaning`].
     pub const MEANING: &str = "meaning";
+    /// On the model: what it means that its stages follow one another.
+    pub const STAGES_MEAN: &str = "stages_mean";
 }
 /// What a row of a table stands for.
 pub mod axis {

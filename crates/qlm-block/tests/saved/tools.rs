@@ -68,7 +68,7 @@ pub fn open(store: &Store<'_>, at: Pin) -> Result<Opened> {
     saved::of_store(store, at)
 }
 pub fn revision<'a>(store: &'a Store<'_>, at: Pin) -> Revision<'a> {
-    Revision(Graph::open(store, at).unwrap())
+    Revision::new(Graph::open(store, at).unwrap())
 }
 /// A revision with these edits.
 pub fn edited(store: &mut Store<'static>, at: Pin, edits: &[Edit]) -> Pin {
@@ -76,7 +76,7 @@ pub fn edited(store: &mut Store<'static>, at: Pin, edits: &[Edit]) -> Pin {
 }
 /// The edit that gives one property of a node another value.
 pub fn with_property(s: &Revision<'_>, id: Id, name: &str, value: Value<'_>) -> Edit {
-    let node = s.0.get(id).unwrap();
+    let node = s.graph.get(id).unwrap();
     assert!(
         node.record.get(name).is_some(),
         "{} has no {name}",
@@ -86,9 +86,21 @@ pub fn with_property(s: &Revision<'_>, id: Id, name: &str, value: Value<'_>) -> 
     let all: Vec<_> = node.record.properties().map(other).collect();
     Edit::PutNode(id, Body::new(node.record.label, ORIGIN, &all).unwrap())
 }
+/// The edit that gives a node this property too, or this value of it.
+pub fn plus(s: &Revision<'_>, id: Id, name: &str, value: Value<'_>) -> Edit {
+    let node = s.graph.get(id).unwrap();
+    let mut all: Vec<_> = node.record.properties().collect();
+    all.retain(|(n, _)| *n != name);
+    all.push((name, value));
+    Edit::PutNode(id, Body::new(node.record.label, ORIGIN, &all).unwrap())
+}
+/// The node at the end of these roles, each the one use of its owner.
+pub fn way(s: &Revision<'_>, from: Id, roles: &[&'static str]) -> Id {
+    (roles.iter()).fold(from, |id, role| s.one(id, role).unwrap())
+}
 /// The edit that points one use of `owner` at another node, and changes nothing else about it.
 pub fn repoint(s: &Revision<'_>, owner: Id, role: &str, place: usize, to: Id) -> Edit {
-    let row = s.row(owner).unwrap();
+    let row = s.graph.row(owner).unwrap();
     let mut uses = row.uses().iter().filter(|u| u.record.label == role);
     let found = uses.nth(place).unwrap();
     let properties: Vec<_> = found.record.properties().collect();

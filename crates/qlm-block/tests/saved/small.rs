@@ -17,7 +17,10 @@ pub fn some(n: usize) -> Vec<f64> {
 }
 /// Its embedding holds a negative zero and the smallest numbers, which text would lose.
 pub fn model() -> Model {
-    let v = WORDS.len();
+    model_over(WORDS.len())
+}
+/// The same over `v` words.
+pub fn model_over(v: usize) -> Model {
     let arm = Arm {
         attention: true,
         memory: false,

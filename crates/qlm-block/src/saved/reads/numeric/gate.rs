@@ -48,12 +48,7 @@ pub fn write(draft: &mut Draft, words: Words<'_>, g: &CountedGate) -> Result<Id>
     Ok(node)
 }
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<CountedGate> {
-    let node = saved.node(
-        id,
-        label::GATE,
-        &GATE_NAMES,
-        &[role::VOCABULARY, role::COUNTS],
-    )?;
+    let node = saved.node(id, label::GATE)?;
     let (n, x) = (
         |name| field(&node, name, uint),
         |name| field(&node, name, real),

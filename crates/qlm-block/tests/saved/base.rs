@@ -73,7 +73,7 @@ fn a_key_value_memory_comes_back_with_the_support_of_its_keys() {
 fn equal_models_have_one_content_and_a_changed_number_another() {
     let state = |m: &Model| {
         let (store, at) = stored(m, &Sections::default(), &words());
-        let state = revision(&store, at).0.state();
+        let state = revision(&store, at).graph.state();
         state
     };
     let mut other = model();

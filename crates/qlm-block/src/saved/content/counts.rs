@@ -44,17 +44,12 @@ pub fn write(draft: &mut Draft, words: Words<'_>, names: Names, rows: &OrderRows
 }
 
 pub fn read(saved: &Revision<'_>, counts: Id, words: Words<'_>, names: Names) -> Result<OrderRows> {
-    let node = saved.node(
-        counts,
-        label::COUNTS,
-        &[name::ROWS],
-        &[role::ROWS_FOLLOW, role::BLOCK],
-    )?;
+    let node = saved.node(counts, label::COUNTS)?;
     let n = field(&node, name::ROWS, uint)?;
     words.check(saved, counts)?;
     let (mut ctx, mut next, mut count) = (vec![], vec![], vec![]);
     for id in saved.uses(counts, role::BLOCK)? {
-        let block = saved.node(id, label::BLOCK, &names, &[])?;
+        let block = saved.node(id, label::BLOCK)?;
         ctx.extend(decode::<u64>(whole(&block, names[0], u64::SIZE)?));
         next.extend(decode::<u32>(whole(&block, names[1], u32::SIZE)?));
         count.extend(decode::<u32>(whole(&block, names[2], u32::SIZE)?));

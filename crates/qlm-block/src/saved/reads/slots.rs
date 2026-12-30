@@ -5,7 +5,7 @@ use crate::saved::{
     content::settings,
     content::table::{self, Shape, Words},
     draft::Draft,
-    revision::{field, flag, real, uint, Revision},
+    revision::{field, flag, real, text, uint, Revision},
     schema::{axis, label, name},
     Refusal, Result,
 };
@@ -196,13 +196,7 @@ fn write_rules(draft: &mut Draft, words: Words<'_>, r: &SlotRulesConfig) -> Resu
     Ok(draft.link(node, IDENTITY, identity).map(|()| node)?)
 }
 fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRulesConfig> {
-    let names = ["topic", "max_versions"];
-    let node = saved.node(
-        id,
-        label::SLOT_RULES,
-        &names,
-        &[PRONOUN, LABEL, QUESTION, IDENTITY],
-    )?;
+    let node = saved.node(id, label::SLOT_RULES)?;
     let all = |role| {
         saved
             .uses(id, role)?
@@ -210,11 +204,8 @@ fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRule
             .map(|w| words.row(w))
             .collect::<Result<Vec<u32>>>()
     };
-    let at_most_one = |role| match all(role)?[..] {
-        [] => Ok::<_, Refusal>(None),
-        [w] => Ok(Some(w)),
-        _ => Err(format!("rules {id} have more than one {role}").into()),
-    };
+    let at_most_one =
+        |role| -> Result<Option<u32>> { saved.maybe(id, role)?.map(|w| words.row(w)).transpose() };
     Ok(SlotRulesConfig {
         max_versions: field(&node, "max_versions", uint)?.try_into()?,
         identity: settings::read::<Identity>(saved, saved.one(id, IDENTITY)?)?.policy(),
@@ -230,13 +221,7 @@ pub fn read(
     id: Id,
     words: Words<'_>,
 ) -> Result<(SlotSection, Option<SlotRulesConfig>)> {
-    let names = ["recency", "rho", "carry", "consume"];
-    let node = saved.node(
-        id,
-        label::SLOTS,
-        &names,
-        &[CLASS_OF, VALUES, KEYS, READ, RULES],
-    )?;
+    let node = saved.node(id, label::SLOTS)?;
     let config = SlotConfig {
         slot_of: table::read(saved, saved.one(id, CLASS_OF)?, PER_WORD, words, 1)?,
         value: table::read_mask(saved, saved.one(id, VALUES)?, PER_WORD, words)?,
@@ -248,11 +233,8 @@ pub fn read(
     };
     config.check()?;
     let read = read_read(saved, saved.one(id, READ)?, words)?;
-    let rules = match saved.uses(id, RULES)?[..] {
-        [] => None,
-        [r] => Some(read_rules(saved, r, words)?),
-        _ => return Err(format!("slots {id} have more than one set of rules").into()),
-    };
+    let rules = saved.maybe(id, RULES)?;
+    let rules = rules.map(|r| read_rules(saved, r, words)).transpose()?;
     Ok((
         SlotSection {
             config,
@@ -263,9 +245,9 @@ pub fn read(
     ))
 }
 fn read_read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRead> {
-    let kind = field(&saved.0.get(id)?, name::KIND, crate::saved::revision::text)?;
+    let node = saved.node(id, label::SLOT_READ)?;
+    let kind = field(&node, name::KIND, text)?;
     if kind == FIXED {
-        let node = saved.node(id, label::SLOT_READ, &[name::KIND, "gamma"], &[])?;
         return Ok(SlotRead::Boost {
             gamma: field(&node, "gamma", real)?,
         });
@@ -273,21 +255,6 @@ fn read_read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRead>
     if kind != LEARNED {
         return Err(format!("slots are not read by {kind}").into());
     }
-    let names = [
-        name::KIND,
-        "context",
-        "classes",
-        "a",
-        "b",
-        "after_k",
-        "beta",
-    ];
-    let node = saved.node(
-        id,
-        label::SLOT_READ,
-        &names,
-        &[SEEN, HIT, FITTED, CLASSES, AFTER],
-    )?;
     let context = field(&node, "context", uint)?;
     let rows = |role, parts, more: usize| -> Result<Rows> {
         let rows = keyed::read(saved, saved.one(id, role)?, words, parts)?;

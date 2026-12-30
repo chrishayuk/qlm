@@ -5,14 +5,13 @@ use crate::saved::{
     content::table::{self, Shape, Words},
     draft::Draft,
     meaning,
-    revision::{field, real, text, Revision},
+    revision::{field, real, text, Node, Revision},
     schema::{axis, label, name, role},
     Result,
 };
 use crate::{
     clause_read::{ClauseRead, Data},
     invoke::scoped::language::Declaration,
-    mix::{Gate, GateFeature},
     sections::{self, CompositionStage as Stage, Mixture},
     ExactConfig, ExactMemory, ExactMix, MaskTerm, Model, Sections,
 };
@@ -61,68 +60,30 @@ struct Exact {
     floor: f64,
     mix: Mix,
 }
+/// Log-linearly, which is the only way that a session mixes an exact memory in.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-enum Mix {
-    LogLinear {
-        base: f64,
-        memory: f64,
-        floor: f64,
-    },
-    Linear {
-        floor: f64,
-        bias: f64,
-        coefficients: Vec<f64>,
-        features: Vec<String>,
-    },
+struct Mix {
+    base: f64,
+    memory: f64,
+    floor: f64,
 }
 impl Mix {
-    fn of(m: &ExactMix) -> Self {
-        match m {
-            ExactMix::LogLinear { k_base, w, floor } => Mix::LogLinear {
-                base: *k_base,
-                memory: *w,
-                floor: *floor,
-            },
-            ExactMix::Linear {
+    fn of(m: &ExactMix) -> Result<Self> {
+        match *m {
+            ExactMix::LogLinear { k_base, w, floor } => Ok(Mix {
+                base: k_base,
+                memory: w,
                 floor,
-                gate,
-                features,
-            } => Mix::Linear {
-                floor: *floor,
-                bias: gate.bias,
-                coefficients: gate.coef.clone(),
-                features: features.iter().map(GateFeature::name).collect(),
-            },
+            }),
+            ExactMix::Linear { .. } => Err("no session mixes an exact memory by a gate".into()),
         }
     }
     fn mix(self) -> Result<ExactMix> {
-        let mix = match self {
-            Mix::LogLinear {
-                base,
-                memory,
-                floor,
-            } => ExactMix::LogLinear {
-                k_base: base,
-                w: memory,
-                floor,
-            },
-            Mix::Linear {
-                floor,
-                bias,
-                coefficients,
-                features,
-            } => ExactMix::Linear {
-                floor,
-                gate: Gate {
-                    bias,
-                    coef: coefficients,
-                },
-                features: features
-                    .iter()
-                    .map(|f| GateFeature::parse(f))
-                    .collect::<Result<_, _>>()?,
-            },
+        let mix = ExactMix::LogLinear {
+            k_base: self.base,
+            w: self.memory,
+            floor: self.floor,
         };
         mix.check()?;
         Ok(mix)
@@ -319,7 +280,7 @@ fn exact(draft: &mut Draft, node: Id, words: Words<'_>, s: &Sections) -> Result<
             order: c.order,
             discount: c.discount,
             floor: c.floor,
-            mix: Mix::of(mix),
+            mix: Mix::of(mix)?,
         },
     )
 }
@@ -339,11 +300,8 @@ fn write_term(draft: &mut Draft, words: Words<'_>, t: &MaskTerm) -> Result<Id> {
     Ok(node)
 }
 fn read_term(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<MaskTerm> {
-    let node = saved.node(id, label::MASK_TERM, &[UNSEEN, SEEN], &[MASK, AFTER])?;
-    let after_end = match saved.uses(id, AFTER)?[..] {
-        [] => None,
-        _ => Some(words.row(saved.one(id, AFTER)?)?),
-    };
+    let node = saved.node(id, label::MASK_TERM)?;
+    let after_end = saved.maybe(id, AFTER)?.map(|w| words.row(w)).transpose()?;
     let mask = table::read_mask(saved, saved.one(id, MASK)?, BY_OUTCOME, words)?;
     let term = MaskTerm {
         mask,
@@ -358,29 +316,23 @@ fn read_term(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<MaskTerm>
 /// `base` is the model below, of the same revision. A graph call reports its id as the model it came from.
 pub fn read(
     saved: &Revision<'_>,
-    model: Id,
+    node: &Node<'_, '_>,
     words: Words<'_>,
     base: &Model,
 ) -> Result<(Sections, Places)> {
+    let model = node.id();
     let mut at = Vec::new();
     let mut s = Sections::default();
-    if !saved.uses(model, role::CAPABILITIES)?.is_empty() {
-        let library = saved.one(model, role::CAPABILITIES)?;
+    if let Some(library) = saved.maybe(model, role::CAPABILITIES)? {
         programs::read(saved, library, &mut s)?;
         at.push((meaning::PROGRAMS, library));
     }
-    if !saved.uses(model, role::GRAPH_CALLS)?.is_empty() {
+    if let Some(calls) = saved.maybe(model, role::GRAPH_CALLS)? {
         let library = s
             .capabilities
             .as_ref()
             .ok_or("graph calls without programs")?;
-        let calls = saved.one(model, role::GRAPH_CALLS)?;
-        let node = saved.node(
-            calls,
-            label::GRAPH_CALLS,
-            &[name::MEANING],
-            &[role::SETTINGS],
-        )?;
+        let node = saved.node(calls, label::GRAPH_CALLS)?;
         meaning::check(&node, &meaning::now(meaning::GRAPH_CALLS)?)?;
         let payload = settings::of(saved, calls)?;
         s.graph_calls = Some(Declaration::saved(payload, library, base.id.clone())?);
@@ -391,20 +343,16 @@ pub fn read(
         at.push((meaning::STEP, id));
     }
     let (mut mix, mut terms) = (None, vec![]);
-    for id in saved.uses(model, role::STAGE)? {
-        let kind = saved.0.get(id)?;
-        let stage = Stage::parse(field(&kind, name::KIND, text)?)?;
+    let stages = saved.uses(model, role::STAGE)?;
+    if !stages.is_empty() {
+        meaning::check_as(node, name::STAGES_MEAN, &meaning::now(meaning::STAGES)?)?;
+    }
+    for id in stages {
+        let node = saved.node(id, label::STAGE)?;
+        let stage = Stage::parse(field(&node, name::KIND, text)?)?;
         if s.composition.contains(&stage) {
             return Err(format!("the {} comes twice", stage.name()).into());
         }
-        let roles: &[&str] = match stage {
-            Stage::ExactMemory => &[role::SETTINGS, role::COUNTS, PREFIX],
-            Stage::MaskTerms => &[TERM],
-            Stage::Slots | Stage::Spell | Stage::NumericRead | Stage::Occurrences => &[CONTENT],
-            Stage::Clauses => &[role::SETTINGS, role::LINKS, role::COMMON],
-            Stage::Selected => &[role::SETTINGS],
-        };
-        let node = saved.node(id, label::STAGE, &[name::KIND, name::MEANING], roles)?;
         meaning::check(&node, &meaning::now(meaning::of_stage(stage))?)?;
         match stage {
             Stage::ExactMemory => {

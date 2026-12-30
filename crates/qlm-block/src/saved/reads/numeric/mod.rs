@@ -5,7 +5,7 @@ use crate::saved::{
     draft::Draft,
     reads::programs::Programs,
     revision::{field, real, text, Revision},
-    schema::{axis, label, name, role},
+    schema::{axis, label, name},
     Result,
 };
 use crate::{
@@ -110,30 +110,11 @@ pub fn read(
     words: Words<'_>,
     library: Option<&ModelLibrary>,
 ) -> Result<Read> {
-    let roles = [
-        TEMPLATE_NAMES,
-        ADDRESS,
-        config::OFFER,
-        role::SETTINGS,
-        LEXICON,
-        VALUE_GATE,
-        YES_NO_GATE,
-        SIMILARITY,
-        CONTENT,
-        ANSWERS,
-        POLICY,
-        TEMPLATES,
-    ];
-    let node = saved.node(id, label::NUMERIC_READ, &[PRIOR[0], PRIOR[1], TAU], &roles)?;
-    let some = |role| -> Result<Option<Id>> {
-        match saved.uses(id, role)?.is_empty() {
-            true => Ok(None),
-            false => saved.one(id, role).map(Some),
-        }
-    };
+    let node = saved.node(id, label::NUMERIC_READ)?;
+    let some = |role| saved.maybe(id, role);
     let yes_no = |g: Id| -> Result<BooleanData> {
         let similarity = saved.one(id, SIMILARITY)?;
-        let per_outcome = field(&saved.0.get(similarity)?, name::ROW_IS, text)? == axis::OUTCOMES;
+        let per_outcome = field(&saved.any(similarity)?, name::ROW_IS, text)? == axis::OUTCOMES;
         let shape = if per_outcome { PER_OUTCOME } else { VECTORS };
         let rows = table::read_any_width(saved, similarity, shape, words)?;
         let dim = rows.len() / (words.words.len() + usize::from(per_outcome));

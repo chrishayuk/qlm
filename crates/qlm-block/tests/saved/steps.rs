@@ -48,7 +48,7 @@ fn copy(m: &Model) -> CopyParams {
     }
 }
 /// The one stage that the steps follow: it favours a word.
-fn stage() -> Sections {
+pub fn stage() -> Sections {
     let term = MaskTerm {
         mask: (0..=WORDS.len()).map(|w| w == 1).collect(),
         g_unseen: -1.5,
@@ -65,7 +65,7 @@ fn stage() -> Sections {
     }
 }
 const FOLLOWS: StepPlace = StepPlace::Stage(CompositionStage::MaskTerms);
-fn evidence_step(p: qlm_block::evidence_read::EvidenceParams) -> StepSection {
+pub fn evidence_step(p: qlm_block::evidence_read::EvidenceParams) -> StepSection {
     let read = StepRead::Evidence(Arc::new(p));
     StepSection {
         name: "memory".into(),
@@ -77,7 +77,7 @@ fn evidence_step(p: qlm_block::evidence_read::EvidenceParams) -> StepSection {
     }
 }
 /// It also reads the distribution that the stage left.
-fn copy_step() -> StepSection {
+pub fn copy_step() -> StepSection {
     let read = StepRead::Copy(Arc::new(copy(&model())));
     let reads = vec![(FOLLOWS, BELOW.into())];
     StepSection {
@@ -89,7 +89,7 @@ fn copy_step() -> StepSection {
         read,
     }
 }
-const TEXT: [u32; 9] = [0, 1, 2, 4, 0, 1, 2, 5, 1];
+pub const TEXT: [u32; 9] = [0, 1, 2, 4, 0, 1, 2, 5, 1];
 
 /// A step with this read answers alike after reopening, unlike the model without it, and unlike one in which this
 /// setting has another value.
@@ -147,7 +147,7 @@ fn a_step_that_says_it_does_something_else_is_refused() {
     let edit = {
         let s = revision(&store, at);
         let id = s.one(MODEL_ID, role::STEP).unwrap();
-        let node = s.0.get(id).unwrap();
+        let node = s.graph.get(id).unwrap();
         let changed = |(k, v)| {
             (
                 k,

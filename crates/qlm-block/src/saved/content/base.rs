@@ -4,15 +4,12 @@ use crate::saved::{
     content::{memory, settings},
     draft::Draft,
     meaning,
-    revision::{field, flag, uint, Revision},
+    revision::{field, flag, uint, Node, Revision},
     schema::{axis, name, role},
-    Refusal, Result,
+    Result,
 };
 use crate::{Addressing, Arm, AttentionConfig, Embeddings, Model, Readout, Relevance};
-use knotrail::{
-    ordered2::{Occurrence, Value},
-    Id,
-};
+use knotrail::{ordered2::Value, Id};
 
 const ATTENTION: &str = "attention";
 const WIDTH: &str = "width";
@@ -20,31 +17,6 @@ const KEY_WIDTH: &str = "key_width";
 const TOP: &str = "top";
 const BANDS: [&str; 3] = ["band_0", "band_1", "band_2"];
 const DISTANCES: [&str; 4] = ["distance_0", "distance_1", "distance_2", "distance_3"];
-pub const NAMES: [&str; 12] = [
-    name::MEANING,
-    ATTENTION,
-    WIDTH,
-    KEY_WIDTH,
-    TOP,
-    BANDS[0],
-    BANDS[1],
-    BANDS[2],
-    DISTANCES[0],
-    DISTANCES[1],
-    DISTANCES[2],
-    DISTANCES[3],
-];
-pub const ROLES: [&str; 8] = [
-    role::EMBEDDING,
-    role::ADDRESS_KEYS,
-    role::RELEVANCE,
-    role::READOUT,
-    role::SETTINGS,
-    role::READ_VALUES,
-    role::QUERY_BANDS,
-    role::MEMORY,
-];
-
 const EMBEDDING: Shape = Shape {
     row_is: axis::INPUTS,
     place_is: axis::FEATURES,
@@ -68,7 +40,7 @@ const READOUT: Shape = Shape {
 };
 
 /// The properties of the model's node.
-pub fn properties(m: &Model) -> Result<Vec<(&'static str, Value<'static>)>> {
+pub fn properties(m: &Model) -> Result<Vec<(&'static str, Value<'_>)>> {
     if m.arm.memory != m.memory.is_some() {
         return Err("the model's stages and its key-value memory disagree".into());
     }
@@ -137,18 +109,15 @@ fn transposed(m: &[f64], rows: usize, columns: usize) -> Vec<f64> {
 
 pub fn read(
     saved: &Revision<'_>,
-    node: &Occurrence<'_>,
+    node: &Node<'_, '_>,
     words: Words<'_>,
     id: String,
 ) -> Result<Model> {
-    let model = node.id;
+    let model = node.id();
     let n = |name| field(node, name, uint);
     let real = |name| field(node, name, crate::saved::revision::real);
     let (d, key, v) = (n(WIDTH)?, n(KEY_WIDTH)?, words.words.len());
-    let one = |role| match saved.uses(model, role)?[..] {
-        [] => Ok::<_, Refusal>(None),
-        _ => Ok(Some(saved.one(model, role)?)),
-    };
+    let one = |role| saved.maybe(model, role);
     let memory = one(role::MEMORY)?;
     let arm = Arm {
         attention: field(node, ATTENTION, flag)?,
@@ -160,7 +129,9 @@ pub fn read(
         table::read::<f64>(saved, saved.one(model, role)?, shape, words, width)
     };
     let readout = get(role::READOUT, READOUT, din + 1)?;
-    let attention = settings::of::<serde_json::Value>(saved, model)?;
+    let attention: serde_json::Value = settings::of(saved, model)?;
+    let config = AttentionConfig::from_json(&attention)?;
+    settings::whole(&attention, config.to_json())?;
     let values = one(role::READ_VALUES)?
         .map(|t| table::read(saved, t, EMBEDDING, words, d))
         .transpose()?;
@@ -196,7 +167,7 @@ pub fn read(
             qb: bands,
         },
         top: n(TOP)?,
-        attention: AttentionConfig::from_json(&attention)?,
+        attention: config,
         memory: memory
             .map(|m| memory::read(saved, m, words, state, d))
             .transpose()?,

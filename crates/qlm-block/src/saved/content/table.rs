@@ -3,14 +3,11 @@
 use crate::saved::{
     content::vocabulary,
     draft::Draft,
-    revision::{bytes, digest, field, text, uint, Revision},
+    revision::{bytes, digest, field, text, uint, Node, Revision},
     schema::{axis, label, name, role},
     Refusal, Result,
 };
-use knotrail::{
-    ordered2::{Occurrence, Value},
-    Id, Pin,
-};
+use knotrail::{ordered2::Value, Id, Pin};
 
 /// The most bytes of numbers a block can have: a declaration is at most 64 KiB with its label and property names.
 pub const MOST_BLOCK_BYTES: usize = 65_000;
@@ -80,9 +77,9 @@ impl<'a> Words<'a> {
     }
     /// Refuses a table that was written for another vocabulary, or for these words in another order.
     pub fn check(&self, saved: &Revision<'_>, table: Id) -> Result<()> {
-        let u = saved.one_use(table, role::ROWS_FOLLOW)?;
-        let written = u.record.get(name::WORDS).and_then(digest);
-        match u.target == self.id && written == Some(self.digest) {
+        let follows = saved.maybe_noted(table, role::ROWS_FOLLOW, name::WORDS)?;
+        let follows = follows.and_then(|(target, words)| Some((target, digest(words)?)));
+        match follows == Some((self.id, self.digest)) {
             true => Ok(()),
             false => {
                 Err(format!("the rows of node {table} follow other words, or another order").into())
@@ -139,13 +136,7 @@ pub fn read<T: Number>(
     words: Words<'_>,
     width: usize,
 ) -> Result<Vec<T>> {
-    let names = [name::ROWS, name::ROW_IS, name::PLACE_IS, name::ELEMENT];
-    let node = saved.node(
-        table,
-        label::TABLE,
-        &names,
-        &[role::ROWS_FOLLOW, role::BLOCK],
-    )?;
+    let node = saved.node(table, label::TABLE)?;
     let is = |n, want| Ok::<_, Refusal>(field(&node, n, text)? == want);
     if !(is(name::ROW_IS, shape.row_is)?
         && is(name::PLACE_IS, shape.place_is)?
@@ -170,7 +161,7 @@ pub fn read<T: Number>(
     };
     let mut out = Vec::with_capacity(rows * width);
     for id in saved.uses(table, role::BLOCK)? {
-        let block = saved.node(id, label::BLOCK, &[name::VALUES], &[])?;
+        let block = saved.node(id, label::BLOCK)?;
         out.extend(decode::<T>(whole(&block, name::VALUES, T::SIZE)?));
     }
     sound(&out)?;
@@ -197,13 +188,13 @@ pub fn read_any_width(
     shape: Shape,
     words: Words<'_>,
 ) -> Result<Vec<f64>> {
-    let size = |id| Ok(field(&saved.0.get(id)?, name::VALUES, bytes)?.len());
+    let size = |id| Ok(field(&saved.any(id)?, name::VALUES, bytes)?.len());
     let all = saved
         .uses(table, role::BLOCK)?
         .into_iter()
         .map(size)
         .sum::<Result<usize>>()?;
-    let rows = field(&saved.0.get(table)?, name::ROWS, uint)?;
+    let rows = field(&saved.any(table)?, name::ROWS, uint)?;
     read(saved, table, shape, words, all / f64::SIZE / rows.max(1))
 }
 /// A yes or no for each row.
@@ -231,7 +222,7 @@ pub fn read_mask(
     bytes.into_iter().map(bit).collect()
 }
 /// Bytes that hold whole numbers.
-pub fn whole<'a>(block: &Occurrence<'a>, name: &str, size: usize) -> Result<&'a [u8]> {
+pub fn whole<'a>(block: &Node<'_, 'a>, name: &'a str, size: usize) -> Result<&'a [u8]> {
     let b = field(block, name, bytes)?;
     match b.len() % size {
         0 => Ok(b),

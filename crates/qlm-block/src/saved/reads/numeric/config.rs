@@ -140,7 +140,7 @@ pub fn read(
     library: Option<&ModelLibrary>,
 ) -> Result<NumericReadConfig> {
     let offer = |id: Id| -> Result<Invocable> {
-        let node = saved.node(id, label::OFFER, &OFFER_NAMES, &[PROGRAM])?;
+        let node = saved.node(id, label::OFFER)?;
         let n = |name| -> Result<u64> { Ok(field(&node, name, uint)?.try_into()?) };
         let domain = field(&node, OFFER_NAMES[1], text)?;
         let domain =

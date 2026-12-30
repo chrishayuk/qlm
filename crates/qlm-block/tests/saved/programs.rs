@@ -17,7 +17,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 const JOIN: &str = "tests/fixtures/graph_calls/join";
 
 /// The engine's own frozen fixture.
-fn joined() -> Whole {
+pub fn joined() -> Whole {
     let ck = Checkpoint::open(Path::new(env!("CARGO_MANIFEST_DIR")).join(JOIN)).unwrap();
     let model = Model::from_checkpoint_base_only(&ck).unwrap();
     Whole {
@@ -27,7 +27,7 @@ fn joined() -> Whole {
     }
 }
 /// The last distribution after a text whose words arrive unscored, as the fixture's own tests run it.
-fn last(w: Whole, text: &str) -> Result<Vec<u64>, String> {
+pub fn last(w: Whole, text: &str) -> Result<Vec<u64>, String> {
     let layer = TextLayer::for_sections(w.words.clone(), &w.sections).unwrap();
     let c = Composition::from_sections(w.sections, &w.words)?.of_checkpoint(&w.model.id);
     let mut s = c
@@ -40,7 +40,7 @@ fn last(w: Whole, text: &str) -> Result<Vec<u64>, String> {
     let p = s.next_log_probs().map_err(|e| format!("{e:?}"))?;
     Ok(p.into_iter().map(f64::to_bits).collect())
 }
-const TEXTS: [(&str, usize); 2] = [
+pub const TEXTS: [(&str, usize); 2] = [
     ("B holds D . A holds B . final A holds D F F G", 11),
     ("B holds D . A holds B . final A holds D F F H", 12),
 ];
@@ -89,7 +89,7 @@ fn a_program_that_changed_under_its_name_is_refused() {
             .uses(s.one(MODEL_ID, role::CAPABILITIES).unwrap(), "program")
             .unwrap();
         assert!(programs.len() > 1);
-        let name_of = |i: usize| match s.0.get(programs[i]).unwrap().record.get(name::TEXT) {
+        let name_of = |i: usize| match s.graph.get(programs[i]).unwrap().record.get(name::TEXT) {
             Some(Value::Text(t)) => t.to_string(),
             _ => panic!("a program without a name"),
         };

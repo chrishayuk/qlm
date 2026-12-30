@@ -1,7 +1,7 @@
 //! The occurrence read, in each of its three forms. A word that a rule or a program names is a use of that word's
 //! node, and the program it runs is a use of that program's.
 use crate::occurrence::{
-    program::{Limits, Policy as ProgramPolicy, Program},
+    program::{Limits, Policy as ProgramPolicy, Program, VERSION as PROGRAM_FORM},
     Condition, Form, Policy, Read, Reuse, Rule,
 };
 use crate::saved::{
@@ -11,7 +11,7 @@ use crate::saved::{
     reads::programs::{self, Programs},
     revision::{field, uint, Revision},
     schema::{axis, label, role},
-    Result,
+    Refusal, Result,
 };
 use knotrail::{ordered2::Value, Id};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,8 @@ struct RulesSet {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProgramSet {
+    /// What the engine that saved it does with these settings.
+    version: u32,
     text: String,
     max_tokens: usize,
     weight: f64,
@@ -64,9 +66,9 @@ pub fn write(draft: &mut Draft, words: Words<'_>, form: &Form, programs: &Progra
     }
 }
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Form> {
-    match saved.0.get(id)?.record.label {
+    match saved.any(id)?.label() {
         label::REUSE_READ => {
-            saved.node(id, label::REUSE_READ, &[], &[role::SETTINGS, role::RARITY])?;
+            saved.node(id, label::REUSE_READ)?;
             let mut r: Reuse = settings::of(saved, id)?;
             r.rarity = table::read(saved, saved.one(id, role::RARITY)?, BY_OUTCOME, words, 1)?;
             Ok(Form::Reuse(r))
@@ -124,28 +126,19 @@ fn write_rules(draft: &mut Draft, words: Words<'_>, r: &Read) -> Result<Id> {
     Ok(node)
 }
 fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Read> {
-    saved.node(id, label::RULES_READ, &[], &[RULE, role::SETTINGS])?;
-    let condition = |rule: Id, role: &str| -> Result<Option<Condition>> {
-        if saved.uses(rule, role)?.is_empty() {
+    saved.node(id, label::RULES_READ)?;
+    let condition = |rule, role| -> Result<Option<Condition>> {
+        let Some((word, back)) = saved.maybe_noted(rule, role, BACK)? else {
             return Ok(None);
-        }
-        let found = saved.one_use(rule, role)?;
-        let back = match found.record.properties().collect::<Vec<_>>()[..] {
-            [(BACK, v)] => uint(v).ok_or("a rule's word stands at no place")?,
-            _ => {
-                return Err(
-                    format!("the {role} of rule {rule} says something else than its place").into(),
-                )
-            }
         };
         Ok(Some(Condition {
-            back,
-            symbol: words.row(found.target)?,
+            back: uint(back).ok_or("a rule's word stands at no place")?,
+            symbol: words.row(word)?,
         }))
     };
     let mut policy = Policy::default();
     for (i, rule) in saved.uses(id, RULE)?.into_iter().enumerate() {
-        let node = saved.node(rule, label::RULE, &[ADDRESS, WEIGHT], &[WHEN, UNLESS])?;
+        let node = saved.node(rule, label::RULE)?;
         let (address, weight) = (field(&node, ADDRESS, uint)?, field(&node, WEIGHT, uint)?);
         policy.rules.push(Rule {
             address,
@@ -203,6 +196,7 @@ fn write_program(
         draft.link(node, SYMBOL, words.node(row as u32)?)?;
     }
     let set = ProgramSet {
+        version: PROGRAM_FORM,
         text: p.text,
         max_tokens: p.max_tokens,
         weight: p.weight,
@@ -213,13 +207,15 @@ fn write_program(
     Ok(node)
 }
 fn read_program(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Program> {
-    saved.node(
-        id,
-        label::PROGRAM_READ,
-        &[],
-        &[PROGRAM, SYMBOL, role::SETTINGS],
-    )?;
+    saved.node(id, label::PROGRAM_READ)?;
     let set: ProgramSet = settings::of(saved, id)?;
+    if set.version != PROGRAM_FORM {
+        return Err(Refusal::Meaning {
+            part: label::PROGRAM_READ.into(),
+            saved: set.version.to_string(),
+            engine: PROGRAM_FORM.to_string(),
+        });
+    }
     let word = |node| {
         Ok(words
             .words

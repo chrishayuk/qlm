@@ -14,16 +14,16 @@ use qlm_block::{
 use qlm_format::Checkpoint;
 use std::{path::Path, sync::Arc};
 
-const RULES: &str = "../../apps/workbench/testmodel";
-const PROGRAM: &str = "../qlm-cli/tests/fixtures/program_read/sentences";
+pub const RULES: &str = "../../apps/workbench/testmodel";
+pub const PROGRAM: &str = "../qlm-cli/tests/fixtures/program_read/sentences";
 /// A question of the program's own fixture, and its answer.
-const QUESTION: &str =
+pub const QUESTION: &str =
     "WrenDQ has the jade key. The jade key opens the mill. WrenDQ routes WrenAQ WrenDQ. \
     WrenAQ routes WrenBQ WrenDQ. The gold key opens the tower. WrenCQ routes WrenDQ WrenBQ. \
     WrenBQ routes WrenBQ WrenAQ. WrenCQ has the gold key. The diamond is in the tower. | \
     WrenCQ gave the key to WrenDQ who passed it on";
 
-fn frozen(path: &str) -> Whole {
+pub fn frozen(path: &str) -> Whole {
     let ck = Checkpoint::open(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
     Whole {
         model: Model::from_checkpoint_base_only(&ck).unwrap(),
@@ -33,7 +33,7 @@ fn frozen(path: &str) -> Whole {
 }
 /// The bits of every probability while the model reads a text and then goes on by itself, always with the likeliest
 /// outcome. The names of the text get rows of their own first, as every reader of a text does it.
-fn said(w: &Whole, texts: &[&str]) -> Vec<Vec<Vec<u64>>> {
+pub fn said(w: &Whole, texts: &[&str]) -> Vec<Vec<Vec<u64>>> {
     const GOES_ON: usize = 6;
     let one = |text: &&str| {
         let layer = TextLayer::for_sections(w.words.clone(), &w.sections).unwrap();
@@ -68,7 +68,7 @@ fn reopened(store: &knotrail::ordered2::Store<'_>, at: Pin) -> Whole {
     open(store, at).unwrap().into()
 }
 /// The node of the occurrence read, in a model whose one stage it is.
-fn the_read(s: &Revision<'_>) -> Id {
+pub fn the_read(s: &Revision<'_>) -> Id {
     s.one(s.one(MODEL_ID, role::STAGE).unwrap(), "content")
         .unwrap()
 }
@@ -99,7 +99,7 @@ fn rules_answer_alike_after_reopening_and_follow_the_word_they_point_at() {
         let s = revision(&store, at);
         let words = words_of(&s);
         let rules = s.uses(the_read(&s), "rule").unwrap().into_iter();
-        let waiting = rules.filter_map(|r| Some((r, *s.uses(r, "when").unwrap().first()?)));
+        let waiting = rules.filter_map(|r| Some((r, s.maybe_noted(r, "when", "back").unwrap()?.0)));
         waiting
             .map(|(rule, word)| {
                 let other = *words.iter().find(|w| **w != word).unwrap();

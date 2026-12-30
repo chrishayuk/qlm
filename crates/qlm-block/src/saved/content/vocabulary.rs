@@ -1,7 +1,7 @@
 //! The words: one node each, used in the order that gives a word its row.
 use crate::saved::{
     draft::Draft,
-    revision::{text, Revision},
+    revision::{field, text, Revision},
     schema::{label, name, role},
     Result,
 };
@@ -31,11 +31,11 @@ pub fn write(draft: &mut Draft, words: &[String]) -> Result<(Id, Vec<Id>)> {
 
 /// The words and their nodes.
 pub fn read(saved: &Revision<'_>, vocabulary: Id) -> Result<(Vec<String>, Vec<Id>)> {
-    saved.node(vocabulary, label::VOCABULARY, &[], &[role::WORD])?;
+    saved.node(vocabulary, label::VOCABULARY)?;
     let nodes = saved.uses(vocabulary, role::WORD)?;
     let word = |&id: &Id| {
-        let node = saved.node(id, label::WORD, &[name::TEXT], &[])?;
-        Ok(crate::saved::revision::field(&node, name::TEXT, text)?.to_string())
+        let node = saved.node(id, label::WORD)?;
+        Ok(field(&node, name::TEXT, text)?.to_string())
     };
     let words = nodes.iter().map(word).collect::<Result<_>>()?;
     Ok((words, nodes))

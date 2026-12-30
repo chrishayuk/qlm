@@ -31,12 +31,7 @@ pub type Programs = BTreeMap<String, Id>;
 
 /// The content id that a program's node says.
 pub fn name_of(saved: &Revision<'_>, program: Id) -> Result<String> {
-    let node = saved.node(
-        program,
-        label::PROGRAM,
-        &[name::TEXT],
-        &[CALLS, BODY, PROMOTION],
-    )?;
+    let node = saved.node(program, label::PROGRAM)?;
     Ok(field(&node, name::TEXT, text)?.into())
 }
 /// The library, the address over it and its contracts, if the model has programs.
@@ -92,12 +87,7 @@ pub fn write(draft: &mut Draft, s: &Sections) -> Result<Option<(Id, Programs)>> 
 }
 
 pub fn read(saved: &Revision<'_>, id: Id, s: &mut Sections) -> Result<()> {
-    let node = saved.node(
-        id,
-        label::LIBRARY,
-        &[name::MEANING],
-        &[PROGRAM, ADDRESS, CONTRACTS],
-    )?;
+    let node = saved.node(id, label::LIBRARY)?;
     meaning::check(&node, &meaning::now(meaning::PROGRAMS)?)?;
     let (mut all, mut promotions) = (Map::new(), BTreeMap::new());
     let named = |program| name_of(saved, program);
@@ -109,9 +99,12 @@ pub fn read(saved: &Revision<'_>, id: Id, s: &mut Sections) -> Result<()> {
             .into_iter()
             .map(named)
             .collect::<Result<Vec<_>>>()?;
+        if body.get(DEPENDENCIES).is_some() {
+            return Err(format!("program {key} says in two places what it calls").into());
+        }
         body[DEPENDENCIES] = calls.into();
-        if !saved.uses(program, PROMOTION)?.is_empty() {
-            let record: Value = settings::read(saved, saved.one(program, PROMOTION)?)?;
+        if let Some(record) = saved.maybe(program, PROMOTION)? {
+            let record: Value = settings::read(saved, record)?;
             promotions.insert(key.parse().map_err(|e| format!("{key}: {e:?}"))?, record);
         }
         if all.insert(key.clone(), body).is_some() {
@@ -124,12 +117,12 @@ pub fn read(saved: &Revision<'_>, id: Id, s: &mut Sections) -> Result<()> {
     } else {
         library.with_provenance(promotions)?
     };
-    if !saved.uses(id, ADDRESS)?.is_empty() {
-        let a: Value = settings::read(saved, saved.one(id, ADDRESS)?)?;
+    if let Some(a) = saved.maybe(id, ADDRESS)? {
+        let a: Value = settings::read(saved, a)?;
         s.capability_address = Some(CapabilityAddress::from_json(&a)?);
     }
-    if !saved.uses(id, CONTRACTS)?.is_empty() {
-        let c: Value = settings::read(saved, saved.one(id, CONTRACTS)?)?;
+    if let Some(c) = saved.maybe(id, CONTRACTS)? {
+        let c: Value = settings::read(saved, c)?;
         s.execution_contracts = Some(ExecutionContracts::from_json(&c, &library)?);
     }
     s.capabilities = Some(library);

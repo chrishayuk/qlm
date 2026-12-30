@@ -22,6 +22,10 @@ through its public interface only. The owner authorised this on 30 December 2026
 | Meaning | Each part says the engine's own versioned names for it, such as `slots/1`. Another name is refused, so an old revision cannot run under new rules in silence |
 | Identity | The pin of the revision, which its caller supplies. The state pin names the content alone |
 
+**Nothing in a revision goes unread.** Opening notes every node, property and use that a reader asked for, and refuses the
+model if anything is left over. No list of known names is kept beside the readers. A use with another port, weight or
+origin is refused too, and so are settings that say more than their type takes in.
+
 A document's slot versions and other working state are not part of a saved model, and are not in it.
 
 **Counts stay in columns.** A counted continuation is a relation between a context and a word. As a use of its own it
@@ -47,10 +51,17 @@ is not there.
 | Evidence step, copy step | the test | the read's scale, the copy floor |
 | Programs, their address and contracts | the test, by acquisition | two programs that change names are refused |
 | Graph calls | a checked-in checkpoint, until they can be declared without one | the gain |
+| Reuse form, clause read, selected read, exact memory | the test | a weight of each |
+| Read policy, templates, yes-or-no answers | the test | the policy's weights, the answers' smoothing, the gate |
 | Rules and program forms of the occurrence read | checked-in checkpoints, until the same | the word that a rule or program points at |
 
 The other tests refuse damage at 40 places of a pack, a missing pack, an unknown revision, a revision that holds something
-else, another meaning, a missing or unknown part, and a second writer that read an older revision.
+else, another meaning, a missing or unknown part, anything that nobody reads, and a second writer that read an older
+revision.
+
+`meanings.rs` pins the answers of eleven small models beside the meaning names of their parts, to nine decimal places. If
+an operation changes those answers, the test fails until the operation has a new name. It sees only what those models do.
+The capability address and the execution contracts have names too, but no answer there depends on them.
 
 **What an interrupted save leaves.** Knotrail moves the branch only when everything is on disk. A stop before that leaves a
 repository without this model, and perhaps a pack that nothing names. Opening it is refused. Saving to the same path is

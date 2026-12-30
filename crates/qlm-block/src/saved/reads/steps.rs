@@ -279,23 +279,15 @@ pub fn write(draft: &mut Draft, words: Words<'_>, s: &StepSection) -> Result<Id>
 }
 
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<StepSection> {
-    let kind = field(&saved.0.get(id)?, name::KIND, text)?;
-    let (tables, more): (&[&str], &[&str]) = match kind {
-        EVIDENCE => (&EVIDENCE_TABLES, &[GROUP_MEAN, GROUP_MATRIX, END, CLEARED]),
-        COPY => (&COPY_TABLES, &[UNKNOWN]),
-        other => return Err(format!("no step does {other}").into()),
-    };
-    let roles = [tables, more, &[ALSO, role::SETTINGS]].concat();
-    let node = saved.node(
-        id,
-        label::STEP,
-        &[&NAMES[..], &[name::MEANING]].concat(),
-        &roles,
-    )?;
+    let node = saved.node(id, label::STEP)?;
     meaning::check(&node, &meaning::now(meaning::STEP)?)?;
     let say = |n| field(&node, n, text);
+    let kind = say(name::KIND)?;
+    if ![EVIDENCE, COPY].contains(&kind) {
+        return Err(format!("no step does {kind}").into());
+    }
     let input = |i: Id| -> Result<(StepPlace, String)> {
-        let node = saved.node(i, label::STEP_INPUT, &[AFTER, name::TEXT], &[])?;
+        let node = saved.node(i, label::STEP_INPUT)?;
         Ok((
             place(field(&node, AFTER, text)?)?,
             field(&node, name::TEXT, text)?.into(),
@@ -307,7 +299,7 @@ pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<StepSectio
         let set: EvidenceSet = settings::of(saved, id)?;
         let by_word = |role, width| {
             let table = saved.one(id, role)?;
-            let rows = field(&saved.0.get(table)?, name::ROWS, uint)?;
+            let rows = field(&saved.any(table)?, name::ROWS, uint)?;
             let row_is = if rows == words.words.len() {
                 axis::WORDS
             } else {

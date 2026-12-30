@@ -3,7 +3,7 @@ use crate::saved::{
     content::keyed::{self, Rows},
     content::table::Words,
     draft::Draft,
-    revision::{field, real, text, uint, Revision},
+    revision::{field, maybe_field, real, text, uint, Revision},
     schema::label,
     Result,
 };
@@ -17,17 +17,6 @@ const LETTERS: &str = "letters";
 const RUN: &str = "letters before, oldest first";
 const NONE: i64 = -1;
 const MAX_WORDS: &str = "max_words";
-const NAMES: [&str; 9] = [
-    "alphabet",
-    "fallback",
-    "order",
-    "copy",
-    "half_life",
-    "beta",
-    "max_length",
-    "text_layer",
-    MAX_WORDS,
-];
 
 pub fn write(draft: &mut Draft, words: Words<'_>, s: &SpellSection) -> Result<Id> {
     let n = |n: usize| Value::Uint(n as u64);
@@ -62,7 +51,7 @@ pub fn write(draft: &mut Draft, words: Words<'_>, s: &SpellSection) -> Result<Id
 }
 
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SpellSection> {
-    let node = saved.node(id, label::SPELLING, &NAMES, &[UNKNOWN, LETTERS])?;
+    let node = saved.node(id, label::SPELLING)?;
     let n = |name| field(&node, name, uint);
     let base = words.words.len() + 1; // the words and END
     let unknown = words.row(saved.one(id, UNKNOWN)?)?;
@@ -85,11 +74,7 @@ pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SpellSecti
         }
     };
     let entries = rows.iter().map(run).collect::<Result<_>>()?;
-    let max_words = node
-        .record
-        .get(MAX_WORDS)
-        .map(|_| n(MAX_WORDS))
-        .transpose()?;
+    let max_words = maybe_field(&node, MAX_WORDS, uint)?;
     Ok(SpellSection {
         ngram: Arc::new(CharNgram::from_tables(n("order")?, vocab.n_sym(), entries)?),
         vocab,

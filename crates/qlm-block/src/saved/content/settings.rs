@@ -2,7 +2,7 @@
 //! Works for any type that says its fields through serde, and refuses what it cannot represent.
 use crate::saved::{
     draft::Draft,
-    revision::Revision,
+    revision::{field, text, Revision},
     schema::{label, name, role},
     Result,
 };
@@ -52,18 +52,18 @@ fn map(draft: &mut Draft, o: &Map<String, Value>, nulls: Nulls) -> Result<Id> {
     Ok(id)
 }
 fn read_map(saved: &Revision<'_>, id: Id) -> Result<Value> {
-    saved.node(id, label::MAP, &[], &[role::ITEM])?;
+    saved.node(id, label::MAP)?;
     let mut all = Map::new();
     for e in saved.uses(id, role::ITEM)? {
-        let entry = saved.node(e, label::ENTRY, &[name::TEXT, name::VALUES], &[role::ITEM])?;
-        let v = match entry.record.get(name::VALUES) {
-            Some(v) if saved.uses(e, role::ITEM)?.is_empty() => {
+        let entry = saved.node(e, label::ENTRY)?;
+        let v = match entry.get(name::VALUES) {
+            Some(v) if saved.maybe(e, role::ITEM)?.is_none() => {
                 json(v).ok_or("an entry of no settings' type")?
             }
             Some(_) => return Err(format!("entry {e} has two values").into()),
             None => value(saved, saved.one(e, role::ITEM)?)?,
         };
-        let key = crate::saved::revision::field(&entry, name::TEXT, crate::saved::revision::text)?;
+        let key = field(&entry, name::TEXT, text)?;
         if all.insert(key.into(), v).is_some() {
             return Err(format!("map {id} says {key} twice").into());
         }
@@ -130,33 +130,51 @@ fn scalar(v: &Value) -> Result<Property<'_>> {
     })
 }
 
-/// The settings at `id`, as the type that wrote them. A field the type does not know is refused by the type.
-pub fn read<T: DeserializeOwned>(saved: &Revision<'_>, id: Id) -> Result<T> {
-    Ok(serde_json::from_value(value(saved, id)?)?)
+/// The settings at `id`, as the type that wrote them. A field that the type does not take in is refused.
+pub fn read<T: Serialize + DeserializeOwned>(saved: &Revision<'_>, id: Id) -> Result<T> {
+    let found = value(saved, id)?;
+    let read = T::deserialize(&found)?;
+    whole(&found, serde_json::to_value(&read)?)?;
+    Ok(read)
+}
+/// Refuses settings of which something was not taken in: `again` is how what was read would be saved.
+pub fn whole(found: &Value, again: Value) -> Result<()> {
+    match without_nulls(found.clone()) == without_nulls(again) {
+        true => Ok(()),
+        false => Err("settings that say more than the engine reads, or say it otherwise".into()),
+    }
+}
+/// A type's own null is an absent field.
+fn without_nulls(v: Value) -> Value {
+    match v {
+        Value::Object(o) => (o.into_iter())
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k, without_nulls(v)))
+            .collect(),
+        Value::Array(a) => a.into_iter().map(without_nulls).collect(),
+        v => v,
+    }
 }
 fn value(saved: &Revision<'_>, id: Id) -> Result<Value> {
-    let node = saved.0.get(id)?;
-    if node.record.label == label::NOTHING {
-        saved.node(id, label::NOTHING, &[], &[])?;
+    let node = saved.any(id)?;
+    if node.label() == label::NOTHING {
+        saved.node(id, label::NOTHING)?;
         return Ok(Value::Null);
     }
-    if node.record.label == label::MAP {
+    if node.label() == label::MAP {
         return read_map(saved, id);
     }
     let mut fields = Map::new();
-    for (k, v) in node.record.properties() {
+    for (k, v) in node.properties() {
         let v = json(v).ok_or_else(|| format!("settings {id} have a {k} of no settings' type"))?;
         fields.insert(k.into(), v);
     }
-    for u in saved.row(id)?.uses() {
-        if fields
-            .insert(u.record.label.into(), value(saved, u.target)?)
-            .is_some()
-        {
-            return Err(format!("settings {id} say {} twice", u.record.label).into());
+    for (role, child) in saved.every_use(id)? {
+        if fields.insert(role.into(), value(saved, child)?).is_some() {
+            return Err(format!("settings {id} say {role} twice").into());
         }
     }
-    match node.record.label {
+    match node.label() {
         label::SETTINGS => Ok(Value::Object(fields)),
         label::LIST => {
             let mut all: Vec<_> = fields.into_iter().collect();
@@ -171,6 +189,6 @@ fn value(saved: &Revision<'_>, id: Id) -> Result<Value> {
     }
 }
 /// The settings that `owner` uses as [`role::SETTINGS`].
-pub fn of<T: DeserializeOwned>(saved: &Revision<'_>, owner: Id) -> Result<T> {
+pub fn of<T: Serialize + DeserializeOwned>(saved: &Revision<'_>, owner: Id) -> Result<T> {
     read(saved, saved.one(owner, role::SETTINGS)?)
 }

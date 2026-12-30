@@ -9,8 +9,8 @@
 //! uses ([`schema`]), how numbers lie in them (`content`), the parts above the base (`reads`), and the checks that a
 //! revision is a model this engine can run ([`meaning`], [`provenance`]).
 //!
-//! A reader refuses every property and use it does not know, because one that nobody reads would be part of the model
-//! and change nothing.
+//! What the readers asked for is noted, and a revision with a node, a property or a use that none of them asked for is
+//! refused: it would be part of the model and change nothing.
 pub mod content;
 mod draft;
 pub mod meaning;
@@ -28,11 +28,11 @@ use crate::{Model, Sections};
 use content::{base, table::Words, vocabulary};
 use draft::Draft;
 use knotrail::{
-    ordered2::{Commit, Durability, Graph, Repository, Store},
+    ordered2::{Commit, Durability, Graph, Repository, Store, Value},
     Pin,
 };
 use revision::Revision;
-use schema::{label, role, MAIN, MODEL_ID};
+use schema::{label, name, role, MAIN, MODEL_ID};
 use std::path::Path;
 
 /// How many bytes of numbers go into one node: a changed number writes one block again, and a small block costs more
@@ -78,7 +78,12 @@ pub fn commit(parts: Parts<'_>) -> Result<Commit> {
 /// The same with this many bytes of numbers in a node.
 pub fn commit_in(parts: Parts<'_>, block_bytes: usize) -> Result<Commit> {
     let mut draft = Draft::new(block_bytes);
-    let id = draft.node(label::MODEL, &base::properties(parts.model)?)?;
+    let mut says = base::properties(parts.model)?;
+    let stages = meaning::now(meaning::STAGES)?;
+    if !parts.sections.composition.is_empty() {
+        says.push((name::STAGES_MEAN, Value::Text(&stages)));
+    }
+    let id = draft.node(label::MODEL, &says)?;
     debug_assert_eq!(id, MODEL_ID);
     let (vocabulary, mut nodes) = vocabulary::write(&mut draft, parts.words)?;
     let end = draft.node(label::END, &[])?;
@@ -113,33 +118,23 @@ pub fn of_commit(commit: Commit) -> Result<Opened> {
 }
 /// The model of one revision in a store.
 pub fn of_store(store: &Store<'_>, pin: Pin) -> Result<Opened> {
-    let saved = Revision(Graph::open(store, pin)?);
+    let saved = Revision::new(Graph::open(store, pin)?);
     let id = name_of(&pin);
-    let first = saved.0.get(MODEL_ID)?.record.label;
-    if first != label::MODEL {
-        return Err(Refusal::NotAModel(first.into()));
+    let node = saved.any(MODEL_ID)?;
+    if node.label() != label::MODEL {
+        return Err(Refusal::NotAModel(node.label().into()));
     }
-    let above = [
-        role::VOCABULARY,
-        role::END,
-        role::STAGE,
-        role::CAPABILITIES,
-        role::GRAPH_CALLS,
-        role::STEP,
-        role::PROVENANCE,
-    ];
-    let roles = [&base::ROLES[..], &above].concat();
-    let node = saved.node(MODEL_ID, label::MODEL, &base::NAMES, &roles)?;
     meaning::check(&node, meaning::BASE)?;
     let vocabulary = saved.one(MODEL_ID, role::VOCABULARY)?;
     let (words, mut nodes) = vocabulary::read(&saved, vocabulary)?;
     let end = saved.one(MODEL_ID, role::END)?;
-    saved.node(end, label::END, &[], &[])?;
+    saved.node(end, label::END)?;
     nodes.push(end);
     let follow = Words::new(vocabulary, &words, &nodes);
     let model = base::read(&saved, &node, follow, id.clone())?;
-    let (sections, places) = reads::read(&saved, MODEL_ID, follow, &model)?;
+    let (sections, places) = reads::read(&saved, &node, follow, &model)?;
     let provenance = provenance::read(&saved, MODEL_ID, &places)?;
+    saved.finish()?;
     Ok(Opened {
         model,
         sections,

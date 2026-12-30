@@ -1,7 +1,7 @@
 //! What a reader of a saved model refuses. Each test changes one thing in the graph of a small model.
 use super::{
     small::{model, words, WORDS},
-    tools::{edited, open, provenance, revision, stored},
+    tools::{edited, open, provenance, revision, stored, with_property},
 };
 use knotrail::ordered2::{Body, EdgeDecl, Edit, Value};
 use qlm_block::{
@@ -70,7 +70,7 @@ fn a_changed_word_is_refused() {
 fn a_missing_block_is_refused() {
     let said = after(|s| {
         let table = s.one(MODEL_ID, role::READOUT).unwrap();
-        let row = s.row(table).unwrap();
+        let row = s.graph.row(table).unwrap();
         vec![Edit::RemoveEdge(
             row.uses()
                 .iter()
@@ -96,7 +96,10 @@ fn a_property_nobody_reads_is_refused() {
             Body::new(label::WORD, ORIGIN, &more).unwrap(),
         )]
     });
-    assert!(said.contains("unknown property weight"), "{said}");
+    assert!(
+        said.contains("the property weight, which nobody reads"),
+        "{said}"
+    );
 }
 /// An edge the model did not have, to a new node of this label.
 fn with(use_as: &str, label: &str, fields: &[(&str, Value<'_>)]) -> String {
@@ -119,15 +122,22 @@ fn with(use_as: &str, label: &str, fields: &[(&str, Value<'_>)]) -> String {
 #[test]
 fn a_use_nobody_reads_is_refused() {
     let said = with("teacher", label::SETTINGS, &[]);
-    assert!(said.contains("unknown role teacher"), "{said}");
+    assert!(
+        said.contains("a use as teacher, which nobody reads"),
+        "{said}"
+    );
 }
 #[test]
 fn an_unknown_stage_is_refused() {
-    let said = with(
-        role::STAGE,
-        label::STAGE,
-        &[(name::KIND, Value::Text("oracle"))],
-    );
+    let was = super::forms::memory();
+    let (mut store, at) = stored(&was.model, &was.sections, &was.words);
+    let edit = {
+        let s = revision(&store, at);
+        let stage = s.one(MODEL_ID, role::STAGE).unwrap();
+        with_property(&s, stage, name::KIND, Value::Text("oracle"))
+    };
+    let next = edited(&mut store, at, &[edit]);
+    let said = open(&store, next).err().unwrap().to_string();
     assert!(said.contains("oracle"), "{said}");
 }
 #[test]
@@ -146,7 +156,7 @@ fn a_number_that_is_not_finite_is_refused_in_a_table() {
 #[test]
 fn a_model_that_does_not_say_what_it_means_is_refused() {
     let said = after(|s| {
-        let node = s.0.get(MODEL_ID).unwrap();
+        let node = s.graph.get(MODEL_ID).unwrap();
         let rest: Vec<_> = node
             .record
             .properties()
@@ -164,7 +174,7 @@ fn a_model_that_does_not_say_what_it_means_is_refused() {
 #[test]
 fn a_model_with_another_meaning_is_refused_by_name() {
     let said = after(|s| {
-        let node = s.0.get(MODEL_ID).unwrap();
+        let node = s.graph.get(MODEL_ID).unwrap();
         let later = |(n, v)| {
             (
                 n,

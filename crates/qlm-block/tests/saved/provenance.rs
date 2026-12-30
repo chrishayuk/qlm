@@ -38,11 +38,12 @@ fn it_comes_back_whole_and_a_text_that_two_parts_read_is_one_node() {
     let at = commit.unwrap().admit(&mut store).unwrap();
     assert_eq!(open(&store, at).unwrap().provenance, p);
     let s = revision(&store, at);
-    let sources =
-        s.0.nodes()
-            .unwrap()
-            .into_iter()
-            .filter(|n| n.record.label == label::SOURCE);
+    let sources = s
+        .graph
+        .nodes()
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.record.label == label::SOURCE);
     assert_eq!(sources.count(), 2, "of {} records", p.records.len());
 }
 
@@ -76,12 +77,12 @@ fn a_record_says_its_writer_and_names_each_source_by_content() {
 #[test]
 fn a_saved_model_that_lost_its_provenance_is_refused() {
     let (mut store, at) = stored(&model(), &Sections::default(), &super::small::words());
-    let edit = Edit::RemoveEdge(
-        revision(&store, at)
-            .one_use(MODEL_ID, role::PROVENANCE)
-            .unwrap()
-            .id,
-    );
+    let edit = {
+        let row = revision(&store, at).graph.row(MODEL_ID).unwrap();
+        let mut uses = row.uses().iter();
+        let said = uses.find(|u| u.record.label == role::PROVENANCE).unwrap();
+        Edit::RemoveEdge(said.id)
+    };
     let next = edited(&mut store, at, &[edit]);
     let said = open(&store, next).unwrap_err();
     assert!(matches!(said, Refusal::Provenance(_)), "{said}");
