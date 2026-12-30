@@ -1,0 +1,166 @@
+{
+  "scope": "Foundation COMPOSE 089c341e. Saved teacher-forced gold diagnostics, not a prompt-level serving trace.",
+  "model": "5f49e28b7cc5eb76c832ba4b6d038d0b69bfdf16a0dd31aef31a9476c6d0a792",
+  "key": [
+    33,
+    2,
+    33,
+    177
+  ],
+  "validation_story": 133,
+  "gold": "of",
+  "population_sha256": "0cb99f376cd5da73841985085bf5295591ca94b7339840591a0c64094645016b",
+  "selection": "Post hoc largest absolute probability decline J to Y for known targets with evidence on independent and triple, where Y < J < both independent and allocation in probability.",
+  "eligible": 1606,
+  "targets": 16261,
+  "support_by_rule_historical_local": [
+    130,
+    0,
+    3776,
+    0,
+    1,
+    0
+  ],
+  "gold_bits_all_arms": [
+    1.3435158453443743,
+    0.3702848994171055,
+    1.3314641464757058,
+    0.3705039329681319,
+    1.3435158453443743,
+    0.3702848994171055,
+    0.3702848994171055,
+    0.3702848994171055,
+    0.5664499734486986,
+    0.7349307708337941,
+    0.3702848994171055,
+    0.7349307708337941,
+    0.46033557735625696,
+    1.149968270112638
+  ],
+  "full_bits_top1_top5_top10": [
+    1.149968270112638,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "rule_evidence": [
+    {
+      "active": true,
+      "candidates": 24,
+      "check": 2081.966384252214,
+      "first_gain": 0.02811657762448281,
+      "gain": 3406.8473550044773,
+      "prog": [
+        {
+          "lag": 1,
+          "op": 1
+        },
+        {
+          "lag": 2,
+          "op": 2
+        }
+      ],
+      "scans": 1463843194,
+      "weight": -2.0
+    },
+    {
+      "active": true,
+      "candidates": 24,
+      "check": 370.5274677890166,
+      "first_gain": -318.93210374118877,
+      "gain": 443.59508198202144,
+      "prog": [
+        {
+          "lag": 2,
+          "op": 2
+        }
+      ],
+      "scans": 5517808318,
+      "weight": 0.0625
+    },
+    {
+      "active": true,
+      "candidates": 12,
+      "check": 191.55612989214012,
+      "first_gain": -0.06360516957811872,
+      "gain": 292.5662200259894,
+      "prog": [
+        {
+          "lag": 1,
+          "op": 1
+        },
+        {
+          "lag": 2,
+          "op": 2
+        },
+        {
+          "lag": 3,
+          "op": 3
+        }
+      ],
+      "scans": 451663360,
+      "weight": 0.25
+    }
+  ],
+  "probability_from_gold_bits": {
+    "allocation": 0.7736297074355859,
+    "pair": 0.6008468563097334,
+    "independent_diagnostic": 0.7268171780513702,
+    "full": 0.4506351422323001,
+    "pair_and_extension_off": 0.7736297074355859,
+    "restored": 0.4506351422323001
+  },
+  "withdrawal_node": 212,
+  "withdrawn": [
+    "b911badc1b8aed3e55cd372500ac0a99d5ba990ea337d0a729f448fbbbf73574",
+    "fb9449e4873a441afeae9334bba74b5e5aa5ee1b961eed473e040edcacaf352e"
+  ],
+  "restored": [
+    "1c0055292fbbc374c588e52bd2437e08b380b695aec7bb5001cafd52de17d554",
+    "dd12283a3618b970e0150f9cb7073ab8af2ce52eedbe74a47863a89ccc3972a1"
+  ],
+  "original_response_sha256": "dd12283a3618b970e0150f9cb7073ab8af2ce52eedbe74a47863a89ccc3972a1",
+  "prepared_sample": {
+    "n": 128,
+    "total_us": 42013,
+    "per_second": 3046.6760288482137,
+    "nearest_rank_us": {
+      "50": 148,
+      "95": 1071,
+      "99": 2274
+    }
+  },
+  "study": "089c341e957469a1279372ca26ef02467c0aa488",
+  "checkpoint_sha256": "c22b224c76ee9b18c9d4129ace50e50d8c825dc5a9b7dd5264f8214bf77941b6",
+  "bundle_sha256": "bad316c01bb382b116ecd61f4ae8b62b61c1c9839208bd1b6ecb45dc685e94a3",
+  "context_sha256": "3963213e26883a3eac3cbbe17ab33b33df1daef02dcfc1af96de64ec4373276b",
+  "story_sha256": "9c57031e4099274af545d86091fb5762253d8491e6e3458ceff9de88b4551d29",
+  "prompt_tail": "When she was finished, she felt proud",
+  "context_bytes": 457,
+  "population": "TinyStories validation 100..199 inclusive, NUL separated without final separator",
+  "definitions": {
+    "joint": [
+      210,
+      211,
+      212,
+      214
+    ],
+    "extension": [
+      220,
+      221,
+      222,
+      224
+    ],
+    "extension_requires": 214,
+    "policy": 200,
+    "demand": 300
+  },
+  "files": {
+    "10000-fit.json": "79b1b6c4df014112b313f794c60436767cb4e918f4c01e6d2ad2b6fe66fab9ef",
+    "10000-held.json": "78dde7225eaa4ca6f27be1fda6592333bb5f53516cc9207f5e1eba881426c8f1",
+    "10000-held.json.gz": "a6da8b26ccb2152813e98e29af38bc898c1d3bc7a4852c15aa3d3bf2596f7c20",
+    "10000-toggle-intervene.json": "750cbc6db0bb7c995799e3050bfcd4be4105c000e6ca98bc19c55dc7c56da72a",
+    "10000-toggle-on0.json.gz": "c9519f7aaff65417322937fd2fa2639066a7dd9e611af531ac35ce266fac180f",
+    "10000-toggle-on1.json.gz": "cddb8b772d7a5a91b4b906fef996fd9e44150c1c19f08e2c4127d717b7859469"
+  }
+}

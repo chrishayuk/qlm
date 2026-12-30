@@ -1,41 +1,51 @@
-"""Q-LM: a statistical, graph-native language model, from Python.
+"""Public QLM API. Rust owns acquisition, prediction, sampling, evidence and scoring."""
+import json
+from . import _engine
 
-The stable API (``qlm.__all__``): text in, words out.
 
-    import qlm
-    model = qlm.load("model")                    # a model `qlm fit` saved, or "model@REVISION"
-    model.predict("the dog ran to the", top=3)   # [('dog', 0.2590), ...]
-    ids = model.encode("the dog ran ."); model.decode(ids)
-    s = model.session()                          # the whole model: push_text, generate
+def catalogue():
+    return json.loads(_engine.catalogue())
 
-The engine (``qlm._engine``, Rust) does every numerical step; this package wraps it, one submodule per concept of
-the architecture:
 
-- ``qlm.graph``: state (a read-only copy of a session's working graph);
-- ``qlm.capabilities``: transformation by acquired capabilities, executed exactly (traced per step on request);
-- ``qlm.block``: the embedding-native block's steps, sessions and saved models;
-- ``qlm.learn``: learning (readout fits, local credit, EM, counting), separate from inference;
-- ``qlm.observe``: a session's graph view, its edits and their refusals.
+def train(path, stories, *, limits, capture=None):
+    params = {"stories": stories}
+    if capture is not None:
+        params["capture"] = capture
+    return json.loads(_engine.train(str(path), json.dumps(limits), json.dumps(params)))
 
-Build identity: ``qlm.ENGINE_REVISION`` is the source revision the engine was built from (``-dirty`` when a
-tracked file differed from it or ``crates/`` held an untracked file); ``qlm.ENGINE_BINARY`` is the absolute path of the loaded extension module
-(``qlm._engine.__file__``). A run that reports results should record both, and the sha256 of ENGINE_BINARY
-(``hashlib.file_digest``) as the identity of the build it ran: a revision names sources, the
-hash names the binary.
 
-Every name of the engine is exposed in exactly one of these (or here).
-"""
-import os as _os
+class Model:
+    def __init__(self, path, *, limits):
+        self._handle = _engine.Handle(str(path), json.dumps(limits))
 
-from . import _engine as _engine_module
-from ._engine import ENGINE_REVISION, __version__, softmax, tokenize
-from .model import Attention, Context, Model, Ranked, Row, load
+    def call(self, method, **params):
+        return json.loads(self._handle.call(method, json.dumps(params)))
 
-ENGINE_BINARY = _os.path.abspath(_engine_module.__file__)  # the loaded extension module (hash it)
+    def predict(self, prompt, *, evidence_offset=0, evidence_limit=0, **options):
+        return self.call("model.run", prompt=prompt, steps=0, evidence_offset=evidence_offset,
+                         evidence_limit=evidence_limit, **options)
 
-__all__ = ["load", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
-           "__version__", "ENGINE_REVISION", "ENGINE_BINARY"]
+    def generate(self, prompt, *, steps, seed=None, evidence_offset=0, evidence_limit=0, **options):
+        return self.call("model.run", prompt=prompt, steps=steps, seed=seed,
+                         evidence_offset=evidence_offset, evidence_limit=evidence_limit, **options)
 
-SUBMODULES = ("graph", "capabilities", "block", "learn", "observe")
+    def chat(self, prompt, *, history, steps, seed=None, limit=0, **options):
+        """Literal completion transcript. Calling chat does not train the model."""
+        return self.call("experiment.turn", history=history, prompt=prompt, max_tokens=steps,
+                         seed=seed, limit=limit, **options)
 
-from . import block, capabilities, graph, learn, observe  # noqa: E402,F401
+    def evaluate(self, stories, **options):
+        return self.call("model.evaluate", stories=stories, **options)
+
+    def info(self, **options):
+        return self.call("model.info", **options)
+
+    def append(self, stories, **options):
+        return self.call("model.append", stories=stories, **options)
+
+    def authority(self, enabled, **options):
+        return self.call("model.authority", enabled=enabled, **options)
+
+
+def load(path, *, limits):
+    return Model(path, limits=limits)

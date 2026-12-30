@@ -1,239 +1,131 @@
-//! Local-only transports. State and decisions stay in qlm-api.
+//! Offline, loopback-only, single prepared model. No publication over HTTP.
 use axum::{
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
-use qlm_api::rpc::Engine;
+use qlm_api::{Result, Runner};
 use serde_json::{json, Value};
-use std::io::{BufRead, Read, Write};
-use std::sync::Arc;
-mod wire;
-
-const LIMIT: usize = 1024 * 1024;
-pub fn start(args: &[String]) -> Result<(), String> {
-    let usage = "qlm rpc CKPT --max-tokens N | qlm serve --model CKPT --port PORT --max-tokens N";
-    let (path, n, port) = match args {
-        [cmd, path, m, n] if cmd == "rpc" && m == "--max-tokens" => (path, n, None),
-        [cmd, k, path, p, v, m, n]
-            if cmd == "serve" && k == "--model" && p == "--port" && m == "--max-tokens" =>
-        {
-            (path, n, Some(v.parse::<u16>().map_err(|_| usage)?))
-        }
-        _ => return Err(usage.into()),
-    };
-    let limit = n.parse().map_err(|_| usage)?;
-    if let Some(port) = port {
-        return tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| e.to_string())?
-            .block_on(serve(path.clone(), limit, port))
-            .map_err(|e| e.to_string());
-    }
-    let mut engine = Engine::open(path, limit).map_err(|e| format!("{e:?}"))?;
-    let mut input = std::io::stdin().lock();
-    let mut out = std::io::stdout().lock();
-    loop {
-        let mut line = String::new();
-        let len = (&mut input)
-            .take(LIMIT as u64 + 1)
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
-        if len == 0 {
-            return Ok(());
-        }
-        if len > LIMIT {
-            return Err("RPC line too large".into());
-        }
-        if let Some(r) = engine.rpc(&line) {
-            writeln!(out, "{r}")
-                .and_then(|_| out.flush())
-                .map_err(|e| e.to_string())?
-        }
-    }
-}
-
-type Job = (
-    bool,
-    Value,
-    tokio::sync::oneshot::Sender<Result<Value, String>>,
-);
-#[derive(Clone)]
-struct Service {
-    info: Arc<Value>,
-    limit: u64,
-    jobs: tokio::sync::mpsc::Sender<Job>,
-}
-async fn serve(path: String, limit: usize, port: u16) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
-    let (jobs, mut rx) = tokio::sync::mpsc::channel::<Job>(4);
-    let (ready, loaded) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let engine = match Engine::open(&path, limit) {
-            Ok(e) => e,
-            Err(e) => {
-                let _ = ready.send(Err(std::io::Error::other(format!("{e:?}"))));
-                return;
-            }
-        };
-        if ready.send(Ok(engine.info())).is_err() {
-            return;
-        }
-        while let Some((generate, p, tx)) = rx.blocking_recv() {
-            if !tx.is_closed() {
-                let _ = tx.send(
-                    (if generate {
-                        serde_json::from_value(p)
-                            .map_err(|e| qlm_api::Refusal::Invalid(e.to_string()))
-                            .and_then(|request| engine.generate(request))
-                    } else {
-                        engine.run(&p)
-                    })
-                    .map_err(|e| format!("{e:?}")),
-                );
-            }
-        }
-    });
-    let info = loaded.await.map_err(std::io::Error::other)??;
-    eprintln!(
-        "http://{} model={}",
-        listener.local_addr()?,
-        info["checkpoint_id"]
-    );
-    let state = Service {
-        info: Arc::new(info),
-        limit: limit as u64,
-        jobs,
-    };
-    let port = listener.local_addr()?.port();
-    let app = Router::new()
-        .route("/v1/models", get(models))
-        .route("/v1/responses", post(responses))
-        .route("/v1/chat/completions", post(chat))
-        .route(
-            "/qlm/v1/capabilities",
-            get(async |State(s): State<Service>| Json((*s.info).clone())),
-        )
-        .route("/qlm/v1/run", post(native))
-        .layer(DefaultBodyLimit::max(LIMIT))
-        .layer(axum::middleware::from_fn(
-            move |req: axum::extract::Request, next: axum::middleware::Next| async move {
-                if !local_headers(req.headers(), port) {
-                    return fail(
-                        StatusCode::FORBIDDEN,
-                        "local_only",
-                        "Expected a local Host and no browser Origin",
-                    );
-                }
-                next.run(req).await
-            },
-        ))
-        .with_state(state);
-    axum::serve(listener, app).await
-}
-
-async fn models(State(s): State<Service>) -> Json<Value> {
-    Json(
-        json!({"object":"list","data":[{"id":s.info["checkpoint_id"],"object":"model","created":0,"owned_by":"local"}]}),
-    )
-}
-async fn responses(State(s): State<Service>, Json(v): Json<Value>) -> Response {
-    request(s, v, Some(false)).await
-}
-async fn chat(State(s): State<Service>, Json(v): Json<Value>) -> Response {
-    request(s, v, Some(true)).await
-}
-async fn native(State(s): State<Service>, Json(v): Json<Value>) -> Response {
-    request(s, v, None).await
-}
-fn fail(status: StatusCode, code: &str, message: &str) -> Response {
+use std::sync::{Arc, Mutex};
+type Handle = Arc<Mutex<Runner>>;
+type Reply = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
+fn bad(e: impl ToString) -> (StatusCode, Json<Value>) {
     (
-        status,
-        Json(json!({"error":{"type":"invalid_request_error","code":code,"message":message}})),
+        StatusCode::BAD_REQUEST,
+        Json(json!({"error":{"message":e.to_string()}})),
     )
-        .into_response()
 }
-async fn request(s: Service, v: Value, chat: Option<bool>) -> Response {
-    let model = &s.info["checkpoint_id"];
-    let (params, stream) = if let Some(chat) = chat {
-        if v.get("model") != Some(model) {
-            return fail(
-                StatusCode::NOT_FOUND,
-                "model_not_found",
-                "Use the model ID from /v1/models",
-            );
-        }
-        match wire::decode(v, chat, s.limit) {
-            Ok(args) => args,
-            Err(e) => return fail(StatusCode::BAD_REQUEST, "unsupported_request", &e),
+async fn call(h: Handle, m: &'static str, v: Value) -> Reply {
+    let mut r = h.try_lock().map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"busy"})),
+        )
+    })?;
+    r.execute(m, v, &|| false).map(Json).map_err(bad)
+}
+async fn run(State(h): State<Handle>, Json(v): Json<Value>) -> Reply {
+    call(h, "model.run", v).await
+}
+async fn info(State(h): State<Handle>) -> Reply {
+    call(h, "model.info", json!({})).await
+}
+async fn models(State(h): State<Handle>) -> Reply {
+    let v = info(State(h)).await?.0;
+    Ok(Json(
+        json!({"object":"list","data":[{"object":"model","id":v["result"]["pin"]}]}),
+    ))
+}
+async fn complete(State(h): State<Handle>, Json(p): Json<Value>) -> Reply {
+    external(h, p, "completion").await
+}
+async fn chat(State(h): State<Handle>, Json(p): Json<Value>) -> Reply {
+    external(h, p, "chat").await
+}
+async fn responses(State(h): State<Handle>, Json(p): Json<Value>) -> Reply {
+    external(h, p, "response").await
+}
+async fn external(h: Handle, p: Value, kind: &str) -> Reply {
+    let meta = info(State(h.clone())).await?.0;
+    let v = &meta["result"];
+    if p["model"] != v["pin"] || p.get("stream").is_some_and(|x| x != false) {
+        return Err(bad("select the pinned model and non-streaming mode"));
+    }
+    let (key, budget) = match kind {
+        "chat" => ("messages", "max_tokens"),
+        "response" => ("input", "max_output_tokens"),
+        _ => ("prompt", "max_tokens"),
+    };
+    if p.as_object()
+        .ok_or_else(|| bad("expected object"))?
+        .keys()
+        .any(|s| !["model", key, budget, "seed", "stream"].contains(&s.as_str()))
+    {
+        return Err(bad("unsupported sampling or request parameter"));
+    }
+    let prompt = if kind == "chat" {
+        match p[key].as_array().map(Vec::as_slice) {
+            Some([m]) if m["role"] == "user" && m.as_object().is_some_and(|o| o.len() == 2) => {
+                &m["content"]
+            }
+            _ => {
+                return Err(bad(
+                    "single user completion only, use experiment.turn for transcripts",
+                ))
+            }
         }
     } else {
-        (v, false)
+        &p[key]
     };
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    if s.jobs.try_send((chat.is_some(), params, tx)).is_err() {
-        return fail(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "busy",
-            "Engine unavailable",
-        );
-    }
-    let answer = match rx.await {
-        Ok(Ok(r)) => r,
-        Ok(Err(e)) => return fail(StatusCode::BAD_REQUEST, "refused", &e),
-        Err(_) => {
-            return fail(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "execution_failed",
-                "Worker stopped",
-            )
+    let res=call(h,"model.run",json!({"prompt":prompt,"steps":p[budget],"seed":p["seed"],"evidence_offset":0,"evidence_limit":0})).await?.0;
+    let r = &res["result"];
+    let text = &r["continuation"];
+    let id = format!("qlm-{}", qlm_api::sha256(p.to_string().as_bytes()));
+    let finish = if r["stop"] == "limit" {
+        "length"
+    } else {
+        "stop"
+    };
+    let obj = match kind {
+        "response" => {
+            json!({"object":"response","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}]})
+        }
+        "chat" => {
+            json!({"object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":text},"finish_reason":finish}]})
+        }
+        _ => {
+            json!({"object":"text_completion","choices":[{"index":0,"text":text,"finish_reason":finish}]})
         }
     };
-    let Some(chat) = chat else {
-        return Json(answer).into_response();
-    };
-    if let Some(err) = answer["error"].as_str() {
-        return fail(StatusCode::BAD_REQUEST, "refused", err);
-    }
-    wire::encode(model, &answer, chat, stream)
+    let mut out = obj;
+    out["model"] = v["pin"].clone();
+    out["id"] = json!(id);
+    out["qlm_stop"] = r["stop"].clone();
+    Ok(Json(out))
 }
-
-fn local_headers(headers: &HeaderMap, port: u16) -> bool {
-    let mut host = headers.get_all("host").iter();
-    let Some(value) = host.next().and_then(|v| v.to_str().ok()) else {
-        return false;
-    };
-    !headers.contains_key("origin")
-        && host.next().is_none()
-        && ["localhost", "127.0.0.1"].iter().any(|name| {
-            value.eq_ignore_ascii_case(&format!("{name}:{port}"))
-                || (port == 80 && value.eq_ignore_ascii_case(name))
+pub fn serve(r: Runner, port: u16) -> Result<()> {
+    let app = Router::new()
+        .route("/qlm/v1/run", post(run))
+        .route("/qlm/v1/capabilities", get(info))
+        .route("/v1/models", get(models))
+        .route("/v1/completions", post(complete))
+        .route("/v1/chat/completions", post(chat))
+        .route("/v1/responses", post(responses))
+        .layer(DefaultBodyLimit::max(1048576))
+        .with_state(Arc::new(Mutex::new(r)));
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(async {
+            let sock = tokio::net::TcpListener::bind(("127.0.0.1", port))
+                .await
+                .map_err(|e| e.to_string())?;
+            eprintln!(
+                "Listening on {}",
+                sock.local_addr().map_err(|e| e.to_string())?
+            );
+            axum::serve(sock, app).await.map_err(|e| e.to_string())
         })
-}
-
-#[test]
-fn require_one_loopback_authority_and_no_origin() {
-    let mut h = HeaderMap::new();
-    assert!(!local_headers(&h, 8080));
-    for host in [
-        "example.org:8080",
-        "localhost.example.org:8080",
-        "user@localhost:8080",
-        "127.0.0.1:443",
-    ] {
-        h.insert("host", host.parse().unwrap());
-        assert!(!local_headers(&h, 8080));
-    }
-    for host in ["127.0.0.1:8080", "LOCALHOST:8080"] {
-        h.insert("host", host.parse().unwrap());
-        assert!(local_headers(&h, 8080));
-    }
-    h.append("host", "localhost:8080".parse().unwrap());
-    assert!(!local_headers(&h, 8080));
-    h.insert("host", "localhost:8080".parse().unwrap());
-    h.insert("origin", "null".parse().unwrap());
-    assert!(!local_headers(&h, 8080));
 }

@@ -1,0 +1,71 @@
+{
+ "suite": "qlm-benchmark-suite-v0.1",
+ "note": "bAbI standard (generative) with 25 items per task (500) for a tighter estimate; same task definition as v0.1",
+ "tasks": [
+  {
+   "order": 3,
+   "benchmark": "bAbI",
+   "task": "pinned_babi",
+   "metric": "exact_match",
+   "smoke_stratify": {
+    "field": "task",
+    "per_value": 25
+   },
+   "dataset_revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "track": "both",
+   "custom": false,
+   "pinned": true
+  }
+ ],
+ "second_external": [
+  {
+   "benchmark": "ARC-Easy",
+   "task": "pinned_arc_easy",
+   "metric": "acc",
+   "smoke_limit": 50,
+   "dataset_revision": "210d026faf9955653af8916fad021475a3f00453",
+   "track": "both",
+   "custom": false,
+   "pinned": true
+  },
+  {
+   "benchmark": "LAMBADA",
+   "task": "pinned_lambada_openai",
+   "metric": "acc",
+   "smoke_limit": 50,
+   "track": "pre-training",
+   "note": "contextual prediction of a story's last word; exposes context use",
+   "dataset_revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+   "custom": false,
+   "pinned": true
+  }
+ ],
+ "protocol_revision": "smoke-r2",
+ "diagnostics": [
+  {
+   "benchmark": "bAbI-where-1",
+   "task": "qlm_babi_where_1",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  },
+  {
+   "benchmark": "bAbI-where-2",
+   "task": "qlm_babi_where_2",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  },
+  {
+   "benchmark": "bAbI-where-3",
+   "task": "qlm_babi_where_3",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  }
+ ],
+ "name": "v0.1-babi25"
+}

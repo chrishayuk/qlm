@@ -1,25 +1,17 @@
 [package]
 name = "qlm-python"
-description = "Python bindings for the Q-LM engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[lib]
-name = "qlm"
-crate-type = ["cdylib"]
-
 [dependencies]
-indexmap.workspace = true
-pyo3 = { workspace = true, features = ["extension-module", "indexmap", "num-bigint", "abi3-py311"] }
-qlm-block.workspace = true
-qlm-alu.workspace = true
-qlm-program.workspace = true
-qlm-synth.workspace = true
-num-traits = "0.2"
-rayon.workspace = true
-serde_json = "1.0"
-numpy.workspace = true
+serde_json = {version="1",features=["float_roundtrip"]}
+qlm-api = {path="../qlm-api"}
+pyo3 = {workspace=true,features=["extension-module","abi3-py311"]}
+
+[lib]
+name = "_engine"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true

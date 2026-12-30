@@ -1,108 +1,53 @@
-//! Python bindings for the Q-LM engine: `import qlm`.
-//!
-//! One module per bound area:
-//! - [`graph`]: a read-only copy of a session's working graph (`Graph`; conversions in [`graph_state`]);
-//! - [`block`]: the embedding-native block (`BlockModel`: traced execution, counterfactual
-//!   replay); [`args`] converts its arguments;
-//! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
-//! - [`state`]: execution state: incremental sessions (`Session`);
-//! - [`story`]: story execution (`StorySession`);
-//! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
-//!   in bounded batches; `StorySession.inspect`, one position with its addressing);
-//! - [`spell`]: the refusal of a word that cannot be spelled;
-//! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
-//!   the stages above and the open vocabulary as one session);
-//! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
-//! - [`trace`]: per-step execution records of a call (`trace_call`, `Library.trace`);
-//! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
-//! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
-//!   acquired, verified or unverified-native, or refused, and the account by mode);
-//! - [`saved`]: a saved model, opened (`SavedModel`);
-//! - [`steps`]: the block's computational steps one call at a time (`tokenize`, the
-//!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
-//!   the `qlm` Python package composes.
-//!
-//! The same library is the extension module `qlm` (a standalone `qlm.so`, the research layer's
-//! convention) and `qlm._engine` (inside the installable `qlm` package, whose submodules re-export
-//! it by architectural concept: `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`,
-//! `qlm.observe`).
-
-use pyo3::exceptions::PyValueError;
-use pyo3::prelude::*;
-
-mod acquire;
-mod args;
-mod block;
-mod call;
-mod capability_address;
-mod compose;
-mod compose_edit;
-mod compose_edit_requests;
-mod compose_graph;
-mod compose_numeric;
-mod embed_fit;
-mod features;
-mod graph;
-mod graph_state;
-mod modes;
-mod promote;
-mod readout;
-mod relevance_fit;
-mod saved;
-mod spell;
-mod stamped;
-mod state;
-mod steps;
-mod story;
-mod text;
-mod trace;
-
-fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
-    let json = py.import("json")?;
-    Ok(json
-        .call_method1("loads", (serde_json::to_string(v).expect("serialisable"),))?
-        .unbind())
+//! The Python boundary only translates arguments and exceptions.
+use pyo3::{exceptions::PyValueError, prelude::*};
+use qlm_api::{budgets, Runner};
+use serde_json::Value;
+fn err(e: impl ToString) -> PyErr {
+    PyValueError::new_err(e.to_string())
 }
-
-fn from_py_json(py: Python<'_>, o: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
-    let s: String = py.import("json")?.call_method1("dumps", (o,))?.extract()?;
-    serde_json::from_str(&s).map_err(|e| PyValueError::new_err(e.to_string()))
+fn parse(s: &str) -> PyResult<Value> {
+    serde_json::from_str(s).map_err(err)
 }
-
-#[pymodule]
-fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    register(m)
+#[pyclass]
+struct Handle(Runner);
+#[pymethods]
+impl Handle {
+    #[new]
+    fn new(path: &str, limits: &str) -> PyResult<Self> {
+        Runner::open(path, budgets(parse(limits)?).map_err(err)?)
+            .map(Self)
+            .map_err(err)
+    }
+    fn call(&mut self, py: Python<'_>, method: &str, params: &str) -> PyResult<String> {
+        let p = parse(params)?;
+        py.detach(|| {
+            match method {
+                "model.authority" | "model.append" => self.0.publish(method, p, &|| false),
+                _ => self.0.execute(method, p, &|| false),
+            }
+            .map(|v| v.to_string())
+            .map_err(err)
+        })
+    }
 }
-
-/// The engine inside the `qlm` package (`qlm/_engine`); `qlm/__init__.py` re-exports it.
+#[pyfunction]
+fn train(py: Python<'_>, path: &str, limits: &str, params: &str) -> PyResult<String> {
+    let l = budgets(parse(limits)?).map_err(err)?;
+    let p = parse(params)?;
+    py.detach(|| {
+        Runner::train(path.as_ref(), l, p, &|| false)
+            .map(|(_, r)| r.to_string())
+            .map_err(err)
+    })
+}
+#[pyfunction]
+fn catalogue() -> PyResult<String> {
+    qlm_api::catalogue().map(|v| v.to_string()).map_err(err)
+}
 #[pymodule]
 fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    register(m)
-}
-
-fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    graph::register(m)?;
-    capability_address::register(m)?;
-    graph_state::register(m)?;
-    embed_fit::register(m)?;
-    relevance_fit::register(m)?;
-    block::register(m)?;
-    readout::register(m)?;
-    state::register(m)?;
-    story::register(m)?;
-    features::register(m)?;
-    steps::register(m)?;
-    spell::register(m)?;
-    text::register(m)?;
-    saved::register(m)?;
-    compose::register(m)?;
-    call::register(m)?;
-    acquire::register(m)?;
-    modes::register(m)?;
-    trace::register(m)?;
-    promote::register(m)?;
-    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
-    // The engine source revision this module was built from (recorded in saved models).
-    m.add("ENGINE_REVISION", qlm_block::ENGINE_REVISION)?;
+    m.add_class::<Handle>()?;
+    m.add_function(wrap_pyfunction!(train, m)?)?;
+    m.add_function(wrap_pyfunction!(catalogue, m)?)?;
     Ok(())
 }

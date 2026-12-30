@@ -1,0 +1,22 @@
+{
+ "note": "Research targets the user set (QLM planning, 1-6 December 2026; restated 2026-12-07). Ambitions, not results. Fractions of the benchmark's primary metric.",
+ "milestones": {
+  "GSM8K": {"initial": 0.25, "interesting": 0.50, "ambitious": 0.80},
+  "SVAMP": {"initial": 0.40, "interesting": 0.70, "ambitious": 0.90},
+  "ASDiv": {"initial": 0.40, "interesting": 0.70, "ambitious": 0.90},
+  "MATH-500": {"initial": 0.10, "interesting": 0.35, "ambitious": 0.65},
+  "CLUTRR": {"initial": 0.70, "interesting": 0.90, "ambitious": 0.98},
+  "bAbI": {"initial": 0.80, "interesting": 0.95, "ambitious": 0.99},
+  "HumanEval": {"initial": 0.10, "interesting": 0.30, "ambitious": 0.60},
+  "MBPP": {"initial": 0.15, "interesting": 0.40, "ambitious": 0.70},
+  "MidCorpus acquisition": {"initial": 0.80, "interesting": 0.90, "ambitious": 0.98},
+  "Deep composition": {"initial": 0.80, "interesting": 0.90, "ambitious": 0.95}
+ },
+ "ambitions": {
+  "Exact arithmetic": 1.00, "bAbI": 0.99, "CLUTRR": 0.98, "PrOntoQA": 0.99, "ProofWriter": 0.95, "MultiArith": 0.95,
+  "SVAMP": 0.90, "ASDiv": 0.90, "GSM8K": 0.80, "MATH-500": 0.65, "MBPP": 0.70, "HumanEval": 0.60, "BFCL": 0.85,
+  "TinyStories": "transformer parity"
+ },
+ "competitor_classes": ["0.6B", "1.7B", "4B", "8B", "14B", "27B"],
+ "maths_ladder": ["GSM8K", "MATH-500", "AIME", "Omni-MATH", "miniF2F", "PutnamBench", "MathArena", "FrontierMath"]
+}
