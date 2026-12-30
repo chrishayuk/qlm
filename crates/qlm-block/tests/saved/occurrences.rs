@@ -31,10 +31,11 @@ pub fn frozen(path: &str) -> Whole {
         words: ck.vocab.clone(),
     }
 }
+/// The words that the model says after a text.
+const GOES_ON: usize = 6;
 /// The bits of every probability while the model reads a text and then goes on by itself, always with the likeliest
 /// outcome. The names of the text get rows of their own first, as every reader of a text does it.
 pub fn said(w: &Whole, texts: &[&str]) -> Vec<Vec<Vec<u64>>> {
-    const GOES_ON: usize = 6;
     let one = |text: &&str| {
         let layer = TextLayer::for_sections(w.words.clone(), &w.sections).unwrap();
         let model = Arc::new(w.model.clone());
@@ -79,7 +80,7 @@ fn words_of(s: &Revision<'_>) -> Vec<Id> {
 }
 
 #[test]
-fn rules_answer_alike_after_reopening_and_follow_the_word_they_point_at() {
+fn rules_answer_alike_after_reopening() {
     let texts = [
         "Ben ate cake. After",
         "Lily gave Max an",
@@ -88,33 +89,69 @@ fn rules_answer_alike_after_reopening_and_follow_the_word_they_point_at() {
         "Ben ate. Ben",
     ];
     let was = frozen(RULES);
-    let (mut store, at) = stored(&was.model, &was.sections, &was.words);
+    let (store, at) = stored(&was.model, &was.sections, &was.words);
     let now = reopened(&store, at);
     assert!(now.sections == was.sections);
-    let before = said(&was, &texts);
-    assert_eq!(said(&now, &texts), before);
+    assert_eq!(said(&now, &texts), said(&was, &texts));
+}
 
-    // each rule that waits for a word waits for another one instead
-    let edits: Vec<_> = {
+/// Each rule that waits for a word, in the order of the model: that word, a text on which the rule decides what comes
+/// next, and what it says there.
+const WAITING: [(&str, &str, &str); 8] = [
+    ("the", "the Ben cake Kate the Max", "cake"),
+    ("ate", "Ben cake. Ben ate", "cake"),
+    ("gave", "Lily gave Max cake. Jane gave Kate", "cake"),
+    ("ate", "Ben ate cake. Ben ate plum", "cake"),
+    ("Lily", "Lily gave Max cake. Lily", "gave"),
+    (
+        ",",
+        "Ben ate plum cake. Ben gave Kate an hour for playing,",
+        "cake",
+    ),
+    (".", "Ben ate cake for Ben gave Kate an hour.", "cake"),
+    (".", "Max. Ben ate cake for Kate.", "cake"),
+];
+
+#[test]
+fn every_rule_that_waits_for_a_word_decides_by_the_word_it_points_at() {
+    let was = frozen(RULES);
+    let (mut store, at) = stored(&was.model, &was.sections, &was.words);
+    // the probabilities after the text itself, before the model goes on
+    let next = |w: &Whole, text: &str| -> Vec<f64> {
+        let mut all = said(w, &[text]).remove(0);
+        all.truncate(all.len() - GOES_ON + 1);
+        all.pop().unwrap().into_iter().map(f64::from_bits).collect()
+    };
+    let waiting: Vec<_> = {
         let s = revision(&store, at);
-        let words = words_of(&s);
         let rules = s.uses(the_read(&s), "rule").unwrap().into_iter();
-        let waiting = rules.filter_map(|r| Some((r, s.maybe_noted(r, "when", "back").unwrap()?.0)));
-        waiting
-            .map(|(rule, word)| {
-                let other = *words.iter().find(|w| **w != word).unwrap();
-                repoint(&s, rule, "when", 0, other)
-            })
+        rules
+            .filter_map(|r| Some((r, s.maybe_noted(r, "when", "back").unwrap()?.0)))
             .collect()
     };
-    assert_eq!(edits.len(), 8);
-    let mut changed = 0;
-    for edit in edits {
-        let next = edited(&mut store, at, &[edit]);
-        changed += usize::from(said(&reopened(&store, next), &texts) != before);
+    assert_eq!(waiting.len(), WAITING.len());
+    for ((rule, word), (waits_for, text, says)) in waiting.into_iter().zip(WAITING) {
+        let (edit, back) = {
+            let s = revision(&store, at);
+            let words = words_of(&s);
+            let node = |w: &str| words[was.words.iter().position(|x| x == w).unwrap()];
+            assert_eq!(word, node(waits_for), "{text}");
+            // a word that none of the texts has
+            let other = node("outside");
+            (repoint(&s, rule, "when", 0, other), (rule, node(waits_for)))
+        };
+        let before = next(&was, text);
+        let said = was.words.iter().position(|w| w == says).unwrap();
+        let likeliest = (0..before.len()).max_by(|a, b| before[*a].total_cmp(&before[*b]));
+        assert_eq!(likeliest, Some(said), "{text}");
+        let elsewhere = edited(&mut store, at, &[edit]);
+        let after = next(&reopened(&store, elsewhere), text);
+        assert!(after[said] < before[said], "{text}: the rule decides");
+        // pointed at its word again, the rule decides as before
+        let edit = repoint(&revision(&store, elsewhere), back.0, "when", 0, back.1);
+        let again = edited(&mut store, elsewhere, &[edit]);
+        assert_eq!(next(&reopened(&store, again), text), before, "{text}");
     }
-    assert!(changed > 0, "a rule acts on the word it points at");
-    assert_eq!(said(&reopened(&store, at), &texts), before);
 }
 
 #[test]
