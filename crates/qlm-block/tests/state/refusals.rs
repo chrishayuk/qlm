@@ -41,19 +41,14 @@ fn a_ref_attribute_must_name_a_node_in_the_graph() {
     assert!(g
         .with_attr(r, &Exact::Ref(qlm_alu::NodeId::from_index(3)))
         .is_empty());
-    // a reference to an existing node is kept, and follows a commit's compaction
+    // a reference to an existing node is kept with its region
     let reg = g.open_region(budgets(8, 4, 0)).unwrap();
-    let _x = g.add_node(NodeKind::Result, prov()).unwrap();
     let y = g.add_node(NodeKind::Result, prov()).unwrap();
     let z = g.add_node(NodeKind::Result, prov()).unwrap();
-    g.set_attr(z, r, Exact::Ref(qlm_alu::NodeId::from_index(y)))
-        .unwrap();
-    let m = g.commit_region(&reg, &[z]).unwrap();
-    let (y2, z2) = (m.get(y).unwrap(), m.get(z).unwrap());
-    assert_eq!(
-        g.attr(z2, r),
-        Some(&Exact::Ref(qlm_alu::NodeId::from_index(y2)))
-    );
+    let to_y = Exact::Ref(qlm_alu::NodeId::from_index(y));
+    g.set_attr(z, r, to_y.clone()).unwrap();
+    g.keep_region(&reg).unwrap();
+    assert_eq!(g.attr(z, r), Some(&to_y));
 }
 
 #[test]

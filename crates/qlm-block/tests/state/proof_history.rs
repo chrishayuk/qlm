@@ -308,9 +308,10 @@ impl History {
             }
             self.check(counts);
         }
-        let mut keep: Vec<_> = (start..self.g.len()).collect();
-        keep.retain(|_| random.below(3) == 0);
-        self.g.commit_region(&region, &keep).unwrap();
+        match random.below(3) {
+            0 => self.g.keep_region(&region).unwrap(),
+            _ => self.g.discard_region(&region).unwrap(),
+        }
         self.check(counts);
         counts.regions += 1;
     }
@@ -362,10 +363,12 @@ fn a_region_ends_a_proof_only_through_a_watched_use() {
         let t = h.g.types.get(name).unwrap();
         h.g.add_edge(n, t, 1, 1.).unwrap();
         // It ends when the use arrives, and does not hold again when the region takes the use away.
-        let kept = if commit { vec![n] } else { vec![] };
         let holds = name != REVERSE;
         assert_eq!(h.g.checked(Proof, 0), holds);
-        h.g.commit_region(&region, &kept).unwrap();
+        match commit {
+            true => h.g.keep_region(&region).unwrap(),
+            false => h.g.discard_region(&region).unwrap(),
+        }
         assert_eq!(h.g.checked(Proof, 0), holds, "{name} {commit}");
     }
 }

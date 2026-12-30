@@ -184,19 +184,10 @@ admitted, what they cost and what a proof watches. This retires W16 and the stor
 
 ### Region closure
 
-[Keep](https://github.com/chrishayuk/knotrail/blob/396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644/src/compact.rs) finds what a kept
-node reaches inside a region and gives the kept nodes their new ids. QLM reports
-what each node refers to and checks the budgets of the enclosing scope. Edges and
-attributes [close themselves](#edges-and-attributes).
-
-`region_closure.rs` compares all 512 graphs of three nodes and all eight choices
-of roots with a separate reachability oracle. Every completed commit measured
-from 3 to 65,536 nodes had the same or a lower peak. A closure that
-the enclosing scope has no room for is refused after one bit for each node of the
-region: 8,224 bytes at 65,536 nodes, where a chain of all of them took 1,285,712
-before the transfer and a single kept node took 168. `Remap` is deliberately
-Knotrail's `Renumbering` under QLM's name. Callers use `get`, `kept` and
-`released`.
+A region is kept or discarded whole, so QLM no longer asks Knotrail what a kept node reaches or for new
+ids. Discarding still closes the edges and attributes of the region through their own
+[close](#edges-and-attributes), with nothing kept. `region_closure.rs` compares all 512 graphs of three
+nodes: a kept region is exactly what was written, and a discarded one leaves the graph as it was before.
 
 ### Walks
 

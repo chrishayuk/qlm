@@ -159,7 +159,7 @@ Knotrail's. Each part below says why QLM still has code there, and what would re
 | `edges` | 177 | Typed writes of relations | `linked` | Each write is charged, checked and recorded for undo across several stores | U-2 |
 | `journal` | 202 | One undo across every store | `undo` | `undo` reverses one owner's edits. Five stores must reverse together | U-2 |
 | `validation` | 186 | A cache of nodes that a reader has already proved eligible, dropped when one of their inputs changes | none | Measured on 29 December by never filling it, on slot documents. Every answer and version is the same: with ten times the read allowance, the 64 tests that read slots all pass, frozen digests included. The charged reads are not: 28 against 57 for one sentence, 152 against 475 for two, 583 against 2,237 for four. At the standard allowance 7 of those tests are refused | **Owner:** Engine, wave 5. **Exit test:** settlement hands its proof to the reader, this file is deleted, and the 64 tests pass at the standard allowance |
-| `region` | 193 | A scratch region, closed by keeping what the chosen results need | `rows`, `linked` | Keeping and renumbering must agree across every store | U-2 |
+| `region` | 175 | A scratch region, kept or discarded whole. No node is renamed | `rows`, `linked` | Discarding must agree across every store | U-2 |
 | `dense` | 184 | Numeric vectors on nodes | `rows` | Numeric working memory, not graph structure | Stays |
 | `difference` | 148 | Two graphs compared by meaning, for replay checks | none | It names the model's kinds and provenance in its answer | Examine in wave 4 |
 | `sequence` | 247 | The order of Tokens and whether it is proven | `chain` | U-1 | U-1 |

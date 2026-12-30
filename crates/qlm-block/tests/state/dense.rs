@@ -127,9 +127,9 @@ fn writes_need_budgets_and_honour_them() {
     );
 }
 
-/// Discard releases a region's rows; commit keeps the kept nodes' rows under their new ids.
+/// Discarding a region releases its rows; keeping it leaves them on their nodes.
 #[test]
-fn regions_release_and_remap_dense_rows() {
+fn regions_release_or_keep_dense_rows() {
     let mut g = typed(budgets(16, 100));
     let t = g.declare_dense("h", 2).unwrap();
     let base = g.add_node(NodeKind::Goal, prov("q")).unwrap();
@@ -154,20 +154,18 @@ fn regions_release_and_remap_dense_rows() {
     assert_eq!(g.dense_nodes(t), vec![base]);
     assert_eq!(g.dense(base, t), Some(&[1.0, 0.0][..]));
 
-    // Commit: keep the second of two nodes; it is compacted to the region's start.
     let r = g.open_region(budgets(4, 8)).unwrap();
     let x = g.add_node(NodeKind::Result, prov("x")).unwrap();
     let y = g.add_node(NodeKind::Result, prov("y")).unwrap();
-    g.set_dense(x, t, &[5.0, 0.0]).unwrap();
     g.set_dense(y, t, &[7.0, 1.0]).unwrap();
-    let m = g.commit_region(&r, &[y]).unwrap();
-    let y2 = m.get(y).unwrap();
-    assert_eq!((m.get(x), y2), (None, x));
-    assert_eq!(g.dense(y2, t), Some(&[7.0, 1.0][..]));
-    assert_eq!(g.dense_values(), 4);
-    assert_eq!(g.dense_nodes(t), [base, y2]);
+    g.set_dense(x, t, &[5.0, 0.0]).unwrap();
+    g.keep_region(&r).unwrap();
+    assert_eq!(g.dense(x, t), Some(&[5.0, 0.0][..]));
+    assert_eq!(g.dense(y, t), Some(&[7.0, 1.0][..]));
+    assert_eq!(g.dense_values(), 6);
+    assert_eq!(g.dense_nodes(t), [base, x, y]);
 
-    // A commit must fit the enclosing scope's dense budget, and a refused commit changes nothing.
+    // A kept region must fit the enclosing scope's dense budget, and a refusal changes nothing.
     let mut h = typed(budgets(16, 3));
     let th = h.declare_dense("h", 2).unwrap();
     let r = h.open_region(budgets(4, 4)).unwrap();
@@ -175,18 +173,15 @@ fn regions_release_and_remap_dense_rows() {
     let q = h.add_node(NodeKind::Result, prov("q")).unwrap();
     h.set_dense(p, th, &[1.0, 1.0]).unwrap();
     h.set_dense(q, th, &[2.0, 2.0]).unwrap();
-    assert_eq!(
-        h.commit_region(&r, &[p, q]),
-        Err(StateError::Budget("max_dense_values"))
-    );
+    let full = Err(StateError::Budget("max_dense_values"));
+    assert_eq!(h.keep_region(&r), full);
     assert_eq!((h.open_regions(), h.dense_values()), (1, 4));
     assert_eq!(h.dense(q, th), Some(&[2.0, 2.0][..]));
-    let m = h.commit_region(&r, &[q]).unwrap();
-    assert_eq!(h.dense(m.get(q).unwrap(), th), Some(&[2.0, 2.0][..]));
-    assert_eq!(h.dense_values(), 2);
+    h.discard_region(&r).unwrap();
+    assert_eq!(h.dense_values(), 0);
 }
 
-/// Nested regions: an inner commit's rows count against the outer region, and the outer discard releases them.
+/// Nested regions: a kept inner region's rows count against the outer one, and the outer discard releases them.
 #[test]
 fn nested_regions_count_and_release_rows() {
     let mut g = typed(budgets(16, 100));
@@ -203,17 +198,52 @@ fn nested_regions_count_and_release_rows() {
     }
     // 1 in the outer region + 3 kept would exceed its 3.
     assert_eq!(
-        g.commit_region(&inner, &[b, c, d]),
+        g.keep_region(&inner),
         Err(StateError::Budget("max_dense_values"))
     );
-    let m = g.commit_region(&inner, &[c, d]).unwrap();
-    assert_eq!(g.dense(m.get(c).unwrap(), t), Some(&[3.0][..]));
-    assert_eq!(g.dense(m.get(d).unwrap(), t), Some(&[4.0][..]));
+    g.discard_region(&inner).unwrap();
+    let inner = g.open_region(budgets(8, 8)).unwrap();
+    for v in [3.0, 4.0] {
+        let n = g.add_node(NodeKind::Result, prov("n")).unwrap();
+        g.set_dense(n, t, &[v]).unwrap();
+    }
+    g.keep_region(&inner).unwrap();
     assert_eq!(g.dense(a, t), Some(&[1.0][..]));
     assert_eq!(g.dense_values(), 3);
     g.discard_region(&outer).unwrap();
     assert_eq!(g.dense_values(), 0);
     assert!(g.dense_nodes(t).is_empty());
+}
+
+/// Rows from before the outer region count against neither region: an inner one that just fits is kept.
+#[test]
+fn rows_before_the_outer_region_do_not_count_against_a_kept_inner_one() {
+    let mut g = typed(budgets(16, 100));
+    let t = g.declare_dense("h", 1).unwrap();
+    let row = |g: &mut Graph, v| {
+        let n = g.add_node(NodeKind::Result, prov("n")).unwrap();
+        g.set_dense(n, t, &[v]).unwrap();
+    };
+    for v in [1.0, 2.0, 3.0] {
+        row(&mut g, v);
+    }
+    let outer = g.open_region(budgets(8, 3)).unwrap();
+    row(&mut g, 4.0);
+    for made in [2, 3] {
+        let inner = g.open_region(budgets(8, 8)).unwrap();
+        for _ in 0..made {
+            row(&mut g, 5.0);
+        }
+        let mut kept = g.clone();
+        let fits = kept.keep_region(&inner);
+        match made {
+            2 => assert_eq!(fits, Ok(())),
+            _ => assert_eq!(fits, Err(StateError::Budget("max_dense_values"))),
+        }
+        g.discard_region(&inner).unwrap();
+    }
+    g.discard_region(&outer).unwrap();
+    assert_eq!(g.dense_values(), 3);
 }
 
 /// A type of log-values holds −∞ (the log of zero) and nothing else that is not finite; it is stored and read
@@ -243,7 +273,7 @@ fn a_log_valued_type_holds_negative_infinity() {
 }
 
 #[test]
-fn region_rows_and_commit_advance_the_graph_revision() {
+fn region_rows_and_closing_advance_the_graph_revision() {
     let mut g = typed(budgets(4, 100));
     let t = g.declare_dense("h", 1).unwrap();
     let region = g.open_region(budgets(2, 10)).unwrap();
@@ -255,7 +285,7 @@ fn region_rows_and_commit_advance_the_graph_revision() {
     g.set_dense(n, t, &[3.0]).unwrap();
     let replaced = g.mutation_revision();
     assert_ne!(inserted, replaced);
-    g.commit_region(&region, &[n]).unwrap();
+    g.keep_region(&region).unwrap();
     assert_ne!(g.mutation_revision(), replaced);
     assert_eq!(g.dense(n, t), Some(&[3.0][..]));
 }
@@ -284,42 +314,4 @@ fn successful_writes_advance_the_revision_and_refusals_preserve_it() {
     let before = g.mutation_revision();
     assert!(g.add_edge(n, t, n, f64::NAN).is_err());
     assert_eq!(g.mutation_revision(), before);
-}
-
-#[test]
-fn remapped_dense_owners_can_reuse_a_later_rows_old_id() {
-    for target in [1, 2] {
-        let mut g = typed(budgets(3, 6));
-        let t = g.declare_dense_log("mass", 2).unwrap();
-        let rel = g.types.id("source");
-        g.add_node(NodeKind::Event, prov("prefix")).unwrap();
-        g.set_dense(0, t, &[0.0, -0.0]).unwrap();
-        let region = g.open_region(budgets(3, 6)).unwrap();
-        for _ in 1..=3 {
-            g.add_node(NodeKind::Event, prov("row")).unwrap();
-        }
-        // Only the destination changes. Row 3 will become 2 before the
-        // old owner 2 has been visited in first-write order.
-        g.add_edge(3, rel, target, 1.0).unwrap();
-        for n in (1..=3).rev() {
-            g.set_dense(n, t, &[n as f64, f64::NEG_INFINITY]).unwrap();
-        }
-        let map = g.commit_region(&region, &[3]).unwrap();
-        assert_eq!(map.get(3), Some(2));
-        assert_eq!(map.get(target), Some(1));
-        assert_eq!(map.get(3 - target), None);
-        let rows = g.dense_rows(t).unwrap();
-        assert_eq!(rows.len(), 3);
-        for (i, n) in [0, 2, 1].into_iter().enumerate() {
-            assert_eq!(rows.owner(i), Some(n));
-            assert_eq!(rows.row_of(n), Some(i));
-        }
-        assert_eq!(rows.row(0)[1].to_bits(), (-0.0f64).to_bits());
-        assert_eq!(rows.row(1), &[3.0, f64::NEG_INFINITY]);
-        assert_eq!(rows.row(2), &[target as f64, f64::NEG_INFINITY]);
-        assert!(g.dense(3, t).is_none());
-        g.set_dense(1, t, &[0.0, 0.0]).unwrap();
-        assert_eq!(g.dense_values(), 6);
-        assert_eq!(g.dense_rows(t).unwrap().row(2), &[0.0, 0.0]);
-    }
 }

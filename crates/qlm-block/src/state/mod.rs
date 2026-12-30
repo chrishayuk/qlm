@@ -41,7 +41,7 @@ pub use difference::{GraphDifference, StatePart};
 pub use graph::Graph;
 pub use journal::{TypedWrite, WriteWork};
 pub use node::Types;
-pub use region::{Region, Remap};
+pub use region::Region;
 pub use vocabulary::{
     Edge, Mode, ModelRef, NodeId, NodeKind, Provenance, StateBudgets, StateError, Token, TypeId,
 };
@@ -253,7 +253,7 @@ impl Graph {
     }
 
     /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it. A [`Exact::Ref`] must
-    /// name a node in the graph (as an edge's target must), so a region commit can keep and remap it.
+    /// name a node in the graph (as an edge's target must), so nothing kept refers to a node that a region discards.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
         self.put_free_attr(n, t, v).map(drop)
     }
@@ -473,16 +473,18 @@ mod offset_tests {
             g.add_edge(discarded, r, a, 1.).unwrap();
         }
         check(&g);
-        let remap = g.commit_region(&region, &[source]).unwrap();
-        check(&g);
-        assert_eq!(remap.get(source), Some(discarded));
+        let mut kept = g.clone();
+        kept.keep_region(&region).unwrap();
+        check(&kept);
         assert_eq!(
-            g.outgoing(discarded)
-                .of(rels[3])
+            (kept.outgoing(source).of(rels[3]))
                 .map(|e| e.dst)
                 .collect::<Vec<_>>(),
-            vec![source, source]
+            vec![dest, dest]
         );
+        g.discard_region(&region).unwrap();
+        check(&g);
+        assert_eq!(g.first_difference(&before, &|_| false), None);
         check(&before);
     }
 }

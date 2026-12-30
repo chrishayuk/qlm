@@ -233,21 +233,19 @@ Parity: the unit tests of `token_graph/read.rs` reproduce a seeded synthetic ref
 
 `qlm_block::state::region`. A question, a hypothesis or a search opens a region on the document graph. Candidate
 derivations, alternative bindings and intermediate results are made in it, under the region's own budgets. Closing it
-**commits** selected nodes into the enclosing scope or **discards** the rest, which releases their storage. No
+**keeps** all of them in the enclosing scope or **discards** all of them, which releases their storage. No
 mechanism keeps a private graph for temporary state.
 - **Lifetime.** Regions nest and close innermost first. A region's nodes occupy the ids from its start, and token
   nodes cannot be added while one is open.
 - **Isolation.** While a region is open only its own nodes can be written. They may point at nodes outside it, so
   every reference to a node outside the region stays valid whatever happens to the region. A `Ref` attribute, like an edge, must name a node already in the graph.
-- **Reference validity and provenance.** A commit keeps the selected nodes and everything they reach in the region
-  (edges and `Ref` attributes): a kept result keeps what it was derived from. Kept nodes are compacted in order, and a
-  `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) and dense
-  rows follow.
-- **Bounds and atomicity.** A commit must fit the enclosing scope's budgets. A refused commit changes nothing.
+- **Identity.** Closing a region never renames a node: a kept node has the id it was made with, and its edges,
+  attributes and dense rows stay as written, in the order they arrived.
+- **Bounds and atomicity.** A kept region must fit the enclosing scope's budgets. If it does not, nothing changes.
 
-The numeric read opens one region per read. It keeps the Goal, linked to the selected derivation (the most probable
-derivation of the most probable said value), with its operands; it releases the alternatives. A read keeps at most
-2·depth + 2 nodes, and the session's document budget includes that bound for every pushed id. The read's output is
+The numeric read opens one region per read. An offer keeps the whole region: the Goal and every item, each a weighted
+candidate of the Goal. A refused or empty offer keeps nothing. `compose::numeric::kept_per_read` bounds
+what one read keeps, and the session's document budget includes that bound for every pushed id. The read's output is
 unchanged (every compose and checkpoint parity suite passes).
 
 **The composed session's document** (`compose::Document`) is the per-document state every stage reads: the token

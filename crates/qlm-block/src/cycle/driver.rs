@@ -314,37 +314,20 @@ pub fn run_cycle(
                 let marked = fits
                     && (start..g.len())
                         .all(|n| g.set_attr(n, t.rejected, Value::Bool(true)).is_ok());
-                let keep: Vec<NodeId> = (start..g.len()).collect();
-                match marked.then(|| g.commit_region(&region, &keep)) {
-                    Some(Ok(remap)) => {
-                        rejected_nodes += kept;
-                        record.results = Some(
-                            (a.results.iter())
-                                .map(|&r| remap.get(r).expect("every region node is kept"))
-                                .collect(),
-                        );
-                    }
-                    _ => {
-                        g.discard_region(&region)?;
-                    }
+                if marked && g.keep_region(&region).is_ok() {
+                    rejected_nodes += kept;
+                    record.results = Some(a.results.clone());
+                } else {
+                    g.discard_region(&region)?;
                 }
                 rejected.push(record);
                 continue;
             }
-            let keep: Vec<NodeId> = (start..g.len()).collect();
-            let remap = match g.commit_region(&region, &keep) {
-                Ok(remap) => remap,
-                Err(_) => {
-                    // never dropped silently: the cycle stops, Full
-                    g.discard_region(&region)?;
-                    status = Some(Status::Full);
-                    break 'depths;
-                }
-            };
-            let last = child.steps.last_mut().expect("pushed");
-            let kept = |n: NodeId| remap.get(n).expect("every region node is kept");
-            for r in &mut last.results {
-                *r = kept(*r);
+            if g.keep_region(&region).is_err() {
+                // never dropped silently: the cycle stops, Full
+                g.discard_region(&region)?;
+                status = Some(Status::Full);
+                break 'depths;
             }
             if verdict == Verdict::Continue {
                 next.push(child.clone());
