@@ -18,7 +18,10 @@ use crate::{
 };
 use knotrail::{ordered2::Value, Id};
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 mod numeric;
 mod occurrences;

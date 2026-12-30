@@ -13,11 +13,8 @@
 mod common;
 use common::composed::*;
 
-use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::sections::{self, CompositionStage as St, EntryPoint};
-use qlm_block::spell::SpellParams;
-use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::json;

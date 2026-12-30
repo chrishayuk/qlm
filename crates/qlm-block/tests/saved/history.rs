@@ -91,10 +91,7 @@ fn a_repository_that_was_stopped_before_its_model_was_published_has_none() {
     ))
     .unwrap();
     let said = saved::open(&dir.file(), named.pin()).unwrap_err();
-    assert!(
-        matches!(said, Refusal::Graph(Error::Missing { .. })),
-        "{said:?}"
-    );
+    assert!(matches!(said, Refusal::Graph(Error::Missing)), "{said:?}");
     // the path is taken, and nothing writes over what somebody may still want to look at
     let provenance = provenance(&Default::default());
     let again = saved::save(super::small::parts(&provenance, &model()), &dir.file());

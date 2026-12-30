@@ -39,7 +39,8 @@ pub fn encode<T: Number>(values: &[T]) -> Vec<u8> {
     out
 }
 pub fn decode<T: Number + 'static>(bytes: &[u8]) -> impl Iterator<Item = T> + '_ {
-    bytes.chunks_exact(T::SIZE).map(T::get)
+    let at = |i: usize| T::get(&bytes[i * T::SIZE..(i + 1) * T::SIZE]);
+    (0..bytes.len() / T::SIZE).map(at)
 }
 
 /// The vocabulary that rows about words follow.
