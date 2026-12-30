@@ -74,6 +74,7 @@ Read the [native acquisition assessment](native-acquisition.md) and
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
 | code | [code.md](code.md) | crates and their layering, where code goes, optional Python interfaces |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
+| dependence on ordinary text | [dependence-on-text.md](dependence-on-text.md) | whether cutting a relation of the graph changes predictions on held-out stories |
 | review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 
 Every mechanism in the engine or in an experiment must have a place in one of these elements. If it does not, it is
