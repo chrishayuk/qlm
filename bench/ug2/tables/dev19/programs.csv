@@ -1,0 +1,199 @@
+seed,world,entry,stride,direction,exit,arm,indices,moves
+16260,offset,3,5,-1,-2,both,"[103, 0, 0]","[['LLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,offset,3,5,-1,-2,both_bad,"[103, 0, 0]","[['LLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,offset,3,5,-1,-2,flat,[],[]
+16260,offset,3,5,-1,-2,flat_first,"[103, 0, 0]","[['LLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,offset,3,5,-1,-2,flat_inverted,[],[]
+16260,offset,3,5,-1,-2,flat_large,[],[]
+16260,offset,3,5,-1,-2,flat_old,[],[]
+16260,offset,3,5,-1,-2,flat_shared,[],[]
+16260,offset,3,5,-1,-2,flat_wide,[],[]
+16260,offset,3,5,-1,-2,inverted,[],[]
+16260,offset,3,5,-1,-2,large,[],[]
+16260,offset,3,5,-1,-2,now,[],[]
+16260,offset,3,5,-1,-2,old,[],[]
+16260,offset,3,5,-1,-2,old_two,[],[]
+16260,offset,3,5,-1,-2,one,[],[]
+16260,offset,3,5,-1,-2,parents,[],[]
+16260,offset,3,5,-1,-2,random,[],[]
+16260,offset,3,5,-1,-2,scramble,[],[]
+16260,offset,3,5,-1,-2,shared,[],[]
+16260,offset,3,5,-1,-2,shared_two,[],[]
+16260,offset,3,5,-1,-2,split,[],[]
+16260,offset,3,5,-1,-2,two,"[103, 0, 0]","[['LLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,both,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,both_bad,[],[]
+16260,aligned,5,5,-1,-2,flat,[],[]
+16260,aligned,5,5,-1,-2,flat_first,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,flat_inverted,[],[]
+16260,aligned,5,5,-1,-2,flat_large,[],[]
+16260,aligned,5,5,-1,-2,flat_old,[],[]
+16260,aligned,5,5,-1,-2,flat_shared,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,flat_wide,[],[]
+16260,aligned,5,5,-1,-2,inverted,[],[]
+16260,aligned,5,5,-1,-2,large,[],[]
+16260,aligned,5,5,-1,-2,now,[],[]
+16260,aligned,5,5,-1,-2,old,[],[]
+16260,aligned,5,5,-1,-2,old_two,[],[]
+16260,aligned,5,5,-1,-2,one,[],[]
+16260,aligned,5,5,-1,-2,parents,[],[]
+16260,aligned,5,5,-1,-2,random,[],[]
+16260,aligned,5,5,-1,-2,scramble,[],[]
+16260,aligned,5,5,-1,-2,shared,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,shared_two,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,aligned,5,5,-1,-2,split,[],[]
+16260,aligned,5,5,-1,-2,two,"[76, 0, 0]","[['LLLLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,shift,3,5,-1,-2,both,"[1, 1, 103, 0, 0]","[['R', ''], ['R', ''], ['LLL', 'LLLLL'], ['L', ''], ['L', '']]"
+16260,shift,3,5,-1,-2,both_bad,[],[]
+16260,shift,3,5,-1,-2,flat,[],[]
+16260,shift,3,5,-1,-2,flat_first,[],[]
+16260,shift,3,5,-1,-2,flat_inverted,[],[]
+16260,shift,3,5,-1,-2,flat_large,[],[]
+16260,shift,3,5,-1,-2,flat_old,[],[]
+16260,shift,3,5,-1,-2,flat_shared,[],[]
+16260,shift,3,5,-1,-2,flat_wide,[],[]
+16260,shift,3,5,-1,-2,inverted,[],[]
+16260,shift,3,5,-1,-2,large,[],[]
+16260,shift,3,5,-1,-2,now,[],[]
+16260,shift,3,5,-1,-2,old,[],[]
+16260,shift,3,5,-1,-2,old_two,[],[]
+16260,shift,3,5,-1,-2,one,[],[]
+16260,shift,3,5,-1,-2,parents,[],[]
+16260,shift,3,5,-1,-2,random,[],[]
+16260,shift,3,5,-1,-2,scramble,[],[]
+16260,shift,3,5,-1,-2,shared,[],[]
+16260,shift,3,5,-1,-2,shared_two,[],[]
+16260,shift,3,5,-1,-2,split,[],[]
+16260,shift,3,5,-1,-2,two,[],[]
+16261,offset,6,7,1,1,both,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,offset,6,7,1,1,both_bad,[],[]
+16261,offset,6,7,1,1,flat,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,offset,6,7,1,1,flat_first,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,offset,6,7,1,1,flat_inverted,[],[]
+16261,offset,6,7,1,1,flat_large,[],[]
+16261,offset,6,7,1,1,flat_old,[],[]
+16261,offset,6,7,1,1,flat_shared,[],[]
+16261,offset,6,7,1,1,flat_wide,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,offset,6,7,1,1,inverted,[],[]
+16261,offset,6,7,1,1,large,[],[]
+16261,offset,6,7,1,1,now,[],[]
+16261,offset,6,7,1,1,old,[],[]
+16261,offset,6,7,1,1,old_two,[],[]
+16261,offset,6,7,1,1,one,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,offset,6,7,1,1,parents,[],[]
+16261,offset,6,7,1,1,random,[],[]
+16261,offset,6,7,1,1,scramble,[],[]
+16261,offset,6,7,1,1,shared,[],[]
+16261,offset,6,7,1,1,shared_two,[],[]
+16261,offset,6,7,1,1,split,[],[]
+16261,offset,6,7,1,1,two,"[182, 1]","[['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,both,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,both_bad,[],[]
+16261,aligned,7,7,1,1,flat,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,flat_first,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,flat_inverted,[],[]
+16261,aligned,7,7,1,1,flat_large,[],[]
+16261,aligned,7,7,1,1,flat_old,[],[]
+16261,aligned,7,7,1,1,flat_shared,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,flat_wide,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,inverted,[],[]
+16261,aligned,7,7,1,1,large,[],[]
+16261,aligned,7,7,1,1,now,[],[]
+16261,aligned,7,7,1,1,old,[],[]
+16261,aligned,7,7,1,1,old_two,[],[]
+16261,aligned,7,7,1,1,one,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,parents,[],[]
+16261,aligned,7,7,1,1,random,[],[]
+16261,aligned,7,7,1,1,scramble,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,shared,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,shared_two,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,aligned,7,7,1,1,split,[],[]
+16261,aligned,7,7,1,1,two,"[84, 1]","[['RRRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,shift,6,7,1,1,both,"[1, 182, 1]","[['R', ''], ['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,shift,6,7,1,1,both_bad,"[1, 182, 1]","[['R', ''], ['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,shift,6,7,1,1,flat,"[1, 182, 1]","[['R', ''], ['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,shift,6,7,1,1,flat_first,[],[]
+16261,shift,6,7,1,1,flat_inverted,[],[]
+16261,shift,6,7,1,1,flat_large,[],[]
+16261,shift,6,7,1,1,flat_old,[],[]
+16261,shift,6,7,1,1,flat_shared,[],[]
+16261,shift,6,7,1,1,flat_wide,"[1, 182, 1]","[['R', ''], ['RRRRRR', 'RRRRRRR'], ['R', '']]"
+16261,shift,6,7,1,1,inverted,[],[]
+16261,shift,6,7,1,1,large,[],[]
+16261,shift,6,7,1,1,now,[],[]
+16261,shift,6,7,1,1,old,[],[]
+16261,shift,6,7,1,1,old_two,[],[]
+16261,shift,6,7,1,1,one,[],[]
+16261,shift,6,7,1,1,parents,[],[]
+16261,shift,6,7,1,1,random,[],[]
+16261,shift,6,7,1,1,scramble,[],[]
+16261,shift,6,7,1,1,shared,[],[]
+16261,shift,6,7,1,1,shared_two,[],[]
+16261,shift,6,7,1,1,split,[],[]
+16261,shift,6,7,1,1,two,[],[]
+16262,offset,3,4,1,2,both,"[158, 1, 1]","[['RRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,offset,3,4,1,2,both_bad,[],[]
+16262,offset,3,4,1,2,flat,[],[]
+16262,offset,3,4,1,2,flat_first,"[158, 1, 1]","[['RRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,offset,3,4,1,2,flat_inverted,[],[]
+16262,offset,3,4,1,2,flat_large,[],[]
+16262,offset,3,4,1,2,flat_old,[],[]
+16262,offset,3,4,1,2,flat_shared,[],[]
+16262,offset,3,4,1,2,flat_wide,[],[]
+16262,offset,3,4,1,2,inverted,[],[]
+16262,offset,3,4,1,2,large,[],[]
+16262,offset,3,4,1,2,now,[],[]
+16262,offset,3,4,1,2,old,[],[]
+16262,offset,3,4,1,2,old_two,[],[]
+16262,offset,3,4,1,2,one,[],[]
+16262,offset,3,4,1,2,parents,[],[]
+16262,offset,3,4,1,2,random,[],[]
+16262,offset,3,4,1,2,scramble,[],[]
+16262,offset,3,4,1,2,shared,[],[]
+16262,offset,3,4,1,2,shared_two,[],[]
+16262,offset,3,4,1,2,split,[],[]
+16262,offset,3,4,1,2,two,"[158, 1, 1]","[['RRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,both,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,both_bad,[],[]
+16262,aligned,4,4,1,2,flat,[],[]
+16262,aligned,4,4,1,2,flat_first,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,flat_inverted,[],[]
+16262,aligned,4,4,1,2,flat_large,[],[]
+16262,aligned,4,4,1,2,flat_old,[],[]
+16262,aligned,4,4,1,2,flat_shared,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,flat_wide,[],[]
+16262,aligned,4,4,1,2,inverted,[],[]
+16262,aligned,4,4,1,2,large,[],[]
+16262,aligned,4,4,1,2,now,[],[]
+16262,aligned,4,4,1,2,old,[],[]
+16262,aligned,4,4,1,2,old_two,[],[]
+16262,aligned,4,4,1,2,one,[],[]
+16262,aligned,4,4,1,2,parents,[],[]
+16262,aligned,4,4,1,2,random,[],[]
+16262,aligned,4,4,1,2,scramble,[],[]
+16262,aligned,4,4,1,2,shared,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,shared_two,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,aligned,4,4,1,2,split,[],[]
+16262,aligned,4,4,1,2,two,"[81, 1, 1]","[['RRRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,shift,3,4,1,2,both,"[0, 0, 158, 1, 1]","[['L', ''], ['L', ''], ['RRR', 'RRRR'], ['R', ''], ['R', '']]"
+16262,shift,3,4,1,2,both_bad,[],[]
+16262,shift,3,4,1,2,flat,[],[]
+16262,shift,3,4,1,2,flat_first,[],[]
+16262,shift,3,4,1,2,flat_inverted,[],[]
+16262,shift,3,4,1,2,flat_large,[],[]
+16262,shift,3,4,1,2,flat_old,[],[]
+16262,shift,3,4,1,2,flat_shared,[],[]
+16262,shift,3,4,1,2,flat_wide,[],[]
+16262,shift,3,4,1,2,inverted,[],[]
+16262,shift,3,4,1,2,large,[],[]
+16262,shift,3,4,1,2,now,[],[]
+16262,shift,3,4,1,2,old,[],[]
+16262,shift,3,4,1,2,old_two,[],[]
+16262,shift,3,4,1,2,one,[],[]
+16262,shift,3,4,1,2,parents,[],[]
+16262,shift,3,4,1,2,random,[],[]
+16262,shift,3,4,1,2,scramble,[],[]
+16262,shift,3,4,1,2,shared,[],[]
+16262,shift,3,4,1,2,shared_two,[],[]
+16262,shift,3,4,1,2,split,[],[]
+16262,shift,3,4,1,2,two,[],[]

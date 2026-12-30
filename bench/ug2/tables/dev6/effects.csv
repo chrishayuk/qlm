@@ -1,0 +1,3 @@
+fit,book,changed,hits_changed,stable,substituted,ran,probes,nodes,edges,us
+words-2000-16384,train,0,0,0,0,0,0,41,114,348536
+words-2000-16384,frankenstein,1293,124,6899,8192,1728,64,351,1040,1350793

@@ -1,0 +1,6 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Can QLM learn which computation to run? · Research report</title><style>$css</style></head>
+<body><header id="top"><div><b>QLM</b> &nbsp; / &nbsp; Universal graph research</div><span>27 DEC 2026 &nbsp; · &nbsp; 02</span></header>
+<div class="paper">
+<nav aria-label="Contents"><b>Contents</b>$nav<hr><a href="README.md">Reproduce the results</a><a href="tables/verified.csv">Resource receipts</a><a href="REPORT.md">Markdown copy</a></nav>
+<main>$doc<footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; QLM research &nbsp; / &nbsp; 27 December 2026</footer></main>
+</div></body></html>

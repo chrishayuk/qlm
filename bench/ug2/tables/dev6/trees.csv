@@ -1,0 +1,7 @@
+fit,arm,rule,leaves,fitted_hits,us,distinct,checks
+words-2000-16384,order,"{""Split"": [""L"", ""#"", {""Leaf"": ""LLLL""}, {""Leaf"": ""#""}]}",2,858,3267,11,48
+words-2000-16384,path,"{""Leaf"": ""PRP""}",1,866,29636,0,0
+words-2000-16384,shuffled613,"{""Leaf"": ""LLNR""}",1,847,60119,167,4205
+words-2000-16384,shuffled614,"{""Leaf"": ""PPPP""}",1,852,71919,167,4152
+words-2000-16384,shuffled615,"{""Leaf"": ""PLPP""}",1,848,73684,167,4152
+words-2000-16384,tree,"{""Split"": [""L"", ""#"", {""Leaf"": ""LPRR""}, {""Split"": [""LP"", ""L"", {""Leaf"": ""PLRR""}, {""Split"": [""PPL"", ""PPL"", {""Leaf"": ""PPRP""}, {""Leaf"": ""PRN""}]}]}]}",4,976,52000,167,12592

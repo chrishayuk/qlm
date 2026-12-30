@@ -1,0 +1,3 @@
+# Verification notes
+
+The worked examples are the first test rows of the first three seeds of ALIAS. These include the first layout where the unpruned fit fails the neighbouring-symbol intervention. Prefixes of each selected program were re-executed on Knotrail to obtain each position, retaining the same input, actual program and starting reference. The visual presentation uses these stored results only. Internally input positions are one-based in the receipts with zero reserved for absence. In the report sample symbols are relabelled by first appearance so that the same value has a consistent label before and after. No benchmark value was entered by hand.

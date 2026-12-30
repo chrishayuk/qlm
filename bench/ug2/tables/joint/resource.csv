@@ -1,0 +1,5 @@
+study,group,stage,spec_rows,utc,elapsed_s,user_s,peak_MiB,bytes
+joint,joint,model,80,2026-12-27T11:09:30Z,48.8387,47.7362,34.312,2916402
+joint,joint,eval,80,2026-12-27T11:10:19Z,8.2214,7.9691,71.219,1773003
+joint,joint,replay,80,2026-12-27T11:10:27Z,9.0528,8.3188,69.828,1772969
+joint,joint,retrain,80,2026-12-27T11:10:37Z,61.8999,59.1641,34.125,2916575

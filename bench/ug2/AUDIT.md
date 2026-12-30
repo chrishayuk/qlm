@@ -1,0 +1,4 @@
+# Score-only intervention follow-up
+
+On each of the two repeated-value treatments the 32-update primary learned program has eight long-case reference failures after revoking the decisive symbol. No refitting, replacement, filtering or model change. Replay exactly the same input edit by materialising a new row in a cold session. Score the previous valid occurrence at original 24 visits and at 64 visits. Check session intervention counts against cold, preserve failing example indices, compare extended horizon on ordinary and beyond-bound rows as a separate diagnostic. Inspect every world, not just observed failures. An extended horizon is an additional cost, never a repair counted in primary results. The executable and existing frozen models are pinned.
+First score-only run runs/audit failed on an empty program while indexing the list of wrong predictions. Corrected the guard order and restarted all scores from the same untouched models in runs/audit2.

@@ -1,0 +1,1197 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Can QLM learn which computation to run? · Research report</title><style>:root{--paper:#fcfbf8;--ink:#1c2b36;--muted:#435e68;--line:#cedad9;--brand:#095f59}
+*{box-sizing:border-box}html{scroll-padding-top:2rem}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.62 system-ui,sans-serif}
+header{background:#102f3c;color:white;padding:1.35rem max(5vw,calc((100vw - 1260px)/2));display:flex;gap:1em;flex-wrap:wrap;justify-content:space-between;font-size:.92rem}header b{letter-spacing:.14em;color:#a5f2cb}header span{color:#bedbd8;letter-spacing:.12em;font-size:.8rem}
+.paper{display:grid;grid-template-columns:minmax(196px,245px) minmax(0,910px);max-width:1320px;gap:clamp(2rem,5vw,5rem);margin:auto;padding:3rem max(24px,3vw) 5rem}
+nav{position:sticky;top:2rem;max-height:92vh;overflow:auto;align-self:start;font-size:.92rem;line-height:1.4}nav ul{list-style:none;margin:1em 0;padding:0}nav a{display:block;padding:.42rem 0;text-decoration:none;color:var(--muted)}nav b{text-transform:uppercase;font-weight:650;letter-spacing:.09em;font-size:.77rem}hr{border:0;border-top:1px solid var(--line)}
+h1,h2,h3{line-height:1.19;letter-spacing:-.025em;text-wrap:balance}h1{font-size:clamp(1.75rem,3.3vw,2.5rem);border-top:3px solid #91c1ae;padding-top:1.15em;margin-top:2.1em}
+h1:first-child{border:0;padding-top:0;margin:0;font:700 clamp(2.25rem,5vw,4.2rem)/1.06 Georgia,serif;letter-spacing:-.04em}h1:first-child+p{color:var(--brand);font-size:.95rem}
+h2{font-size:1.52rem;color:var(--brand);margin-top:1.65em}h3{font-size:1.25rem;margin-top:1.8em}p,li{max-width:78ch}main li{padding-left:.3em;margin-bottom:.65em}
+a{color:#07615f;text-underline-offset:.2em;overflow-wrap:anywhere}a:hover{color:#a74416;text-decoration:underline}code{font: .86em ui-monospace,monospace;background:#e9efef;padding:.18em .3em;overflow-wrap:anywhere}
+.scroll{overflow-x:auto;margin:1.4em 0 1.7em}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.91rem;line-height:1.43}
+tr:nth-child(even){background:#f0f4f2}thead{background:#173c49;color:white}td,th{padding:.77em .85em;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}td:first-child{font-weight:540}
+.examples{border:1px solid var(--line);padding:1.4rem;background:white;margin:2rem 0}.examples h3{margin:0}.examples p{font-size:.93rem}.witness{border-top:1px solid var(--line)}summary{cursor:pointer;padding:.85em .2em;color:var(--brand);font-weight:600}summary:hover{background:#eff7f2}
+.trace td:last-child{min-width:8rem}.agrees{color:#075745}.differs{color:#a13c1a;font-weight:bold}.item{display:inline-block;white-space:nowrap;padding:.24em .44em;margin:.12em;border:1px solid #cddcde;border-radius:.25em;background:white;font-weight:600}
+small{font-size:.76em;color:#537077;font-weight:500}.words{font-size:.88rem}.symbols{display:flex;flex-wrap:wrap;gap:.25em;padding:.2em 0 1em}.cell{width:3.2em;text-align:center;border:1px solid #d5dfdf;font:500 .9em/1.55 ui-monospace,monospace}.cell small{display:block}.edit{background:#ffd7a9}.pivot{background:#cde6ff}.result{background:#bcf2cc}
+footer{margin-top:4em;border-top:1px solid var(--line);padding:1.3em 0;color:var(--muted);font-size:.86rem}
+@media(max-width:900px){.paper{display:block;padding-top:1.45rem}nav{position:static;max-height:none;margin-bottom:2.4rem}nav a{font-size:.88rem;padding:.2em 0}nav ul{margin:.35rem 0}td,th{padding:.5rem}body{font-size:16px}.examples{padding:.8rem}table{font-size:.85rem}}
+@media print{nav,header,footer{display:none}.paper{display:block;padding:0}body{background:white;font-size:10.5pt}table{font-size:8pt}thead{color:black;background:#e4eeec}h1:not(:first-child){break-before:page;margin-top:0}h1,h2,h3,tr{break-inside:avoid}h1,h2,h3{break-after:avoid}.scroll{overflow:visible}a{color:inherit}.examples{display:none}}
+</style></head>
+<body><header id="top"><div><b>QLM</b> &nbsp; / &nbsp; Universal graph research</div><span>27 DEC 2026 &nbsp; · &nbsp; 02</span></header>
+<div class="paper">
+<nav aria-label="Contents"><b>Contents</b><div class="toc">
+<ul>
+<li><a href="#can-qlm-learn-which-computation-to-run">Executive summary</a></li>
+<li><a href="#1-what-to-reopen-and-when-to-grow">1. What to reopen and when to grow</a></li>
+<li><a href="#2-can-a-computational-relationship-become-a-reusable-operation">2. Can a computational relationship become a reusable operation?</a></li>
+<li><a href="#3-did-the-source-labels-actually-teach-the-rule">3. Did the source labels actually teach the rule?</a></li>
+<li><a href="#4-revising-a-representation-and-paying-for-it">4. Revising a representation and paying for it</a></li>
+<li><a href="#5-what-can-the-graph-safely-forget">5. What can the graph safely forget?</a></li>
+<li><a href="#6-ordinary-language-as-the-teacher">6. Ordinary language as the teacher</a></li>
+<li><a href="#7-growing-a-loop-and-keeping-a-common-explanation">7. Growing a loop and keeping a common explanation</a></li>
+<li><a href="#8-engineering-and-research-decisions">8. Engineering and research decisions</a></li>
+</ul>
+</div>
+<hr><a href="README.md">Reproduce the results</a><a href="tables/verified.csv">Resource receipts</a><a href="REPORT.md">Markdown copy</a></nav>
+<main><h1 id="can-qlm-learn-which-computation-to-run">Can QLM learn which computation to run?</h1>
+<p><strong>Universal Graph Research · 27 December 2026 · Second two-hour window</strong></p>
+<h2 id="executive-summary">Executive summary</h2>
+<p><strong>Yes, within a supplied language of graph edits.</strong> Earlier experience can change an executable operation, and that change can determine a later answer even when every target training example supports two incompatible readings. The clearest advance is a test that isolates that transfer. The strongest warning is how easy it was to make a useful intermediate look dispensable.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Decisive observation</th>
+<th>Interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Did source experience matter?</td>
+<td>In paired worlds with identical target training, matched libraries scored 1,536/1,536. Swapped libraries scored 42. The best score available without distinguishing evidence was 789.</td>
+<td>Source labels selected a computation that mattered. The experimenter associated each target with its source.</td>
+</tr>
+<tr>
+<td>Could a cheap prior explain the earlier success?</td>
+<td>On a simpler population, selecting diverse maps on unrelated symbol strings recovered the same library on 40/40 seeds.</td>
+<td>A perfect transfer result alone does not show that source supervision was necessary.</td>
+</tr>
+<tr>
+<td>Can the learner change its representation?</td>
+<td>Separating the starting reference from the comparison key solved all 1,536 derived-key tests. A fixed movement-only key solved none.</td>
+<td>The connections were learned. The option of splitting a connection was supplied.</td>
+</tr>
+<tr>
+<td>Can it grow an operation?</td>
+<td>On displaced handles, credit from both ends recovered 1,488/1,536 long answers. Credit from the answer alone got 48.</td>
+<td>An edit can earn credit before its output is the answer.</td>
+</tr>
+<tr>
+<td>Is that credit enough?</td>
+<td>Under label collisions, pruning left 64/1,280 correct. Keeping the full vocabulary and checking a common continuation recovered 1,280.</td>
+<td>Use an approximate score to order work. Require stronger evidence to discard it.</td>
+</tr>
+<tr>
+<td>Does this work on prose?</td>
+<td>Real continuations produced useful recurrence paths, yet the induced tree got 1,252 later Austen words against 4,078 for a trigram.</td>
+<td>There is evidence of local repetition learning. The language-model gap remains large.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Recommendation.</strong> Make a retained explanation a graph object with its own dependencies, observation scope and possible continuations. Test the intersection of these possibilities before committing. Allow reopening after new evidence. A certificate that two histories give the same answer now must expire when the query or version changes. The best immediate engineering candidate is a measured 21–22× reduction in the cost of constructing deterministic lookup tables, restricted to cases where intermediate visits need no separate intervention.</p>
+<p><strong>Assessment.</strong> This run yielded an optimisation, a bounded acquisition method and reusable learned address transformations. No system here discovered its own edit language, decided which source domain to trust without a cue, or learned open-ended natural-language semantics. There is no evidence for a universal learning algorithm yet. The most promising common mechanism is to retain the specific ways an intermediate could still contribute to an answer, then eliminate only those that contradict evidence under the current assumptions.</p>
+<p>All work stayed in an isolated Rust research tree on frozen QLM and Knotrail sources. No agents were spawned, no production model was trained or changed, and nothing was submitted for release. <a href="README.md">Reproduction guide</a> · <a href="DESIGN.md">Design</a> · <a href="report/PRIOR.md">Prior studies</a> · <a href="report/LEDGER.md">Run ledger</a> · <a href="tables/verified.csv">Measurement receipts</a></p>
+<h2 id="how-to-read-the-evidence">How to read the evidence</h2>
+<p>An <strong>occurrence</strong> is a specific position, even when another position holds the same symbol. A reference is a handle to that position. A program is a sequence or graph of operations that consumes references and returns other references, with missing as a possible value. A correct payload can hide a wrong reference. A correct reference can hide a fragile procedure. We therefore measured answers, exact references, selected intermediate positions and responses to interventions separately.</p>
+<p>Synthetic data were generated independently for each declared split using deterministic seeds. All scores include missing programs unless a conditional denominator is explicitly given. Development populations determined settings. The confirmatory specifications and binaries were frozen before evaluation. Follow-up studies reuse some frozen models to ask new questions. They are identified separately from fresh acquisitions. Intervals quoted below are descriptive paired estimates across the indicated unit. Neither thousands of related rows nor several reuses of the same book constitute thousands of independent discoveries.</p>
+<p>The protocols build on earlier QLM graph-native acquisition and composition work and the LARQL GRAPH, CONVERGE, CRACK and FORMAT findings. In particular, behaviour and mechanism can disagree. The new questions concern restoring a refuted explanation, growing the representation when restoration fails, preserving a future read, and using feedback available without an external oracle.</p>
+<h1 id="1-what-to-reopen-and-when-to-grow">1. What to reopen and when to grow</h1>
+<h2 id="representation-and-limits">Representation and limits</h2>
+<p>The unit of learning is a partial occurrence map. The graph never substitutes an interchangeable symbol id for the occurrence it came from. A useful path may lead to any intermediate position. At inference the graph reads from those positions, composes maps, evaluates conditional transitions, writes the selected occurrence and only resolves a payload to score it. Missing is a real result. Vector lanes provide scope. The model data are short path strings, guard trees and later programs referring to them. Under the hood each evaluation commits an ordered graph to a fresh Knotrail store and uses its pinned compute session. The engine's production executor is outside this labelled research spike. <a href="DESIGN.md">Design</a> gives the five architectural answers, ownership and removal criterion.</p>
+<p>In a flat stream with unidentified ordered records, a hidden matching law specifies which conflicting earlier record is current. Symbols are random and remapped. The learner is given an anchor, adjacency, earlier and later equal-token links, and labelled terminal values. It sees no record boundaries, role names, true path or answer position. The unconditional law requires matching one symbol. The other five laws also depend on first, both, either, first without second or exclusive-or matches. Each of 80 independently permuted layouts has all six laws. Results on the six laws share the same layout and cannot be treated as independent replicates.</p>
+<h2 id="reopen-001">REOPEN-001</h2>
+<p>Keep all consistent paths through six steps on the twelve old observations. They were not used at prediction time after the first commitment. When more evidence arrives, filter those paths, require exact equality to exhaustive recomputation, and then choose the cheapest surviving explanation. This tests reopening from a retained archive. No deleted bit of knowledge is reconstructed out of nothing.</p>
+<p>On the unconditional law with 32 additional ambiguous labels, 51 of 80 initially selected paths were contradicted. Every one was recoverable from the archive. Keeping only the best length tier rescued 13. One-edit neighbourhoods of the first winner rescued none. Across all 3,840 new iid tests, the frozen first winner got 1,623, the minimum tier 2,016 and the full archive 3,840. Refit from scratch and fitting only the 32 new labels also got 3,840. New-only fitting could damage earlier observations at small budgets. At one update it retained 845 of 960 old responses. Archive filtering and full refit retained all 960.</p>
+<p>The archive stored 19–67 paths, averaging 38.44 and 328 compact JSON bytes per layout. Across these 80 updates it checked 3,075 paths and 38,407 case visits against 436,880 and 510,684 for refit. Measured filtering took 1.01 ms versus 93.74 ms for fresh enumeration. These figures exclude setting up the observed graph maps. Adding setup changes the comparison to 146.08 versus 252.95 ms. Initial acquisition including setup cost 179.89 ms across layouts. End-to-end savings are far smaller than the search-only ratio. Every ordered survivor list matched exhaustive recomputation across 5,760 paired prefix conditions.</p>
+<h2 id="discover-001">DISCOVER-001</h2>
+<p>When no straight path survived, the learner could form one bounded guarded back-edge. Reachability over executed maps proposes entry, movement and return paths. A stopping tree is learned by intersecting possible stopping positions with the visited positions carrying each answer label. Duplicates create latent credit ambiguity. The first-witness arm pretends the first label occurrence along a proposed walk must have been the right stop. The alternative retains a bit set of possible stops and checks whether the first stop selected by the candidate tree belongs to that set. Both require exact fit and use the same supplied graph language. The structural search limits and lossy pruning assumptions are in the <a href="REVISION.md">protocol</a>.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Training feedback after the first 12 cases</th>
+<th style="text-align: right;">Long exact answers, out of 23,040</th>
+<th style="text-align: right;">Perfect layouts and laws, out of 480</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td style="text-align: right;">4,284</td>
+<td style="text-align: right;">82</td>
+</tr>
+<tr>
+<td>2</td>
+<td style="text-align: right;">5,727</td>
+<td style="text-align: right;">108</td>
+</tr>
+<tr>
+<td>4</td>
+<td style="text-align: right;">9,399</td>
+<td style="text-align: right;">181</td>
+</tr>
+<tr>
+<td>8</td>
+<td style="text-align: right;">15,108</td>
+<td style="text-align: right;">308</td>
+</tr>
+<tr>
+<td>16</td>
+<td style="text-align: right;">20,517</td>
+<td style="text-align: right;">426</td>
+</tr>
+<tr>
+<td>32</td>
+<td style="text-align: right;">22,512</td>
+<td style="text-align: right;">469</td>
+</tr>
+</tbody>
+</table></div>
+<p>These updates draw repeated output symbols from three possibilities. At 32 updates, explanatory alternatives beat first-witness credit by 81.04 percentage points, approximate paired 95% interval 78.11 to 83.98 points. Both first-witness budgets only solved the unconditional task, 3,840 of 23,040. Raising the guard budget tenfold increased their checks to 517,963,762 with zero additional held-out successes. With unique training values both approaches reached 23,040. Thus the evidence favours retaining ambiguous endpoints when labels collide. It does not establish a universal advantage of deeper search.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Same ambiguous training, 32 updates</th>
+<th style="text-align: right;">Correct on longer streams</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full archive only</td>
+<td style="text-align: right;">3,840</td>
+</tr>
+<tr>
+<td>Single predicate level</td>
+<td style="text-align: right;">7,680</td>
+</tr>
+<tr>
+<td>Random order, 2,048 proposal cap</td>
+<td style="text-align: right;">10,176</td>
+</tr>
+<tr>
+<td>Size order, same cap</td>
+<td style="text-align: right;">21,072</td>
+</tr>
+<tr>
+<td>All possible stops, full budget</td>
+<td style="text-align: right;">22,512</td>
+</tr>
+</tbody>
+</table></div>
+<p>The matched cap gave a 47.29-point advantage for size order, approximate paired interval 39.48 to 55.11. The two arms actually screened 796,986 versus 813,112 skeletons, visited 12.57 versus 2.27 million positions and took 3.21 versus 3.03 seconds of search. Equal cap is not equal work. Full search examined 47.68 million skeletons and 131.40 million positions, 6.29 s exclusive of basis, checking and all other arms. Seventeen searches hit a limit. Eleven returned no model, accounting for all 528 misses. Six had provisional solutions. No assertion that unsuccessful programs are mathematically impossible. All 469 deployed winners fit 44/44 training cases. Their mean standalone JSON length was 104 bytes, maximum 150, excluding the common interpreter, bound, alternative archive and search trace.</p>
+<h2 id="what-the-answers-conceal">What the answers conceal</h2>
+<p>At 32 ambiguous updates, the exact output reference matched the label on 22,512 long cases. Only 3,744 had the generator's strict pivot trace. Discounting a leading visit to the final three query positions increased that to 13,200. A straight path cannot have a loop trace, and symmetric predicates can support an equivalent traversal using another pivot. This is diagnostic disagreement, not proof every alternative path is wrong. Identical accuracy persisted on fresh ordinary cases, changed gaps, reordered records and paired value collisions. When fields were relocated, only 2,142 of 23,040 were right, or 9.30%. The model is tied to a schema. On absent matches all 23,040 refused, including the 528 missing models. The 25-group test gave 7,889 positives. Group count is not a count of required loop visits.</p>
+<p>At the selected loop node, 9,336 directed changes returned the prescribed earlier occurrence and 9,336 control lanes stayed fixed. Removing the selected reference produced zero in every edited output lane. The 778 probes ran one downstream node each and restored both value and provenance. Replacing the decisive symbol in the observed input instead changed every available prediction. It yielded the earlier exact reference on 22,504 of 22,512. All 22,512 shams were invariant. Those two input edits ran 99,190 graph nodes across the panel. The order-of-magnitude difference is about invalidation location. A late edit does not price an input change.</p>
+<p>A <a href="AUDIT.md">cold follow-up</a> held every program fixed. All eight missing earlier references in each treatment reappeared at 64 visits. That also recovered every available program on the beyond-bound population. Repeated-value runs used 127,864 total nodes instead of 50,064 and 7.36 versus 3.27 seconds for cold edited execution. These supplemental rescored results do not replace primary scores.</p>
+<p>Sources include <a href="tables/revision/scores.csv">scores</a>, <a href="tables/revision/paired.csv">paired estimates</a>, <a href="tables/revision/cost.csv">work</a>, <a href="tables/revision/diagnostics.json">archive diagnostics</a>, and <a href="runs/audit2/d1.model">rescoring</a>.</p>
+<h1 id="2-can-a-computational-relationship-become-a-reusable-operation">2. Can a computational relationship become a reusable operation?</h1>
+<h2 id="withdrawing-the-same-symbol-links">Withdrawing the same-symbol links</h2>
+<p><a href="DISCOVER.md">DISCOVER-002</a> begins with only left and right motion plus the ability to construct a loop. The constructor takes a step of one or two in either direction, compares two tokens at signed offsets of at most one from the moving and starting references and stops on equality or inequality. That gives 72 possible loops. The learner is given a large hint about useful computations. It must decide which loops and paths to use from terminal symbols only. The candidate is data, never a dedicated implementation of a hidden lookup rule.</p>
+<p>Each of 64 seeds supplies four eight-example source tasks. Each task requires one hidden link and an output displacement. The source curriculum deliberately covers both directions. The observations have opaque symbols, repeated occurrences on both sides and a supplied starting handle. A separate downstream task has up to four successive links in a permuted spatial order. No source program has solved that composition. Target acquisition still gets labelled examples. A proposal may move, apply a loop and use its output as the next input. Every map is executed on Knotrail. Search uses the vectors of resulting references and retains one low-cost program per training vector. Thus two programs which agree on the training rows can still be confused. Every selected program is compiled back to the same graph and checked against the evidence.</p>
+<p>The main intervention on the model occurs <em>between</em> tasks. Keep the union of loops used by the four fitted programs. Remove one loop, starting with the most expensive. Refit every earlier task on the reduced vocabulary. Commit the removal only when every original task still fits. Repeat and verify the final source fits. This is greedy deletion with replay. A term is reusable because it is a callable reference transformation. The earlier task programs are revised. No old answer has to be stored in the downstream program.</p>
+<h2 id="results">Results</h2>
+<p>All 64 source libraries ended with the same two loops alongside L and R. One steps left until the cursor token equals the starting token. The other steps right under the same condition. Each starts one position away and returns the first hit. Missing at a boundary or after 96 visits is an explicit outcome. Independent assessment against a direct enumerator found 7,697/7,697 matching positional effects for each intended direction on all 1,155 canonical equality patterns of lengths 1 through 7. Repeated runs recovered identical code, so there are only 7,697 different position tests per direction. The short-sequence check does not cover the horizon limit.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Four links, 16 labels, longer gaps</th>
+<th style="text-align: right;">Correct references out of 2,048</th>
+<th style="text-align: right;">Exact paths</th>
+<th style="text-align: right;">Perfect layouts out of 64</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Adjacency only</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Random pair of loops</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Two cheapest loops with random ties</td>
+<td style="text-align: right;">416</td>
+<td style="text-align: right;">416</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td>Only the first source task</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>All loops from scratch</td>
+<td style="text-align: right;">224</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">7</td>
+</tr>
+<tr>
+<td>Scratch, unit instruction cost</td>
+<td style="text-align: right;">480</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td>Scratch, 20× proposal budget</td>
+<td style="text-align: right;">1,984</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">62</td>
+</tr>
+<tr>
+<td>Unpruned source union</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">128</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td>Unit-cost source union</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td>Pruned library</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">64</td>
+</tr>
+</tbody>
+</table></div>
+<p>The pruned minus scratch difference was 89.06 percentage points, paired approximate 95% interval 81.20 to 96.93 across seeds. The larger scratch budget reduced the endpoint gap to 3.13 points. Most of this difference at equal budget is an acquisition-efficiency effect. Where the controls found a program, they often got all the answers. Search failure counts against the method. The reference-path metric counts extra scans as departures from the generator, even when they implement the right endpoint.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Target labels</th>
+<th style="text-align: right;">1</th>
+<th style="text-align: right;">2</th>
+<th style="text-align: right;">4</th>
+<th style="text-align: right;">8</th>
+<th style="text-align: right;">16</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Correct long answers out of 2,048</td>
+<td style="text-align: right;">136</td>
+<td style="text-align: right;">253</td>
+<td style="text-align: right;">1,845</td>
+<td style="text-align: right;">2,016</td>
+<td style="text-align: right;">2,048</td>
+</tr>
+<tr>
+<td>Exact complete paths</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">1,824</td>
+<td style="text-align: right;">2,016</td>
+<td style="text-align: right;">2,048</td>
+</tr>
+</tbody>
+</table></div>
+<p>The source cost is 32 labels, not free prior knowledge. All 8,192 fresh long source cases remained correct after pruning and had exact paths. The source union originally had extra variants that shifted the comparison. Training with unit instruction costs could even prefer a contrived comparison loop to two ordinary moves. A high score under that objective can be obtained without the desired representation.</p>
+<p>The pruned four-link programs also hit 2,048/2,048 on each ordinary, touching, wider-block and repeated-filler condition. When the distance between records exceeded the bound they refused all 2,048. The model cannot extrapolate arbitrarily far by virtue of containing a loop. During long tests, 256 internal probes removed a nonterminal scan result. All 4,096 edited live outputs disappeared, 4,096 other lanes held their exact references, and restoration checks passed. The probes ran 1,333 graph nodes in total. Such removals establish use of an intermediate. They alone cannot identify a correct algorithm.</p>
+<h2 id="a-counterexample-to-answer-equivalence">A counterexample to answer equivalence</h2>
+<p>The <a href="ALIAS.md">frozen perturbation study</a> asks whether strict path mismatch has observable consequences. The stipulated extension is nearest equal in the latent direction followed by the latent displacement, with absence propagated. It agrees with the original generator on all 2,048 new unmodified cases. The original data do not uniquely require it. Each pruned four-link expression met a sufficient syntactic criterion for that extension. At each stage it performs the specified unit search, then the specified signed moves. Induction over those stages gives identical reference output or absence on arbitrary rows under the same bounds. The proof applies to these programs and this specification only.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Held-out perturbation</th>
+<th style="text-align: right;">Pruned exact</th>
+<th style="text-align: right;">Unpruned exact</th>
+<th style="text-align: right;">Larger scratch budget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original new cases</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">1,984</td>
+</tr>
+<tr>
+<td>Introduce a matching neighbour at the final origin</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">1,248</td>
+<td style="text-align: right;">1,824</td>
+</tr>
+<tr>
+<td>Unify first and final link symbols</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">1,984</td>
+</tr>
+<tr>
+<td>Replace input by draws from six symbols</td>
+<td style="text-align: right;">2,048</td>
+<td style="text-align: right;">1,521</td>
+<td style="text-align: right;">1,522</td>
+</tr>
+</tbody>
+</table></div>
+<p>The neighbour edit changes the specified result every time. Of the 1,838 cases whose new answer exists, the pruned library got all and the union got 1,038. On random six-symbol rows, 1,597 unpruned payloads looked right while only 1,521 references were right, counting valid absence in both. The contrasting unification row is important. Plenty of interventions would have failed to expose the shortcut. These probes demonstrate a concrete, avoidable generalisation loss under a supplied interpretation of the extended problem.</p>
+<h2 id="cost-and-interpretation">Cost and interpretation</h2>
+<p>The 64 four-link runs after transfer used 41,702 extension attempts versus 756,278 from scratch and 3,130,676 under the enlarged budget. Search-only totals were 7.8 ms, 154.5 ms and 1.00 s. Compiling the 16-example index at four links took 0.86 s for the reduced library and 27.81 s for all candidates. In contrast, all 256 source index builds together took 94.73 s, with another 6.24 s including deletion and replay. The study pays for several comparative arms on the same data. A single new task would not amortise that source investment. The smaller target index had 582 graph nodes versus 20,843 across the full graph batches. The final four-link programs used 583 nodes each on average because 96 visits were actually unrolled. The operation names are local indices and require the accompanying code definitions.</p>
+<p>See <a href="tables/invent/scores.csv">sample counts and scores</a>, <a href="tables/invent/cost.csv">work</a>, <a href="tables/invent/index.csv">index costs</a>, <a href="tables/invent/paired.csv">paired comparisons</a>, <a href="tables/invent/library.csv">dictionary identities</a>, <a href="tables/invent/primitives.csv">finite checks</a>, and <a href="tables/alias/perturb.csv">new counterexamples</a>. NOVELTY-001 below asks how much of this success survives removing all source labels.</p>
+<h3 id="inspect-a-failed-prediction">Inspect a failed prediction</h3>
+<p>Take the first case of seed 410002, starting at occurrence 59. Both models returned occurrence 46. Make the symbol at position 70 identical to the one at 71. Position 71 is the final search origin. The nearest earlier occurrence changes from 44 to 70. Two steps right now lead to 72.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Frozen graph</th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pruned</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">72</td>
+<td>Tests the position just reached, then moves right twice</td>
+</tr>
+<tr>
+<td>Unpruned</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">46</td>
+<td>Steps left and tests one place further left. The first comparison is at 69, skipping 70. It stops at 45 on evidence from 44, then moves right once</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="runs/witness/case.model">Raw graph traces</a> contain this case and two preceding controls. The traces are one-based positions, with 0 denoting absence. They are measured by executing prefixes of the actual programs on the same input. This worked example was selected to explain a failure. The full perturbation table above estimates how often it occurs.</p>
+<section class="examples"><h3>Inspect three saved traces</h3><p>Each step shows the operation index and resulting occurrence. A missing result is ∅. Symbols are numbered by first appearance in the original case. Both views use that numbering. Nothing is re-predicted by this page.</p><details class="witness"><summary>Seed 410002 · edited outputs 72 and 46</summary>
+    <p>Start at 59. Change <b>position 70</b> from s64 to s1, matching position 71. The orange cell is the edit. Blue marks the origin of the final search and green marks the expected answer when distinct.</p><h4>Original · expected occurrence 46</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 59</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 3</small> → 30</span> <span class="item"><small>op 1</small> → 31</span> <span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 0</small> → 14</span> <span class="item"><small>op 5</small> → 72</span> <span class="item"><small>op 0</small> → 71</span> <span class="item"><small>op 3</small> → 44</span> <span class="item"><small>op 1</small> → 45</span> <span class="item"><small>op 1</small> → 46</span></td><td class="agrees">46 · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 7</small> → 31</span> <span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 0</small> → 14</span> <span class="item"><small>op 21</small> → 71</span> <span class="item"><small>op 7</small> → 45</span> <span class="item"><small>op 1</small> → 46</span></td><td class="agrees">46 · agrees</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 78 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s12</span><span class="cell "><small>13</small>s13</span><span class="cell "><small>14</small>s3</span><span class="cell "><small>15</small>s14</span><span class="cell "><small>16</small>s4</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s24</span><span class="cell "><small>27</small>s25</span><span class="cell "><small>28</small>s26</span><span class="cell "><small>29</small>s27</span><span class="cell "><small>30</small>s2</span><span class="cell "><small>31</small>s4</span><span class="cell "><small>32</small>s28</span><span class="cell "><small>33</small>s29</span><span class="cell "><small>34</small>s30</span><span class="cell "><small>35</small>s31</span><span class="cell "><small>36</small>s32</span><span class="cell "><small>37</small>s33</span><span class="cell "><small>38</small>s34</span><span class="cell "><small>39</small>s35</span><span class="cell "><small>40</small>s36</span><span class="cell "><small>41</small>s37</span><span class="cell "><small>42</small>s38</span><span class="cell "><small>43</small>s39</span><span class="cell "><small>44</small>s1</span><span class="cell "><small>45</small>s40</span><span class="cell result"><small>46</small>s41</span><span class="cell "><small>47</small>s42</span><span class="cell "><small>48</small>s43</span><span class="cell "><small>49</small>s44</span><span class="cell "><small>50</small>s45</span><span class="cell "><small>51</small>s46</span><span class="cell "><small>52</small>s47</span><span class="cell "><small>53</small>s48</span><span class="cell "><small>54</small>s49</span><span class="cell "><small>55</small>s50</span><span class="cell "><small>56</small>s51</span><span class="cell "><small>57</small>s52</span><span class="cell "><small>58</small>s53</span><span class="cell "><small>59</small>s2</span><span class="cell "><small>60</small>s54</span><span class="cell "><small>61</small>s55</span><span class="cell "><small>62</small>s56</span><span class="cell "><small>63</small>s57</span><span class="cell "><small>64</small>s58</span><span class="cell "><small>65</small>s59</span><span class="cell "><small>66</small>s60</span><span class="cell "><small>67</small>s61</span><span class="cell "><small>68</small>s62</span><span class="cell "><small>69</small>s63</span><span class="cell edit"><small>70</small>s64</span><span class="cell pivot"><small>71</small>s1</span><span class="cell "><small>72</small>s3</span><span class="cell "><small>73</small>s65</span><span class="cell "><small>74</small>s66</span><span class="cell "><small>75</small>s2</span><span class="cell "><small>76</small>s4</span><span class="cell "><small>77</small>s3</span><span class="cell "><small>78</small>s1</span></div></details><h4>After edit · expected occurrence 72</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 59</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 3</small> → 30</span> <span class="item"><small>op 1</small> → 31</span> <span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 0</small> → 14</span> <span class="item"><small>op 5</small> → 72</span> <span class="item"><small>op 0</small> → 71</span> <span class="item"><small>op 3</small> → 70</span> <span class="item"><small>op 1</small> → 71</span> <span class="item"><small>op 1</small> → 72</span></td><td class="agrees">72 · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 7</small> → 31</span> <span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 0</small> → 14</span> <span class="item"><small>op 21</small> → 71</span> <span class="item"><small>op 7</small> → 45</span> <span class="item"><small>op 1</small> → 46</span></td><td class="differs">46 · differs</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 78 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s12</span><span class="cell "><small>13</small>s13</span><span class="cell "><small>14</small>s3</span><span class="cell "><small>15</small>s14</span><span class="cell "><small>16</small>s4</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s24</span><span class="cell "><small>27</small>s25</span><span class="cell "><small>28</small>s26</span><span class="cell "><small>29</small>s27</span><span class="cell "><small>30</small>s2</span><span class="cell "><small>31</small>s4</span><span class="cell "><small>32</small>s28</span><span class="cell "><small>33</small>s29</span><span class="cell "><small>34</small>s30</span><span class="cell "><small>35</small>s31</span><span class="cell "><small>36</small>s32</span><span class="cell "><small>37</small>s33</span><span class="cell "><small>38</small>s34</span><span class="cell "><small>39</small>s35</span><span class="cell "><small>40</small>s36</span><span class="cell "><small>41</small>s37</span><span class="cell "><small>42</small>s38</span><span class="cell "><small>43</small>s39</span><span class="cell "><small>44</small>s1</span><span class="cell "><small>45</small>s40</span><span class="cell "><small>46</small>s41</span><span class="cell "><small>47</small>s42</span><span class="cell "><small>48</small>s43</span><span class="cell "><small>49</small>s44</span><span class="cell "><small>50</small>s45</span><span class="cell "><small>51</small>s46</span><span class="cell "><small>52</small>s47</span><span class="cell "><small>53</small>s48</span><span class="cell "><small>54</small>s49</span><span class="cell "><small>55</small>s50</span><span class="cell "><small>56</small>s51</span><span class="cell "><small>57</small>s52</span><span class="cell "><small>58</small>s53</span><span class="cell "><small>59</small>s2</span><span class="cell "><small>60</small>s54</span><span class="cell "><small>61</small>s55</span><span class="cell "><small>62</small>s56</span><span class="cell "><small>63</small>s57</span><span class="cell "><small>64</small>s58</span><span class="cell "><small>65</small>s59</span><span class="cell "><small>66</small>s60</span><span class="cell "><small>67</small>s61</span><span class="cell "><small>68</small>s62</span><span class="cell "><small>69</small>s63</span><span class="cell edit"><small>70</small>s1</span><span class="cell pivot"><small>71</small>s1</span><span class="cell result"><small>72</small>s3</span><span class="cell "><small>73</small>s65</span><span class="cell "><small>74</small>s66</span><span class="cell "><small>75</small>s2</span><span class="cell "><small>76</small>s4</span><span class="cell "><small>77</small>s3</span><span class="cell "><small>78</small>s1</span></div></details></details><details class="witness"><summary>Seed 410001 · edited outputs 52 and 52</summary>
+    <p>Start at 30. Change <b>position 53</b> from s49 to s3, matching position 54. The orange cell is the edit. Blue marks the origin of the final search and green marks the expected answer when distinct.</p><h4>Original · expected occurrence 43</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 30</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 5</small> → 70</span> <span class="item"><small>op 0</small> → 69</span> <span class="item"><small>op 3</small> → 55</span> <span class="item"><small>op 0</small> → 54</span> <span class="item"><small>op 3</small> → 44</span> <span class="item"><small>op 0</small> → 43</span></td><td class="agrees">43 · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 21</small> → 69</span> <span class="item"><small>op 3</small> → 55</span> <span class="item"><small>op 0</small> → 54</span> <span class="item"><small>op 3</small> → 44</span> <span class="item"><small>op 0</small> → 43</span></td><td class="agrees">43 · agrees</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 76 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s12</span><span class="cell "><small>13</small>s13</span><span class="cell "><small>14</small>s14</span><span class="cell "><small>15</small>s4</span><span class="cell "><small>16</small>s1</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s24</span><span class="cell "><small>27</small>s25</span><span class="cell "><small>28</small>s26</span><span class="cell "><small>29</small>s27</span><span class="cell "><small>30</small>s1</span><span class="cell "><small>31</small>s28</span><span class="cell "><small>32</small>s29</span><span class="cell "><small>33</small>s30</span><span class="cell "><small>34</small>s31</span><span class="cell "><small>35</small>s32</span><span class="cell "><small>36</small>s33</span><span class="cell "><small>37</small>s34</span><span class="cell "><small>38</small>s35</span><span class="cell "><small>39</small>s36</span><span class="cell "><small>40</small>s37</span><span class="cell "><small>41</small>s38</span><span class="cell "><small>42</small>s39</span><span class="cell result"><small>43</small>s40</span><span class="cell "><small>44</small>s3</span><span class="cell "><small>45</small>s41</span><span class="cell "><small>46</small>s42</span><span class="cell "><small>47</small>s43</span><span class="cell "><small>48</small>s44</span><span class="cell "><small>49</small>s45</span><span class="cell "><small>50</small>s46</span><span class="cell "><small>51</small>s47</span><span class="cell "><small>52</small>s48</span><span class="cell edit"><small>53</small>s49</span><span class="cell pivot"><small>54</small>s3</span><span class="cell "><small>55</small>s2</span><span class="cell "><small>56</small>s50</span><span class="cell "><small>57</small>s51</span><span class="cell "><small>58</small>s52</span><span class="cell "><small>59</small>s53</span><span class="cell "><small>60</small>s54</span><span class="cell "><small>61</small>s55</span><span class="cell "><small>62</small>s56</span><span class="cell "><small>63</small>s57</span><span class="cell "><small>64</small>s58</span><span class="cell "><small>65</small>s59</span><span class="cell "><small>66</small>s60</span><span class="cell "><small>67</small>s61</span><span class="cell "><small>68</small>s62</span><span class="cell "><small>69</small>s2</span><span class="cell "><small>70</small>s4</span><span class="cell "><small>71</small>s63</span><span class="cell "><small>72</small>s64</span><span class="cell "><small>73</small>s4</span><span class="cell "><small>74</small>s1</span><span class="cell "><small>75</small>s3</span><span class="cell "><small>76</small>s2</span></div></details><h4>After edit · expected occurrence 52</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 30</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 5</small> → 70</span> <span class="item"><small>op 0</small> → 69</span> <span class="item"><small>op 3</small> → 55</span> <span class="item"><small>op 0</small> → 54</span> <span class="item"><small>op 3</small> → 53</span> <span class="item"><small>op 0</small> → 52</span></td><td class="agrees">52 · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 3</small> → 16</span> <span class="item"><small>op 0</small> → 15</span> <span class="item"><small>op 21</small> → 69</span> <span class="item"><small>op 3</small> → 55</span> <span class="item"><small>op 0</small> → 54</span> <span class="item"><small>op 3</small> → 53</span> <span class="item"><small>op 0</small> → 52</span></td><td class="agrees">52 · agrees</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 76 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s12</span><span class="cell "><small>13</small>s13</span><span class="cell "><small>14</small>s14</span><span class="cell "><small>15</small>s4</span><span class="cell "><small>16</small>s1</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s24</span><span class="cell "><small>27</small>s25</span><span class="cell "><small>28</small>s26</span><span class="cell "><small>29</small>s27</span><span class="cell "><small>30</small>s1</span><span class="cell "><small>31</small>s28</span><span class="cell "><small>32</small>s29</span><span class="cell "><small>33</small>s30</span><span class="cell "><small>34</small>s31</span><span class="cell "><small>35</small>s32</span><span class="cell "><small>36</small>s33</span><span class="cell "><small>37</small>s34</span><span class="cell "><small>38</small>s35</span><span class="cell "><small>39</small>s36</span><span class="cell "><small>40</small>s37</span><span class="cell "><small>41</small>s38</span><span class="cell "><small>42</small>s39</span><span class="cell "><small>43</small>s40</span><span class="cell "><small>44</small>s3</span><span class="cell "><small>45</small>s41</span><span class="cell "><small>46</small>s42</span><span class="cell "><small>47</small>s43</span><span class="cell "><small>48</small>s44</span><span class="cell "><small>49</small>s45</span><span class="cell "><small>50</small>s46</span><span class="cell "><small>51</small>s47</span><span class="cell result"><small>52</small>s48</span><span class="cell edit"><small>53</small>s3</span><span class="cell pivot"><small>54</small>s3</span><span class="cell "><small>55</small>s2</span><span class="cell "><small>56</small>s50</span><span class="cell "><small>57</small>s51</span><span class="cell "><small>58</small>s52</span><span class="cell "><small>59</small>s53</span><span class="cell "><small>60</small>s54</span><span class="cell "><small>61</small>s55</span><span class="cell "><small>62</small>s56</span><span class="cell "><small>63</small>s57</span><span class="cell "><small>64</small>s58</span><span class="cell "><small>65</small>s59</span><span class="cell "><small>66</small>s60</span><span class="cell "><small>67</small>s61</span><span class="cell "><small>68</small>s62</span><span class="cell "><small>69</small>s2</span><span class="cell "><small>70</small>s4</span><span class="cell "><small>71</small>s63</span><span class="cell "><small>72</small>s64</span><span class="cell "><small>73</small>s4</span><span class="cell "><small>74</small>s1</span><span class="cell "><small>75</small>s3</span><span class="cell "><small>76</small>s2</span></div></details></details><details class="witness"><summary>Seed 410000 · edited outputs ∅ and ∅</summary>
+    <p>Start at 26. Change <b>position 52</b> from s2 to s4, matching position 51. The orange cell is the edit. Blue marks the origin of the final search and green marks the expected answer when distinct.</p><h4>Original · expected occurrence 61</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 26</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 5</small> → 40</span> <span class="item"><small>op 0</small> → 39</span> <span class="item"><small>op 3</small> → 13</span> <span class="item"><small>op 0</small> → 12</span> <span class="item"><small>op 5</small> → 52</span> <span class="item"><small>op 0</small> → 51</span> <span class="item"><small>op 5</small> → 63</span> <span class="item"><small>op 0</small> → 62</span> <span class="item"><small>op 0</small> → 61</span></td><td class="agrees">61 · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 21</small> → 39</span> <span class="item"><small>op 3</small> → 13</span> <span class="item"><small>op 0</small> → 12</span> <span class="item"><small>op 21</small> → 51</span> <span class="item"><small>op 21</small> → 62</span> <span class="item"><small>op 0</small> → 61</span></td><td class="agrees">61 · agrees</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 69 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s2</span><span class="cell "><small>13</small>s1</span><span class="cell "><small>14</small>s12</span><span class="cell "><small>15</small>s13</span><span class="cell "><small>16</small>s14</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s3</span><span class="cell "><small>27</small>s24</span><span class="cell "><small>28</small>s25</span><span class="cell "><small>29</small>s26</span><span class="cell "><small>30</small>s27</span><span class="cell "><small>31</small>s28</span><span class="cell "><small>32</small>s29</span><span class="cell "><small>33</small>s30</span><span class="cell "><small>34</small>s31</span><span class="cell "><small>35</small>s32</span><span class="cell "><small>36</small>s33</span><span class="cell "><small>37</small>s34</span><span class="cell "><small>38</small>s35</span><span class="cell "><small>39</small>s1</span><span class="cell "><small>40</small>s3</span><span class="cell "><small>41</small>s36</span><span class="cell "><small>42</small>s37</span><span class="cell "><small>43</small>s38</span><span class="cell "><small>44</small>s39</span><span class="cell "><small>45</small>s40</span><span class="cell "><small>46</small>s41</span><span class="cell "><small>47</small>s42</span><span class="cell "><small>48</small>s43</span><span class="cell "><small>49</small>s44</span><span class="cell "><small>50</small>s45</span><span class="cell pivot"><small>51</small>s4</span><span class="cell edit"><small>52</small>s2</span><span class="cell "><small>53</small>s46</span><span class="cell "><small>54</small>s47</span><span class="cell "><small>55</small>s48</span><span class="cell "><small>56</small>s49</span><span class="cell "><small>57</small>s50</span><span class="cell "><small>58</small>s51</span><span class="cell "><small>59</small>s52</span><span class="cell "><small>60</small>s53</span><span class="cell result"><small>61</small>s54</span><span class="cell "><small>62</small>s55</span><span class="cell "><small>63</small>s4</span><span class="cell "><small>64</small>s56</span><span class="cell "><small>65</small>s57</span><span class="cell "><small>66</small>s1</span><span class="cell "><small>67</small>s2</span><span class="cell "><small>68</small>s4</span><span class="cell "><small>69</small>s3</span></div></details><h4>After edit · expected occurrence ∅</h4>
+        <div class="scroll"><table class="trace"><thead><tr><th>Graph</th><th>Operation → position reached from 26</th><th>Output</th></tr></thead><tbody><tr><td>Pruned</td><td><span class="item"><small>op 5</small> → 40</span> <span class="item"><small>op 0</small> → 39</span> <span class="item"><small>op 3</small> → 13</span> <span class="item"><small>op 0</small> → 12</span> <span class="item"><small>op 5</small> → 67</span> <span class="item"><small>op 0</small> → 66</span> <span class="item"><small>op 5</small> → ∅</span> <span class="item"><small>op 0</small> → ∅</span> <span class="item"><small>op 0</small> → ∅</span></td><td class="agrees">∅ · agrees</td></tr><tr><td>Unpruned</td><td><span class="item"><small>op 21</small> → 39</span> <span class="item"><small>op 3</small> → 13</span> <span class="item"><small>op 0</small> → 12</span> <span class="item"><small>op 21</small> → 66</span> <span class="item"><small>op 21</small> → ∅</span> <span class="item"><small>op 0</small> → ∅</span></td><td class="agrees">∅ · agrees</td></tr></tbody></table></div>
+        <details class="words"><summary>Inspect 69 symbols in order</summary><div class="symbols"><span class="cell "><small>1</small>s1</span><span class="cell "><small>2</small>s2</span><span class="cell "><small>3</small>s3</span><span class="cell "><small>4</small>s4</span><span class="cell "><small>5</small>s5</span><span class="cell "><small>6</small>s6</span><span class="cell "><small>7</small>s7</span><span class="cell "><small>8</small>s8</span><span class="cell "><small>9</small>s9</span><span class="cell "><small>10</small>s10</span><span class="cell "><small>11</small>s11</span><span class="cell "><small>12</small>s2</span><span class="cell "><small>13</small>s1</span><span class="cell "><small>14</small>s12</span><span class="cell "><small>15</small>s13</span><span class="cell "><small>16</small>s14</span><span class="cell "><small>17</small>s15</span><span class="cell "><small>18</small>s16</span><span class="cell "><small>19</small>s17</span><span class="cell "><small>20</small>s18</span><span class="cell "><small>21</small>s19</span><span class="cell "><small>22</small>s20</span><span class="cell "><small>23</small>s21</span><span class="cell "><small>24</small>s22</span><span class="cell "><small>25</small>s23</span><span class="cell "><small>26</small>s3</span><span class="cell "><small>27</small>s24</span><span class="cell "><small>28</small>s25</span><span class="cell "><small>29</small>s26</span><span class="cell "><small>30</small>s27</span><span class="cell "><small>31</small>s28</span><span class="cell "><small>32</small>s29</span><span class="cell "><small>33</small>s30</span><span class="cell "><small>34</small>s31</span><span class="cell "><small>35</small>s32</span><span class="cell "><small>36</small>s33</span><span class="cell "><small>37</small>s34</span><span class="cell "><small>38</small>s35</span><span class="cell "><small>39</small>s1</span><span class="cell "><small>40</small>s3</span><span class="cell "><small>41</small>s36</span><span class="cell "><small>42</small>s37</span><span class="cell "><small>43</small>s38</span><span class="cell "><small>44</small>s39</span><span class="cell "><small>45</small>s40</span><span class="cell "><small>46</small>s41</span><span class="cell "><small>47</small>s42</span><span class="cell "><small>48</small>s43</span><span class="cell "><small>49</small>s44</span><span class="cell "><small>50</small>s45</span><span class="cell pivot"><small>51</small>s4</span><span class="cell edit"><small>52</small>s4</span><span class="cell "><small>53</small>s46</span><span class="cell "><small>54</small>s47</span><span class="cell "><small>55</small>s48</span><span class="cell "><small>56</small>s49</span><span class="cell "><small>57</small>s50</span><span class="cell "><small>58</small>s51</span><span class="cell "><small>59</small>s52</span><span class="cell "><small>60</small>s53</span><span class="cell "><small>61</small>s54</span><span class="cell "><small>62</small>s55</span><span class="cell "><small>63</small>s4</span><span class="cell "><small>64</small>s56</span><span class="cell "><small>65</small>s57</span><span class="cell "><small>66</small>s1</span><span class="cell "><small>67</small>s2</span><span class="cell "><small>68</small>s4</span><span class="cell "><small>69</small>s3</span></div></details></details><p>0 moves left and 1 moves right. 3 and 5 scan left and right for the first equal token. 7 and 21 move left and right respectively and test one position farther in the direction of travel.</p></section>
+
+<h1 id="3-did-the-source-labels-actually-teach-the-rule">3. Did the source labels actually teach the rule?</h1>
+<h2 id="novelty-001">NOVELTY-001</h2>
+<p>The two operations retained in Chapter 2 are exceptionally cheap under the supplied grammar. On sparse observations the cheapest inequality loops often behave exactly like plain movement. Rejecting redundant maps might leave just the useful pair without any labelled source experience. To test that explanation, we used 40 fresh layouts, retained the two-slot budget and changed what was available to the dictionary selector. The downstream learner still got 16 labelled examples. No prior evaluation answer was used in selecting a dictionary.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Source policy</th>
+<th style="text-align: right;">Recovered the same pair, out of 40</th>
+<th style="text-align: right;">Correct longer four-link references, out of 1,280</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Labelled source tasks, deletion with replay</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+<tr>
+<td>Choose two cheapest, random ties</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">192</td>
+</tr>
+<tr>
+<td>Keep all four cheapest</td>
+<td style="text-align: right;">Larger vocabulary</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+<tr>
+<td>Remove duplicate effects on sparse observations, no labels</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+<tr>
+<td>Same filter on all positions with repeated filler</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">192</td>
+</tr>
+<tr>
+<td>Maximise map diversity on unrelated random sequences</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+<tr>
+<td>Same diversity test when every symbol is doubled</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Labelled source tasks with repeated filler</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+</tbody>
+</table></div>
+<p>All six cheap pairs were evaluated separately. Only one transferred perfectly. On sparse inputs a modest prior reliably finds it. Even unrelated eight-symbol streams sufficed with a farthest-first rule measuring Hamming distances to retained maps, absence and identity. In the doubled condition the map statistics changed enough to undo this effect. Computationally, filtering had to access the candidate maps. There was no reduction in the charged full compilation budget.</p>
+<p><strong>The earlier success cannot establish a need for supervised source learning.</strong> The language, cheap operations, two-slot choice, layouts and downstream supervision already explain a great deal. This negative result motivates an information test.</p>
+<p><a href="NOVELTY.md">Design</a> · <a href="tables/novel/match.csv">Selected identities</a> · <a href="tables/novel/scores.csv">Transfer</a></p>
+<h2 id="twins-001">TWINS-001</h2>
+<p>Construct two explanations for the same stream. One accepts the nearest equal symbol in the given direction. The other accepts the nearest such symbol an even number of positions away. Each movement is followed by a learned shift to a neighbour on the four-link target. The distributions include a nearer opposite-parity rival with probability 0.55 per opportunity. Both trajectories are built into the same stream. The learner gets neither parity annotations nor the sought direction. Each pair uses exactly the same visible input and starting positions. Only the observed terminal labels can distinguish the meanings.</p>
+<p>Each source library is learned separately from four tasks of twelve labels. The experimenter supplies which source to associate with each target. Of the 1,152 source label pairs, 610 differed. Every seed acquired the unit pair for one meaning and the double-step pair for the other. Both magnitudes are possible in the supplied language. On 3,072 new source requests per meaning, both got every reference and exit trajectory right.</p>
+<p>Now give the learner a task with four links in a new order. In the <strong>ambiguous training</strong> group even the 16 target labels are identical within each pair because nearer rivals are absent throughout target training. In the <strong>informative training</strong> group nearer rivals occur normally. Both are assessed on the same 768 paired standard test inputs, 32 in each of 24 layouts. The total is 1,536 requests. No evaluation answer changes the trained programs.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Available operations</th>
+<th style="text-align: right;">Ambiguous target training</th>
+<th style="text-align: right;">Informative target training</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Movement alone</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Original 72 loops and movement, capped search</td>
+<td style="text-align: right;">789</td>
+<td style="text-align: right;">800</td>
+</tr>
+<tr>
+<td>Entire cheapest tier</td>
+<td style="text-align: right;">789</td>
+<td style="text-align: right;">768</td>
+</tr>
+<tr>
+<td>All cheapest in each stride length</td>
+<td style="text-align: right;">789</td>
+<td style="text-align: right;">1,536</td>
+</tr>
+<tr>
+<td>Union of both learned libraries</td>
+<td style="text-align: right;">789</td>
+<td style="text-align: right;">1,536</td>
+</tr>
+<tr>
+<td>Other twin's learned library</td>
+<td style="text-align: right;">42</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Matched learned library</td>
+<td style="text-align: right;"><strong>1,536</strong></td>
+<td style="text-align: right;"><strong>1,536</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>The distinction between the two swap tests matters. With informative training the wrong library never fit the 16 observations. With ambiguous training <strong>all 48 swapped fits passed training</strong>. Swapping matched libraries reproduced the other twin's answer reference on every test input, including the two target-label budgets. It was a reliably directed error, not just a broken model. With no nearer rivals, both readings agree. When every opportunity had a nearer rival, all swapped answers failed, while all matched answers and exit trajectories remained exact.</p>
+<h3 id="a-bound-independent-of-search-quality">A bound independent of search quality</h3>
+<p>The meanings agree on 21 and disagree on 747 of the 768 standard test inputs. A system with identical evidence and one prediction per input can get at most two credits on each agreeing pair and one elsewhere. The ceiling is therefore <strong>2 × 21 + 747 = 789</strong>. Randomising without a signal about the intended meaning cannot raise that ceiling in expectation. Several fixed methods attain it. On the ambiguous group, the paired gain over the fixed cost-per-stride vocabulary is 48.63 percentage points, approximate 95% interval 47.76 to 49.50 across layouts. Over swapping, the gain is 97.27 points, interval 95.52 to 99.01. These are constructed tasks with a controlled information difference.</p>
+<p>The learned library gives the downstream search a route for using earlier evidence. It spends 48 extra labels per meaning to do so. It reused the right four-link computation even with four target labels. At sixteen, the matched ambiguous fits tried 12,378 total extensions versus 30,114 for the fixed cost-per-stride vocabulary. Erasing each nonterminal loop result on alternate rows removed all 3,072 live responses under intervention and preserved 3,072 controls. These are repeated interventions on the same 1,536 requests.</p>
+<p>A single supplied bit identifying the correct source interpretation would also resolve the ambiguity if both algorithms and their alignment were provided. The learner has not autonomously identified when two tasks share a law. The experiment demonstrates that source feedback changed the acquired executable library and that the change caused an otherwise unattainable result <strong>given the matched routing</strong>. With distinguishing target examples, the inexpensive fixed vocabulary is just as accurate.</p>
+<p><a href="TWINS.md">Paired design</a> · <a href="tables/twins/silent/scores.csv">Ambiguous training</a> · <a href="tables/twins/twins/scores.csv">Informative training</a> · <a href="tables/twins/silent/cost.csv">Fits and effort</a> · <a href="tables/twins/silent/paired.csv">Paired estimates</a> · <a href="verify_twins.py">Program and swap checks</a></p>
+<h1 id="4-revising-a-representation-and-paying-for-it">4. Revising a representation and paying for it</h1>
+<h2 id="rewire-001">REWIRE-001</h2>
+<p>A loop learned in development uses its argument twice. The same occurrence tells it where to start and which symbol to compare with. A serial chain cannot directly express “continue from here using the value found over there.” This experiment exposes the second dependency as a separate input. Splitting this wire is a researcher-supplied edit. The learner has to decide when to use it, where both inputs come from, which loop to apply and how to compose the output. It can point the second input at the result of another computation.</p>
+<p>There are four tasks per seed. One needs a single lookup. Two require successively using different symbols from a query. In the most interesting condition the required last key is itself addressed relative to the first retrieval. Sequences contain no field or record delimiters. Six easy initial examples suppress rivals and permit an accidental shortcut. Add examples with competing matches and replay the earlier labels. The search enumerates trees of up to 12 constructors, retaining a cheapest expression per vector of training references and sharing repeated expressions in the deployed graph. The library is from development seed 9000. The generator, tested separately, supplies hidden layouts and can score addresses without exposing them to synthesis.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Permission given to the learner</th>
+<th style="text-align: right;">Correct longer-stream references after 12 updates, out of 6,144</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Keep the first fit</td>
+<td style="text-align: right;">1,790</td>
+</tr>
+<tr>
+<td>Refit with the two uses still tied</td>
+<td style="text-align: right;">1,536</td>
+</tr>
+<tr>
+<td>Permit one split</td>
+<td style="text-align: right;">3,132</td>
+</tr>
+<tr>
+<td>Keys may only be simple movements from the query</td>
+<td style="text-align: right;">4,595</td>
+</tr>
+<tr>
+<td>Try tied, expand on failure</td>
+<td style="text-align: right;">6,131</td>
+</tr>
+<tr>
+<td>Immediately permit independent operands</td>
+<td style="text-align: right;">6,131</td>
+</tr>
+</tbody>
+</table></div>
+<p>Revision rose from 4,701 at one update to 5,650 at three, 5,956 at six and 6,131 at twelve. It expanded in 144/192 final fits. All 192 fit the complete 18 examples. The derived-key condition reached 1,536/1,536 across 48 layouts. Movement-only keys scored zero there. Keeping the first fit scored 239. Every longer-stream miss was in one triple-query layout, seed 730024. Its training shortcut survived 18 examples. The earlier ten-constructor pilot also failed a layout where an eleven-constructor expression later fit. An apparent missing operation can be an inadequate search bound.</p>
+<p>At 96 deployed split sites in the derived condition, deleting the newly supplied key removed all 1,536 targeted responses, with all 1,536 control responses unchanged. Cutting an input causes loss of a dependent result. A stronger test modifies the observation itself. Removing the final matched symbol gave the stipulated next match in 1,469 cases and absence in 67, all correct. The reference came from the graph while the acceptable effect of removal was set by the researcher.</p>
+<p>The conditional expansion policy gave <strong>no advantage</strong> over immediate permission here. It tried 383,284 extensions versus 318,360 and spent 0.429 versus 0.384 seconds on search. Both arms received the same precomputed tables. The full comparison paid 310.66 seconds to materialise 12,862,877 ordered pairs. A production implementation would have to control that cost before claiming an efficient revision strategy. At query time the chosen graph needs only the selected operands.</p>
+<p><a href="PORTS.md">Design and constraints</a> · <a href="tables/ports/scores.csv">Correctness, removals and sites</a> · <a href="tables/ports/cost.csv">Discovery work</a></p>
+<h2 id="square-001">SQUARE-001</h2>
+<p>The expensive step prompted a separate engineering test. For a fixed comparison input, construct a one-step map that leaves a successful position unchanged and advances an unsuccessful one. Make absence absorbing too. Apply the entry movement once. Compose powers of the transition to cover exactly the remaining visit budget, then check whether the final position really passes. Induction on the number of transitions gives the first qualifying occurrence within budget, including at the last allowed visit. Each squaring doubles the number of transitions represented. The number of graph compositions grows logarithmically in the visit bound.</p>
+<p>On all 192 earlier populations at 112 visits, the two schedules agreed at 26,562,206 unary and pair positions and on 4,608 fit decisions. Across these builds, 1,820,160 graph nodes became 59,904. Measured table construction fell from 170.05 to 7.95 seconds, <strong>21.38×</strong>. In a second process the comparison was 102.48 to 4.63 seconds, <strong>22.14×</strong>. All 192 comparisons favoured powers in both passes. These are within-run comparisons with varied order. The separate 310.66-second figure above includes different concurrent load. In a further randomized test over six programs per seed and nine horizons, all maps agreed. With only one visit, just 4/16 first-pass comparisons favoured powers, with a median ratio of 0.92×.</p>
+<p>This is a supplied optimisation for pure deterministic transitions on an immutable input. It preserves the terminal map. Individual visit nodes, their costs and their edit surfaces disappear. Keep the original graph for causal tracing or replay at a particular visit. The number of within-row pairs is still quadratic. Avoid turning this disposable index into a second model representation.</p>
+<p><a href="SQUARE.md">Proof scope and benchmarks</a> · <a href="tables/power/times.csv">Paired replays</a> · <a href="tables/square/times.csv">Random programs</a></p>
+<h1 id="5-what-can-the-graph-safely-forget">5. What can the graph safely forget?</h1>
+<h2 id="share-001">SHARE-001</h2>
+<p>The original result on 4,096 histories assumed a known continuation. Here a freshly learned program decides which competing record to read. Twelve uncertain occurrences each admit two symbols, producing the same number of alternatives. A history is still addressable by its 12 choices. The question is how often the graph can reuse a particular result. The number of representative evaluations is a different quantity from the number of graph states or the bytes required to store the histories.</p>
+<p>In 24 paired seeds times six laws, all 144 programs fit their 52 labelled observations. One training ambiguity set then provides the learner with 64 complete random histories. From each, flip one choice at a time and measure whether the answer reference changes. Rank choices by this impact. A passive policy instead uses associations with the output of 832 independent histories, matching the 64 × 13 active evaluations. Freeze priorities before testing a fresh ambiguity set. No teacher answers are used to rank.</p>
+<p>A separate, supplied rule checks whether the exact computation at a representative can be reused. It fixes variable positions needed along the realised path, including any that might introduce a nearer match. The other values may vary independently within their stated two-value domains. If a required bit is still free, split on one such bit and run the opposite child. Induction over the actual graph dependencies establishes invariance for the named output. Ranking affects the work required. It cannot authorise deletion.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Schedule on ordinary held-out histories</th>
+<th style="text-align: right;">Lanes evaluated</th>
+<th style="text-align: right;">Incorrect references</th>
+<th style="text-align: right;">Execution with checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unshared</td>
+<td style="text-align: right;">589,824</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">24.93 s</td>
+</tr>
+<tr>
+<td>Certified, physically first</td>
+<td style="text-align: right;">51,393</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">5.91 s</td>
+</tr>
+<tr>
+<td>Certified, random</td>
+<td style="text-align: right;">32,592</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">4.74 s</td>
+</tr>
+<tr>
+<td>Certified, flip impact</td>
+<td style="text-align: right;">25,440</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">4.71 s</td>
+</tr>
+<tr>
+<td>Certified, passive associations</td>
+<td style="text-align: right;">23,020</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">4.11 s</td>
+</tr>
+<tr>
+<td>Certified, physically last</td>
+<td style="text-align: right;">21,474</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">3.96 s</td>
+</tr>
+<tr>
+<td>Trust the observed impact mask alone</td>
+<td style="text-align: right;">397,696</td>
+<td style="text-align: right;">125</td>
+<td style="text-align: right;">21.08 s</td>
+</tr>
+</tbody>
+</table></div>
+<p>The exhaustive run supplies the reference answer of each frozen program. These are execution parity results, independent of whether the program learned the hidden law. The active policy reduced lanes by 23.2× and wall time by 5.3×. Learning the ranking itself cost 5.60 s active or 4.70 s passive across these worlds. Both costs exclude the common 2.74 s to acquire the programs. On remapped choices the active order used 31,283 lanes and the passive one 32,920. The difference is too dependent on the layout to recommend a general intervention advantage. Under this remapping, trusting the empirical mask alone lost <strong>95,160</strong> references. A rare dependence can be completely invisible in the sample.</p>
+<h2 id="share-002">SHARE-002</h2>
+<p>A certificate for the latest read cannot justify discarding the alternative histories. In new worlds under the same 144 programs we requested all four prefix versions. Later records were made inert in place to preserve positions, so the experiment concerns eligibility at a fixed layout. Each version has its own read certificate. All four partitions can refer back to the same 12-bit assignment. For example, two groups fixing disjoint sets of choices have a nonempty intersection. When both fix the same choice, they are compatible only if they agree. This allows a later read to refine the previous grouping without rewriting the earlier answer.</p>
+<ul>
+<li>Keeping just the newest representative corrupted 375,593/1,769,472 earlier reference requests, <strong>21.23%</strong>. When the output symbols of the new records were tied, only 280,408 payload errors were visible. Starting with the oldest and collapsing first corrupted 928,632 later references.</li>
+<li>Keeping separate certified partitions used 37,809 graph lanes for 2,359,296 versioned history requests. All agreed with exhaustive execution. Timings were 22.18 s versus 219.45 s on the ordinary set. A materialised intersection would have had 62,943 groups. There were 2,304 distinct answer tuples summed across worlds. Neither figure measures the memory of the actual representation.</li>
+<li>The original domains and assignments are indispensable. The experiment protects only the reads actually certified for these alternatives. It provides no general rule for proving that a past observation can never matter again.</li>
+</ul>
+<p><a href="SHARE.md">Sharing design</a> · <a href="tables/share/train.csv">Training and probes</a> · <a href="tables/share/scores.csv">Orders and costs</a> · <a href="HISTORY.md">Historical design</a> · <a href="tables/history/loss.csv">Collapse losses</a> · <a href="tables/history/product.csv">Product partitions</a></p>
+<h2 id="reopen-002">REOPEN-002</h2>
+<p>Can the same alternatives survive genuine change and noisy observations? On each of 96 stream seeds, 12 initial labels created an archive of paths, followed by 16 unlabelled calibration rows and 96 updates. The learner got no change flags. At each saved snapshot we later asked four fresh distinguishing questions. A switch starts at a random time and reverses later. Noisy streams flip the intended label with probability 0.15, sometimes invisibly. The reported score is correct occurrence out of 36,864 requests per regime, pooled over streams. No test probe updated the model.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Policy</th>
+<th style="text-align: right;">Stable</th>
+<th style="text-align: right;">Stable, noisy</th>
+<th style="text-align: right;">Switch</th>
+<th style="text-align: right;">Switch, noisy</th>
+<th style="text-align: right;">Sustained corruption</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strict deletion</td>
+<td style="text-align: right;">99.83%</td>
+<td style="text-align: right;">8.34%</td>
+<td style="text-align: right;">31.10%</td>
+<td style="text-align: right;">8.19%</td>
+<td style="text-align: right;">31.45%</td>
+</tr>
+<tr>
+<td>Restart on contradiction</td>
+<td style="text-align: right;">99.83%</td>
+<td style="text-align: right;">84.24%</td>
+<td style="text-align: right;">99.15%</td>
+<td style="text-align: right;">83.75%</td>
+<td style="text-align: right;">63.51%</td>
+</tr>
+<tr>
+<td>Cumulative loss</td>
+<td style="text-align: right;">99.83%</td>
+<td style="text-align: right;">99.35%</td>
+<td style="text-align: right;">64.34%</td>
+<td style="text-align: right;">63.78%</td>
+<td style="text-align: right;">85.56%</td>
+</tr>
+<tr>
+<td>Last eight observations</td>
+<td style="text-align: right;">99.83%</td>
+<td style="text-align: right;">96.91%</td>
+<td style="text-align: right;">92.47%</td>
+<td style="text-align: right;">89.81%</td>
+<td style="text-align: right;">63.53%</td>
+</tr>
+<tr>
+<td>Fixed switching rate</td>
+<td style="text-align: right;">99.80%</td>
+<td style="text-align: right;">96.17%</td>
+<td style="text-align: right;">96.33%</td>
+<td style="text-align: right;">91.41%</td>
+<td style="text-align: right;">63.42%</td>
+</tr>
+<tr>
+<td>Mixture of rates</td>
+<td style="text-align: right;">99.88%</td>
+<td style="text-align: right;">98.40%</td>
+<td style="text-align: right;">97.72%</td>
+<td style="text-align: right;">87.96%</td>
+<td style="text-align: right;">64.74%</td>
+</tr>
+</tbody>
+</table></div>
+<p>Fixed share redistributes 1/16 of the mass and uses 0.9 and 0.1 as multiplicative match and mismatch factors. The adaptive policy mixes 16 supplied noise and switching settings and preserves every archived hypothesis. On noisy switches the latter gained 24.18 points over cumulative loss, paired approximate 95% interval 22.33 to 26.04. It trailed the small window by 1.85 points and fixed share by 3.44. The more elaborate policy did not win the primary comparison. A switch estimate is a modelling choice. The weighting factors are heuristic.</p>
+<p>In the last column the law stays put while the labels describe a different law for a sustained interval. The complete evidence stream is identical to the clean switch column. All methods made exactly the same commitments within each pair. In the changed interval the mixture had 12,776 correct references in the switch world and only 620 in its corruption twin, across 13,396 pairs. The two distinct references are mutually exclusive. No policy seeing only those observations can do better than half when both worlds are equally weighted in that interval. A saved pre-switch model got all 13,396 old-law probes right in that condition. Choosing the correct snapshot would itself require evidence. The evaluator knew the boundary.</p>
+<p><a href="DRIFT.md">Stream design</a> · <a href="tables/drift/scores.csv">Every policy, uncertainty and retention</a></p>
+<h1 id="6-ordinary-language-as-the-teacher">6. Ordinary language as the teacher</h1>
+<p>Three studies separate ordinary word prediction, vocabulary formation and choosing which labels to inspect. There is no annotation of meaning or grammar. Gutenberg editions in the <a href="corpus/">corpus</a> were already available locally. Rust removes the licence wrappers, lowercases alphabetic runs and preserves distinct unseen word identities. Adjacent examples overlap. The book and section, rather than the word, are important units of replication. The small number of books severely limits the conclusions.</p>
+<h2 id="acquire-001">ACQUIRE-001</h2>
+<p>Use 65,536 consecutive Austen targets, each preceded by a 48-word window. The graph is given left and right moves, earlier and later same-token links, equality, conditional selection and a frequency-estimated word as fallback. The tree can compare two path results and return one accessible occurrence or the fallback. Greedy splitting optimises observed next-word hits. No path is annotated with its function. Missing outputs use the training mode, <em>the</em>. The graph can emit only that word or a word in the window. The upper limits with a perfect selector are 9,711 and 19,032 test hits respectively.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Exact word hits</th>
+<th style="text-align: right;">Later Austen, 32,768</th>
+<th style="text-align: right;">Melville, 65,536</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Most recent word</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">91</td>
+</tr>
+<tr>
+<td>Window mode</td>
+<td style="text-align: right;">949</td>
+<td style="text-align: right;">2,818</td>
+</tr>
+<tr>
+<td>Training mode or exact-window memory</td>
+<td style="text-align: right;">1,029</td>
+<td style="text-align: right;">3,737</td>
+</tr>
+<tr>
+<td>Adjacency-only tree</td>
+<td style="text-align: right;">1,029</td>
+<td style="text-align: right;">3,737</td>
+</tr>
+<tr>
+<td>Fitted single path</td>
+<td style="text-align: right;">1,210</td>
+<td style="text-align: right;">3,974</td>
+</tr>
+<tr>
+<td>Earlier longest-suffix continuation</td>
+<td style="text-align: right;">1,213</td>
+<td style="text-align: right;">4,017</td>
+</tr>
+<tr>
+<td>Fitted decision tree</td>
+<td style="text-align: right;">1,252</td>
+<td style="text-align: right;">4,086</td>
+</tr>
+<tr>
+<td>Bigram with fallback</td>
+<td style="text-align: right;">3,965</td>
+<td style="text-align: right;">4,884</td>
+</tr>
+<tr>
+<td>Trigram with fallback</td>
+<td style="text-align: right;">4,078</td>
+<td style="text-align: right;">4,778</td>
+</tr>
+</tbody>
+</table></div>
+<p>The best single fitted path was PR. It refers to the word after the previous occurrence of the last observed word. That familiar strategy arose from path search. The full tree got 3,073 training words versus 2,458 for the mode and 2,867 for PR. Its four leaves were LPRR, PRN, PRP and PR. All three branch tests compared a retrieved symbol with the learned prior. Full <a href="tables/words/trees.csv">tree definitions</a> also include the two half-slice refits. Both half fits got 1,245 on the later Austen section and 4,077 or 4,141 on Melville. The larger fit was not uniformly better.</p>
+<p>The full tree gained 481 hits and lost 258 relative to the prior on later Austen. It gained 1,076 and lost 727 on Melville. On the latter it correctly emitted 239/15,013 words unseen in the training vocabulary. The suffix baseline achieved 264. The overall tree accuracy of 3.82% and 6.23% falls well short of conventional count models. Three permutations of training labels produced 1,023–1,029 and 3,674–3,739. These comparisons support a modest learned recurrence effect, with little evidence of language understanding.</p>
+<p>Removing earlier-equal links changed 9,590 and 20,179 selected references. Removal and reversal both returned accuracy to the prior. In a separate equivalence check we deliberately aligned the two learned development loops with the supplied link types and re-executed the graph. Every map check passed and all 98,304 selected references matched, including fallbacks. The alignment was ours. This demonstrates interoperability of a frozen acquired transformation with a real-text computation. It does not demonstrate that Austen alone taught that transformation.</p>
+<p><a href="TEXT.md">Protocol and sections</a> · <a href="tables/words/scores.csv">Scores</a> · <a href="tables/words/effects.csv">Graph interventions</a></p>
+<h2 id="bridge-001">BRIDGE-001</h2>
+<p>Withdraw both same-token links from the proposal language. Enumerate 1,809 bounded expressions from adjacency and the generic loop constructor. Fit a word just outside 24 observed words, either to the right or to the left. These are separate fits. Using words to the right is a supplied curriculum and cannot count as causal next-word prediction. The source is the same Austen training section. Tests use additional sections. The words and prior are discarded before transfer.</p>
+<p>The chosen forward expression was [0, 27]. It moves one place left, then repeats a left move, comparing one token further left with the token one place right of the loop origin. The mirror fit was [1, 37]. They encode shifted comparisons. They scored 2,754 and 3,182 training hits against 2,458 for the prior. Penalising structural cost selected [5, 0] on the reverse task at a cost of just one hit. That small difference matters for reuse.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Fresh text</th>
+<th style="text-align: right;">Forward hits versus prior</th>
+<th style="text-align: right;">Reverse hits versus prior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Austen, 8,192</td>
+<td style="text-align: right;">332 vs 289</td>
+<td style="text-align: right;">381 vs 289</td>
+</tr>
+<tr>
+<td>Melville, 32,768</td>
+<td style="text-align: right;">2,363 vs 2,341</td>
+<td style="text-align: right;">2,684 vs 2,341</td>
+</tr>
+<tr>
+<td>Shelley, 16,384</td>
+<td style="text-align: right;">870 vs 858</td>
+<td style="text-align: right;">1,009 vs 858</td>
+</tr>
+</tbody>
+</table></div>
+<p>Freeze the two loops and use them in 48 new four-link tasks, each with 16 target labels. On longer gaps the raw library got 1,024/1,536, the cost-penalised vocabulary 1,216, training from scratch 224, two cheap loops with random ties 128, left-context training alone 32 and random or shuffled-label libraries zero. Neither successful text vocabulary achieved <strong>a single exact four-link trajectory</strong> on that panel. The transferable effect is real within that search budget. The natural source provided no labels for the symbolic task. The 16 downstream examples still did. All 48 layouts share one text fit. The unsupervised cheap-tier result in Chapter 3 is a warning against inferring unique value from comparison with just two randomly tied operations.</p>
+<p><a href="BRIDGE.md">Protocol</a> · <a href="tables/bridge/rank.csv">Rankings</a> · <a href="tables/bridge/word_scores.csv">Text</a> · <a href="tables/bridge/transfer.csv">Transfer</a></p>
+<h2 id="acquire-002">ACQUIRE-002</h2>
+<p>Offline, expose a learner to the disagreements of graph programs on a pool of ordinary contexts. It sees which programs make identical predictions in each row. It can choose one row in a random block, then see the observed continuation. The sampler has no access to the other labels. It receives no external answers, and it does not actually change the text. Overlapping contexts already exist in the corpus. Computing all their predictions is expensive. Counting reveals here is a way of measuring information use.</p>
+<p>Calibration on 2,048 separate Melville targets pooled candidates to 312 representatives, sacrificing distinctions invisible there. From 49,152 pool positions, reveal 3,072, one per block of 16. Fit by exact word hits across 48 random groupings. Full-label training and the prior are retrospective controls. The same 32,768 held-out Melville words were used throughout.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Sampling rule</th>
+<th style="text-align: right;">Mean training hits short of optimum</th>
+<th style="text-align: right;">Mean held-out hits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Uniform</td>
+<td style="text-align: right;">31.29</td>
+<td style="text-align: right;">2,227.15</td>
+</tr>
+<tr>
+<td>Minimum disagreement</td>
+<td style="text-align: right;">136.56</td>
+<td style="text-align: right;">2,219.10</td>
+</tr>
+<tr>
+<td>Maximum disagreement</td>
+<td style="text-align: right;">3.69</td>
+<td style="text-align: right;">2,211.27</td>
+</tr>
+<tr>
+<td>Adaptive committee</td>
+<td style="text-align: right;">2.94</td>
+<td style="text-align: right;">2,211.10</td>
+</tr>
+<tr>
+<td>Half maximum, half uniform</td>
+<td style="text-align: right;">3.50</td>
+<td style="text-align: right;">2,212.29</td>
+</tr>
+<tr>
+<td>Same mixture with inverse probability correction</td>
+<td style="text-align: right;">70.19</td>
+<td style="text-align: right;">2,246.38</td>
+</tr>
+<tr>
+<td>Entire pool</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">2,216</td>
+</tr>
+<tr>
+<td>Calibration mode</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">2,307</td>
+</tr>
+</tbody>
+</table></div>
+<p>Maximum disagreement reduced training regret but lost 15.88 held-out words versus uniform. The paired difference was −0.048 percentage points, approximate 95% interval −0.069 to −0.028 over groupings. This interval has no information about uncertainty across books. Even the full-label winner lost to the prior. Selection can accelerate learning a poorly transferring objective. The most successful sampling comparator was also far from optimal at fitting the pool. This is a concrete limitation of importing the earlier oracle-question result into ordinary corpus learning.</p>
+<p><a href="CHOICE.md">Sampling protocol</a> · <a href="tables/choice/gains.csv">All budgets and test sections</a></p>
+<h1 id="7-growing-a-loop-and-keeping-a-common-explanation">7. Growing a loop and keeping a common explanation</h1>
+<h2 id="grow-001">GROW-001</h2>
+<p>Take a development library containing two movements and two acquired comparison loops. A single operation in the original 72-loop language visits positions at intervals of one or two. Here we ask for an eligible repeated symbol at distances a, a+b, a+2b and so on, with b between three and eight. The label is a separate symbol one or two positions to either side of the eligible occurrence. Competitors in between carry the same symbol as the query. No marker identifies eligible positions. Only observations, a starting handle and the final symbol are exposed.</p>
+<p>The new edit repeats the movement string on the entry and back-edge fields up to eight times. With tied repetition the two counts must agree. Independent repetition supplies 128 combinations across two directions, plus the two movements. This grows the original library into a larger one. The edit, field boundaries and maximum repetitions come from the researcher. The operation selected for the new task, the counts and the surrounding calls are learned. We have not shown that no pre-existing <em>composition</em> could solve the task, or that the learner invented the idea of changing the loop.</p>
+<h3 id="assigning-credit-before-an-intermediate-can-answer">Assigning credit before an intermediate can answer</h3>
+<p>Begin with all positions in each training row whose symbols agree with the observed answer. Follow the inverse images of the four parent maps up to twice. This marks positions from which a short continuation could succeed. Score each proposed edit by how many examples it takes into that set. In the two-sided version, first consider every starting reference reachable from the given handle in up to two parent calls. Each example casts at most one vote per edit. Keep the top six edited children with the four parents. Now search for a common program of up to six calls using those ten operations. No answer-dependent search occurs at test time.</p>
+<p>All map effects come from the graph. This policy uses reachability of observed answers. It does not learn general causal importance. The radii deliberately cover the generator's query and answer displacements. A child can get full credit even when it needs a different continuation on every row. That is a serious potential error.</p>
+<h3 id="outcomes-on-longer-streams">Outcomes on longer streams</h3>
+<p>Each cell contains 32 paired layouts with 48 test cases each, after 16 labels. In the first column a=b. In the second a is smaller than b. The last column uses the same task as the second but the given handle is displaced by one or two positions. The training example count does not increase. The number of extra strides changes from zero through five in ordinary training to ten through twenty-two for these tests.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th style="text-align: right;">Aligned</th>
+<th style="text-align: right;">Independent</th>
+<th style="text-align: right;">Displaced</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original 72 loops, even with tenfold budget</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Tied edits only</td>
+<td style="text-align: right;">1,536</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Edited operation restricted to first call</td>
+<td style="text-align: right;">1,536</td>
+<td style="text-align: right;">1,536</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Full independent expansion, structural costs</td>
+<td style="text-align: right;">288</td>
+<td style="text-align: right;">624</td>
+<td style="text-align: right;">624</td>
+</tr>
+<tr>
+<td>Full expansion, unit call costs</td>
+<td style="text-align: right;">864</td>
+<td style="text-align: right;">864</td>
+<td style="text-align: right;">864</td>
+</tr>
+<tr>
+<td>Full expansion, unit costs and tenfold budget</td>
+<td style="text-align: right;">864</td>
+<td style="text-align: right;">1,008</td>
+<td style="text-align: right;">1,008</td>
+</tr>
+<tr>
+<td>Random six children plus parents</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">144</td>
+</tr>
+<tr>
+<td>Credit from two backward steps</td>
+<td style="text-align: right;">1,536</td>
+<td style="text-align: right;">1,536</td>
+<td style="text-align: right;">48</td>
+</tr>
+<tr>
+<td>Credit from both ends with shuffled support</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">96</td>
+</tr>
+<tr>
+<td>Credit from both ends</td>
+<td style="text-align: right;">1,392</td>
+<td style="text-align: right;">1,296</td>
+<td style="text-align: right;"><strong>1,488</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>The displaced two-sided fits got 538, 1,345 and 1,488 of 1,536 longer answers at two, six and sixteen labels. At sixteen they found 31/32 programs. All found programs fit every observed label. Every long success also had the exact hidden loop exit. All 744 targeted intermediate cuts caused loss of the answer and 744 untouched controls stayed fixed. Denser rivals, an early eligible position and ordinary fresh draws all yielded the same 1,488. Seed 1520011 failed to fit. Eight children tied with 16 votes each. The intended single left step followed by repeated triples of left steps, operation 87, ranked eighth and was excluded by the six-slot limit. Search then hit the 20,000-extension cap. The 48 long tests count as failures. The original evidence scores are in row 36 of <a href="runs/grow/edits.model">the frozen models</a>.</p>
+<p>In paired displaced layouts the gain over the enlarged unit-cost search was 31.25 points, approximate 95% interval 12.71 to 49.79. There were 11 wins, one loss and 20 ties. See <a href="tables/grow/paired.csv">paired counts</a>.</p>
+<p>The simple first-call restriction was ideal in the two anchored families and entirely failed on displacement. The two-sided method gave up some anchored accuracy. Broader reachability introduces more false witnesses. The search cap was 20,000 per fit except in the large arms. Across the 32 displaced layouts, ranking used 1,019,179 relationship and support checks in 7.55 ms followed by 26,455 proposed calls in 6.74 ms. Full unit-cost search took 395,597 proposals in 125.77 ms, rising to 2,729,261 in 1.07 s for the larger budget. All of these figures exclude the common 17.59 seconds to build graph indices across the 32 layouts. We still paid for the full set of proposed maps.</p>
+<p><a href="GROW.md">Growth protocol</a> · <a href="tables/grow/scores.csv">Full table</a> · <a href="tables/grow/fits.csv">Search work</a> · <a href="tables/grow/programs.csv">Actual operation sequences</a></p>
+<h2 id="joint-001">JOINT-001</h2>
+<p>The shortlist carries two risks. It removes a child permanently if it ranks below sixth. It also counts a possible continuation separately on each row without requiring the same continuation elsewhere. We put both under pressure using new displaced layouts. Replace every non-key symbol independently with one of four alternatives. The terminal symbol now often occurs at many positions. The hidden reference still has a precise identity. The comparison uses an otherwise paired population retaining unique fillers.</p>
+<p>We supplied a stronger structural restriction to make exact study possible. Consider up to two parent calls, one middle operation from the chosen vocabulary, then up to two parent calls. There are 21 possible outer words on either side. The largest vocabulary has 130 middle choices. Thus the complete space has 57,330 factorizations per fit, with duplicates allowed. This matches the generator by design. A result in this study cannot be attributed to a general discovery of how to divide the program.</p>
+<p>At every possible intermediate position, record a bit for each suffix word that reaches the observed symbol on that training row. For a proposed prefix and middle operation, read the resulting position for every example and intersect its suffix bits. A surviving bit names the <strong>same suffix on every row</strong>. Empty intersection safely rejects that combination. For fixed prefix, middle and suffix, a bit survives if and only if applying that complete expression matches every label. A zero reference has an empty mask. All candidates of the grammar are covered. This explains why the compact check and exhaustive enumeration must agree.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Middle vocabulary, same outer grammar</th>
+<th style="text-align: right;">Long repeated test after unique training</th>
+<th style="text-align: right;">Long repeated test after repeated training</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>All independent edits</td>
+<td style="text-align: right;">1,280</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+<tr>
+<td>Two-sided shortlist plus parents</td>
+<td style="text-align: right;">1,248</td>
+<td style="text-align: right;">64</td>
+</tr>
+<tr>
+<td>Original 72 loops and movement</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Tied repetition only</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Forty seeds, 32 cases each, 16 training labels. The paired difference on repeated training was 95 percentage points, with 38 wins and two ties. Only two shortlists contained all the operations needed by the full winner. In 36/40 cases the shortlisted indices exactly matched the random subset, versus 0/40 under unique training. Repeated labels make many candidate middle positions plausible. A local vote loses its ability to prioritise. Every retained fit underwent the same exact completion check. <strong>Keeping the larger vocabulary accounts for the accuracy gain.</strong> Plain exhaustive enumeration of that vocabulary got the same answers. The common-witness bit set makes it cheap to perform that exact check.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Repeated training labels per layout</th>
+<th style="text-align: right;">Fitting factorizations across 40 layouts</th>
+<th style="text-align: right;">Payloads right on 1,280 long repeated tests</th>
+<th style="text-align: right;">References right</th>
+<th style="text-align: right;">Exact loop exits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2</td>
+<td style="text-align: right;">68,205</td>
+<td style="text-align: right;">246</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>6</td>
+<td style="text-align: right;">197</td>
+<td style="text-align: right;">1,100</td>
+<td style="text-align: right;">1,058</td>
+<td style="text-align: right;">1,058</td>
+</tr>
+<tr>
+<td>16</td>
+<td style="text-align: right;">83</td>
+<td style="text-align: right;">1,280</td>
+<td style="text-align: right;">1,280</td>
+<td style="text-align: right;">1,280</td>
+</tr>
+</tbody>
+</table></div>
+<p>All 40 winners fit their two labels. On the unique long test those early winners got <strong>zero</strong> references right. At 16 labels every long unique test was correct, every measured nonterminal cut removed the expected answer on 640 targeted cases, and all 640 controls stayed fixed. Even at 16 labels, only 18/40 layouts had a single surviving factorization. A factorization is a way of writing a program. Multiple factorizations may be operationally equivalent.</p>
+<p>For the full independent alphabet, all 240 paired comparisons across three prefix sizes, two filler regimes and 40 layouts agreed on exact number of fits and selected program. At sixteen repeated labels, the compact method examined 109,200 prefix and operation pairs, used 90,280 mask slots across the 40 fits and took 23.78 ms including mask construction. Direct traversal tested 2,293,200 complete combinations in 144.28 ms, <strong>6.07×</strong> the time. Adding the same 23.61 seconds of graph preparation to each leaves only about a half-percent saving. The compact version was faster in all 40 pairs at this setting. The first target for optimisation is still building and sharing the underlying map effects. Larger dictionaries may also require multiple machine words per mask.</p>
+<p><a href="JOINT.md">Independent protocol</a> · <a href="tables/joint/scores.csv">All test panels</a> · <a href="tables/joint/fits.csv">Support and work</a> · <a href="runs/audit-joint.log">Matched vocabulary check</a> · <a href="src/grow/joint.rs">Rust code</a></p>
+<h3 id="can-survivor-count-tell-us-when-to-commit">Can survivor count tell us when to commit?</h3>
+<p>A post-fit <a href="tables/joint/survivors.csv">diagnostic by surviving term count</a> is instructive. At six repeated labels, all nine layouts with a unique factorization were perfect, as were 24 of the other 31. At sixteen, insisting on uniqueness would still defer 22 of 40 layouts, all of which in fact worked. The generator has a solution in the grammar and the labels are clean. Under those conditions a unique surviving factorization must include the generating solution. The observation gives no such guarantee once the grammar is wrong or a label is corrupted. Counting factorizations also overstates uncertainty when equivalent spellings remain. A better question for the next observation is which remaining programs actually disagree on that read.</p>
+<h1 id="8-engineering-and-research-decisions">8. Engineering and research decisions</h1>
+<h2 id="what-came-from-the-researcher">What came from the researcher</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Supplied</th>
+<th>Acquired or estimated</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Address</td>
+<td>Occurrence identities, row scope, adjacency, starting handles, explicit equality and partial references. Earlier and later equal links were present only in the specified panels.</td>
+<td>Paths, comparison sites and directions, operand wiring and intermediate query references</td>
+</tr>
+<tr>
+<td>Extend</td>
+<td>Finite movement and comparison syntax, bounded guarded recurrence, ability to split an operand or repeat a path field, outer grammar in the exact test</td>
+<td>The generated terms chosen, entry and jump lengths, which calculations feed later ones</td>
+</tr>
+<tr>
+<td>Select</td>
+<td>Exact-fit or explicit loss, budget, agenda, tie ordering, prior family and frequency defaults</td>
+<td>Scores, guard tests, response partitions, library membership and support for continuations</td>
+</tr>
+<tr>
+<td>Commit</td>
+<td>Greedy removal with replay, finite choice of policies, supervision by terminal symbols, declared source and target pairing</td>
+<td>Winning programs, deleted operations, contingency branches and changes in active explanation</td>
+</tr>
+<tr>
+<td>Retain</td>
+<td>Scope of a read, dependency certificate, archive limit, admissible bit alternatives and prior over changes</td>
+<td>Surviving hypotheses, observed sensitivity, ordering of splits, saved decisions and supported suffixes</td>
+</tr>
+</tbody>
+</table></div>
+<p>All fitting and prediction used Rust. The working computation used Knotrail occurrence maps, conditional nodes, dependency edges and interventions. Acquisition queried caches of those graph effects and verified selected terms by executing them. Search order, bit masks, frequency estimates and scoring are Rust algorithms outside the compute session. This is not a claim that the entire optimiser is itself an editable graph. The experimental grammar and generator code remain separate. Different panels have different hypothesis classes and budgets. There is no trained controller that chooses between them. The run used no neural comparator or teacher, no model-derived embeddings and no production checkpoint. Frequency, recency, exact memory, earlier matching context, n-grams, shuffled evidence, random proposals, larger search, passive observations and exhaustive controls were used where applicable.</p>
+<p>Archive reopening retains evidence by design. Discovery outputs contain compact executable terms, but the audit files also contain metadata, statistics, seeds and alternatives. The file sizes in the receipts include that material. Learned text paths rely on a frequent-word fallback and cannot generate arbitrary new vocabulary. There is no direct test here of pronoun interpretation, arithmetic or human-level reasoning.</p>
+<h2 id="cost-and-reproducibility">Cost and reproducibility</h2>
+<p>The <a href="README.md">reproduction guide</a> identifies all 23 input groups, commands, seeds and file conventions. <a href="tables/verified.csv">Verified receipts</a> include 78 process records from 18 studies. We checked 3,104 fit or assessment records against fresh runs and 1,725 evaluation records against replay, excluding clocks. All frozen plans regenerated byte for byte. Source and executable checks include each study's original snapshot. The incomplete first audit is retained separately. A clean offline build reproduced samples of all earlier studies, including the full text selection and bridge inputs. The final offline build passed all 13 tests and <a href="runs/final-repro.log">repeated 224 full fits and their 224 test runs</a> across TWINS, GROW and JOINT. These checks used a new build of the same Rust implementation on the same machine. See the <a href="report/LEDGER.md">ledger</a> for failures and corrections.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Study</th>
+<th style="text-align: right;">Input rows</th>
+<th style="text-align: right;">Fit or audit, s</th>
+<th style="text-align: right;">Test, s</th>
+<th style="text-align: right;">Peak MiB</th>
+<th style="text-align: right;">All passes, s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>revision</td>
+<td style="text-align: right;">960</td>
+<td style="text-align: right;">531.26</td>
+<td style="text-align: right;">214.45</td>
+<td style="text-align: right;">317.3</td>
+<td style="text-align: right;">2070.96</td>
+</tr>
+<tr>
+<td>invent</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">219.51</td>
+<td style="text-align: right;">415.43</td>
+<td style="text-align: right;">404.1</td>
+<td style="text-align: right;">1524.65</td>
+</tr>
+<tr>
+<td>audit2</td>
+<td style="text-align: right;">960</td>
+<td style="text-align: right;">90.09</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">102.2</td>
+<td style="text-align: right;">178.68</td>
+</tr>
+<tr>
+<td>alias</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">45.28</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">35.5</td>
+<td style="text-align: right;">95.68</td>
+</tr>
+<tr>
+<td>witness</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1.2</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">10.9</td>
+<td style="text-align: right;">1.98</td>
+</tr>
+<tr>
+<td>ports</td>
+<td style="text-align: right;">192</td>
+<td style="text-align: right;">342.2</td>
+<td style="text-align: right;">72.7</td>
+<td style="text-align: right;">224.4</td>
+<td style="text-align: right;">729.5</td>
+</tr>
+<tr>
+<td>square</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">12.07</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">91.9</td>
+<td style="text-align: right;">22.19</td>
+</tr>
+<tr>
+<td>power</td>
+<td style="text-align: right;">192</td>
+<td style="text-align: right;">195.08</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">245.4</td>
+<td style="text-align: right;">313.45</td>
+</tr>
+<tr>
+<td>share</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">13.75</td>
+<td style="text-align: right;">382.46</td>
+<td style="text-align: right;">348.6</td>
+<td style="text-align: right;">768.83</td>
+</tr>
+<tr>
+<td>history</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">484.9</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">80.9</td>
+<td style="text-align: right;">811.89</td>
+</tr>
+<tr>
+<td>words</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">19.19</td>
+<td style="text-align: right;">59.41</td>
+<td style="text-align: right;">229.5</td>
+<td style="text-align: right;">159.07</td>
+</tr>
+<tr>
+<td>bridge</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">187.02</td>
+<td style="text-align: right;">32.1</td>
+<td style="text-align: right;">103.8</td>
+<td style="text-align: right;">442.74</td>
+</tr>
+<tr>
+<td>choice</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">174.09</td>
+<td style="text-align: right;">48.07</td>
+<td style="text-align: right;">135.1</td>
+<td style="text-align: right;">333.99</td>
+</tr>
+<tr>
+<td>novel</td>
+<td style="text-align: right;">40</td>
+<td style="text-align: right;">476.64</td>
+<td style="text-align: right;">30.99</td>
+<td style="text-align: right;">77.8</td>
+<td style="text-align: right;">684.76</td>
+</tr>
+<tr>
+<td>drift</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">1.37</td>
+<td style="text-align: right;">1.61</td>
+<td style="text-align: right;">32.3</td>
+<td style="text-align: right;">5.67</td>
+</tr>
+<tr>
+<td>twins</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">324.18</td>
+<td style="text-align: right;">21.32</td>
+<td style="text-align: right;">126.1</td>
+<td style="text-align: right;">586.89</td>
+</tr>
+<tr>
+<td>grow</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">90.39</td>
+<td style="text-align: right;">25.61</td>
+<td style="text-align: right;">287.2</td>
+<td style="text-align: right;">240.94</td>
+</tr>
+<tr>
+<td>joint</td>
+<td style="text-align: right;">80</td>
+<td style="text-align: right;">48.84</td>
+<td style="text-align: right;">8.22</td>
+<td style="text-align: right;">71.2</td>
+<td style="text-align: right;">128.01</td>
+</tr>
+</tbody>
+</table></div>
+<p>Times are wall seconds summed across the named processes on a shared machine. A dash denotes a single-stage audit. All passes include repeat runs and any evaluation replay. Jobs could overlap, so the summed elapsed time can exceed the research window. These 78 processes consumed about 6,223 user CPU seconds and peaked individually at 404.1 MiB. This excludes builds, pilots, Python reporting, clean-room checks and concurrent processes. The main bottleneck was materialising and validating candidate effects. Selection time in isolation is a poor estimate of acquisition cost. Cached equal programs can have identical recorded times in several arms. Those times must not be added as independent work.</p>
+<p>QLM was pinned to <code>1b97cb5dd08c3a92eca04b03e49319acf8a236e1</code>. Knotrail 0.7.7 was pinned to <code>48b4537ee1825a1fa9531697b785ea0726e22099</code> and is included in the <a href="vendor/">source tree</a>. Worktree branch <code>research/universal-revision-20261227</code> served as an isolated reference. This is a labelled spike. It uses Knotrail directly and does not implement production Address, qlm_program::exec and weighted selection contracts. The research implementation has no migration or checkpoint role. Archive it when the shared contracts can run the experiments or if the hypotheses fail.</p>
+<h2 id="recommended-changes">Recommended changes</h2>
+<ol>
+<li><strong>QLM acquisition.</strong> Preserve unresolved alternatives as references with evidence scope. Attach support for a specific completion where possible. Let a heuristic prioritise work, and retain a way to regenerate a low-ranked candidate. An empty support set under one grammar means no fit there. It does not prove the world has no explanation.</li>
+<li><strong>QLM consolidation.</strong> Replay all affected examples after a vocabulary edit. Retain counterexamples and the version of each fit. Distinguish proof of equivalence, agreement on observed inputs and a small measured score difference. Preserve the earlier version when feedback reliability is uncertain.</li>
+<li><strong>Knotrail execution.</strong> Test a disposable powered-map index for pure bounded transitions. Gate it on full public-map equivalence and reject it for visit-level provenance or interventions. Investigate lazy pair domains, shared forward maps and inverse-image queries before expanding the vocabulary. Keep learned policy and task semantics out of the substrate.</li>
+<li><strong>Knotrail sharing.</strong> Associate reuse with an output, revision, dependency set and admissible variation domain. Preserve the original alternatives separately. Require a fresh check after edits to scope, domain or query. The experiment supplies a sufficient certificate for a small operation set only.</li>
+<li><strong>Acceptance.</strong> Before considering production integration, replicate the task through the shared Rust contracts, require cold and incremental parity on deterministic work, report costs including index creation, and include failure panels with relocated fields, noisy labels, unseen continuations and matched cheap priors. No promotion is recommended from this run.</li>
+</ol>
+<h2 id="next-experiments-in-priority-order">Next experiments, in priority order</h2>
+<ol>
+<li><strong>Discover the edit location and edit type.</strong> Offer the same small generic graph rewrites at every type-compatible edge. Hide the useful phase, stride, port and number of outer calls. Reserve families requiring two genuinely new edits. Compare complete bounded enumeration, learned ordering and random ranking at matched total graph work. A win must persist when the grammar no longer reflects the answer's decomposition.</li>
+<li><strong>Remove the source-routing assumption.</strong> Interleave anonymous domains without task identifiers. Vary the number of genuinely distinguishing examples. A learner should preserve both predictions or abstain in indistinguishable cases, then commit when evidence becomes available. Include sources that are actively misleading and measure recovery of old capabilities.</li>
+<li><strong>Test continuation support at scale.</strong> Raise the number of possible suffixes beyond one machine word. Measure exact intersections, lazy recomputation and safe deletion under changed queries. Pair with an adversarial repeated-symbol distribution. Include the complete cost of generating candidate effects and the memory occupied by retained histories.</li>
+<li><strong>Make corpus evidence earn the claim.</strong> Use many disjoint documents with a streaming split. Give the learner a composable lexical frequency model as one possible output source. Require it to discover when to use a graph reference, without a researcher-designed copy rule. Compare prequential loss and paired held-out accuracy with smoothed counts, recency and equal-cost retrieval. Keep unseen-entity intervention controls.</li>
+</ol>
+<p>The central open question is where new possibilities come from. This work found a way to keep useful possibilities alive and test them coherently once a researcher supplied their building blocks. The test of a more general learning mechanism is whether it can decide what to build next without being handed the right decomposition.</p><footer><a href="#top">Back to top ↑</a> &nbsp; · &nbsp; QLM research &nbsp; / &nbsp; 27 December 2026</footer></main>
+</div></body></html>

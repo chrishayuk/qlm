@@ -1,0 +1,43 @@
+seed,world,entry,stride,direction,exit,arm,indices,moves
+16200,offset,3,4,-1,1,flat,"[102, 1]","[['LLL', 'LLLL'], ['R', '']]"
+16200,offset,3,4,-1,1,inverted,[],[]
+16200,offset,3,4,-1,1,large,[],[]
+16200,offset,3,4,-1,1,old,[],[]
+16200,offset,3,4,-1,1,parents,[],[]
+16200,offset,3,4,-1,1,shared,[],[]
+16200,offset,3,4,-1,1,split,"[102, 1]","[['LLL', 'LLLL'], ['R', '']]"
+16200,aligned,4,4,-1,1,flat,"[75, 1]","[['LLLL', 'LLLL'], ['R', '']]"
+16200,aligned,4,4,-1,1,inverted,[],[]
+16200,aligned,4,4,-1,1,large,[],[]
+16200,aligned,4,4,-1,1,old,[],[]
+16200,aligned,4,4,-1,1,parents,[],[]
+16200,aligned,4,4,-1,1,shared,"[75, 1]","[['LLLL', 'LLLL'], ['R', '']]"
+16200,aligned,4,4,-1,1,split,[],[]
+16201,offset,4,6,-1,-1,flat,"[111, 0]","[['LLLL', 'LLLLLL'], ['L', '']]"
+16201,offset,4,6,-1,-1,inverted,[],[]
+16201,offset,4,6,-1,-1,large,[],[]
+16201,offset,4,6,-1,-1,old,[],[]
+16201,offset,4,6,-1,-1,parents,[],[]
+16201,offset,4,6,-1,-1,shared,[],[]
+16201,offset,4,6,-1,-1,split,[],[]
+16201,aligned,6,6,-1,-1,flat,"[77, 0]","[['LLLLLL', 'LLLLLL'], ['L', '']]"
+16201,aligned,6,6,-1,-1,inverted,[],[]
+16201,aligned,6,6,-1,-1,large,[],[]
+16201,aligned,6,6,-1,-1,old,[],[]
+16201,aligned,6,6,-1,-1,parents,[],[]
+16201,aligned,6,6,-1,-1,shared,"[77, 0]","[['LLLLLL', 'LLLLLL'], ['L', '']]"
+16201,aligned,6,6,-1,-1,split,[],[]
+16202,offset,2,8,-1,1,flat,"[99, 1]","[['LL', 'LLLLLLLL'], ['R', '']]"
+16202,offset,2,8,-1,1,inverted,[],[]
+16202,offset,2,8,-1,1,large,[],[]
+16202,offset,2,8,-1,1,old,[],[]
+16202,offset,2,8,-1,1,parents,[],[]
+16202,offset,2,8,-1,1,shared,[],[]
+16202,offset,2,8,-1,1,split,[],[]
+16202,aligned,8,8,-1,1,flat,"[79, 1]","[['LLLLLLLL', 'LLLLLLLL'], ['R', '']]"
+16202,aligned,8,8,-1,1,inverted,[],[]
+16202,aligned,8,8,-1,1,large,[],[]
+16202,aligned,8,8,-1,1,old,[],[]
+16202,aligned,8,8,-1,1,parents,[],[]
+16202,aligned,8,8,-1,1,shared,"[79, 1]","[['LLLLLLLL', 'LLLLLLLL'], ['R', '']]"
+16202,aligned,8,8,-1,1,split,[],[]

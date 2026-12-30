@@ -1,0 +1,5 @@
+data,added,compile_us,decide_us,degenerate,nodes,positions
+double,6,1685970,175,0,20843,948
+echo,6,1380944,65,0,20843,479
+sparse,6,1402194,98,0,20843,474
+uncorrelated,6,1408276,107,0,20843,640
