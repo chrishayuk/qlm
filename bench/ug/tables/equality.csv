@@ -1,0 +1,8 @@
+source,group,method,seeds,shape,order,whole_histories,hit,refs,trace,self_payload,self_fresh,self_stable,rechecked
+flat,vary-0,plain,64,9,64,9,4745,4404,4168,768,363,232,5120
+flat,vary-2,plain,64,30,64,30,4953,4784,4641,768,555,121,5120
+flat,vary-8,plain,64,59,64,59,5102,5082,5062,768,741,16,5120
+flat,vary-16,plain,64,64,64,64,5120,5120,5120,768,768,0,5120
+flat,vary-32,plain,64,64,64,64,5120,5120,5120,768,768,0,5120
+quest,paired,active,96,94,96,94,7664,7656,7656,1152,1152,0,7680
+quest,paired,random,96,21,96,21,7226,6807,6479,1148,639,295,7680

@@ -1,0 +1,17 @@
+group,part,method,budget,group2,part2,method2,budget2,metric,n,delta,low,high,wins,losses
+explicit-3-48-2,contrast,active,3,explicit-3-48-2,contrast,random,3,right,96,33.681,28.426,38.935,70,0
+explicit-3-48-2,contrast,active,3,explicit-3-48-2,contrast,aliases,3,right,96,27.083,21.935,32.231,60,0
+explicit-3-48-2,contrast,active,3,explicit-3-48-2,contrast,collapse_same,3,right,96,70.486,62.634,78.338,76,0
+explicit-3-48-2,contrast,active,3,explicit-3-48-2,contrast,sham,3,right,96,38.542,33.214,43.87,76,0
+explicit-3-48-2,contrast,active,8,explicit-3-48-2,contrast,random,8,right,96,38.194,32.555,43.834,74,0
+explicit-3-48-2,contrast,active,8,explicit-3-48-2,contrast,aliases,8,right,96,23.264,18.415,28.113,53,0
+explicit-3-48-2,contrast,active,8,explicit-3-48-2,contrast,collapse_same,8,right,96,89.583,83.44,95.726,86,0
+explicit-3-48-2,contrast,active,8,explicit-3-48-2,contrast,sham,8,right,96,51.389,45.672,57.106,86,0
+explicit-3-48-2,contrast,active,12,explicit-3-48-2,contrast,random,12,right,96,30.208,24.729,35.688,63,0
+explicit-3-48-2,contrast,active,12,explicit-3-48-2,contrast,aliases,12,right,96,15.972,11.757,20.187,39,0
+explicit-3-48-2,contrast,active,12,explicit-3-48-2,contrast,collapse_same,12,right,96,90.625,84.764,96.486,87,0
+explicit-3-48-2,contrast,active,12,explicit-3-48-2,contrast,sham,12,right,96,51.736,46.105,57.367,87,0
+packed-3-48-2,contrast,active,6,packed-3-48-2,contrast,random,6,certified,32,64.583,54.448,74.719,31,0
+packed-6-96-2,contrast,active,12,packed-6-96-2,contrast,random,12,certified,16,76.042,68.17,83.914,16,0
+packed-9-144-2,contrast,active,18,packed-9-144-2,contrast,random,18,certified,16,65.972,58.153,73.791,16,0
+packed-12-192-2,contrast,active,24,packed-12-192-2,contrast,random,24,certified,16,71.354,65.585,77.123,16,0

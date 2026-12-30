@@ -1,0 +1,12 @@
+group,part,method,budget,group2,part2,method2,budget2,metric,n,delta,low,high,wins,losses
+path-04-12,test,primitive,,path-04-12,test,independent,,right,80,39.492,28.872,50.112,33,0
+path-04-12,test,primitive,,path-04-12,test,pair_bad,,right,80,41.484,30.897,52.072,35,0
+path-08-12,test,atom_forward,,path-08-12,test,primitive,,right,80,70.508,60.624,80.391,57,0
+path-08-12,test,mdl_forward,,path-08-12,test,frequency,,right,80,95.0,90.194,99.806,76,0
+path-08-12,test,atom_forward,,path-08-12,test,atom_mix,,right,80,41.211,30.542,51.88,34,0
+dense-08-12,test,atom_join,,dense-08-12,test,atom_maps,,right,80,8.398,2.897,13.9,49,24
+dense-08-12,test,atom_maps,,dense-08-12,test,atom_forward,,right,80,19.57,14.715,24.426,64,11
+adapt-04-10,test,guided_450,,adapt-04-10,test,plateau_450,,right,80,30.0,19.895,40.105,24,0
+adapt-06-10,test,guided_720,,adapt-06-10,test,plateau_720,,right,80,75.0,65.451,84.549,60,0
+adapt-06-10,test,guided_720,,adapt-06-10,test,refit,,right,80,-1.25,-3.7,1.2,0,1
+dense-08-24,test,atom_join,,dense-08-12,test,atom_join,,exact_trace,64,37.5,25.545,49.455,24,0

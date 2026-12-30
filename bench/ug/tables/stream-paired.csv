@@ -1,0 +1,12 @@
+group,part,method,budget,group2,part2,method2,budget2,metric,n,delta,low,high,wins,losses
+exchange-32,long,short_insert,,exchange-32,long,beam,,history,64,25.0,14.307,35.693,16,0
+exchange-32,long,short_insert,,exchange-32,long,insert,,history,64,25.0,14.307,35.693,16,0
+exchange-32,long,beam,,exchange-32,long,random,,history,64,69.312,57.273,81.351,46,4
+cycle-32,long,short_insert,,cycle-32,long,beam,,history,64,78.125,67.917,88.333,50,0
+cycle-32,long,short_insert,,cycle-32,long,insert,,history,64,79.688,69.753,89.622,51,0
+cycle-32,long,beam,,cycle-32,long,random,,history,64,20.312,10.378,30.247,13,0
+cycle-32,long,reuse,,cycle-32,long,misaligned,,right,64,-0.195,-1.395,1.005,26,28
+masked-32,long,short_insert,,masked-32,long,beam,,history,64,45.142,30.848,59.435,37,17
+masked-32,long,short_insert,,masked-32,long,insert,,history,64,4.028,-13.876,21.932,19,17
+masked-32,long,beam,,masked-32,long,random,,history,64,19.653,11.963,27.343,39,0
+masked-32,long,reuse,,masked-32,long,misaligned,,right,64,78.271,70.909,85.634,56,0

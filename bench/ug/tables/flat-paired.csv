@@ -1,0 +1,13 @@
+group,part,method,budget,group2,part2,method2,budget2,metric,n,delta,low,high,wins,losses
+vary-2,broken,plain,,vary-0,broken,plain,,trace,64,26.009,17.977,34.041,44,5
+vary-2,broken,plain,,vary-0,broken,plain,,hit,64,17.741,12.36,23.122,43,5
+vary-2,broken,plain,,vary-0,broken,plain,,identity,64,32.812,19.677,45.948,23,2
+vary-8,broken,plain,,vary-0,broken,plain,,trace,64,52.865,45.423,60.306,55,0
+vary-8,broken,plain,,vary-0,broken,plain,,hit,64,30.794,25.455,36.133,55,0
+vary-8,broken,plain,,vary-0,broken,plain,,identity,64,78.125,67.917,88.333,50,0
+vary-16,broken,plain,,vary-0,broken,plain,,trace,64,57.194,49.816,64.572,55,0
+vary-16,broken,plain,,vary-0,broken,plain,,hit,64,32.259,27.026,37.492,55,0
+vary-16,broken,plain,,vary-0,broken,plain,,identity,64,85.938,77.353,94.522,55,0
+vary-32,broken,plain,,vary-0,broken,plain,,trace,64,57.194,49.816,64.572,55,0
+vary-32,broken,plain,,vary-0,broken,plain,,hit,64,32.259,27.026,37.492,55,0
+vary-32,broken,plain,,vary-0,broken,plain,,identity,64,85.938,77.353,94.522,55,0
