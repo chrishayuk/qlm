@@ -78,7 +78,7 @@ pub use eligibility::{ineligibility, is_eligible, is_held, EligibilityError, Ine
 pub(crate) use eligibility::{ineligibility_charged, Eligibility};
 use qlm_alu::Value;
 pub(crate) use reduction::{
-    add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
+    normalise_log, normalise_masked, normalise_with_prior, Reduction,
 };
 pub(crate) use two_step::{log_shares, Branches, Partition};
 

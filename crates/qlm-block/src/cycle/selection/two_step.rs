@@ -119,65 +119,29 @@ impl Selection {
                 }
             }
         }
-        let offers = offers.iter().map(|&(i, x)| (i, 0, x));
-        settle(
-            &mut row,
-            &mut [LogTotal::default(); 2],
-            offers,
-            Order::Share(allocation.map(|a| a.inside)),
-        )?;
+        share(&mut row, &offers, allocation.map(|a| a.inside))?;
         Ok(row)
     }
-
-    /// All classes retain their mass. Each outcome occurs exactly once.
-    pub(crate) fn within_classes(
-        row: &mut [f64],
-        classes: &crate::correct::Classes,
-        g: &[f64],
-        b: f64,
-    ) {
-        let offers = g
-            .iter()
-            .enumerate()
-            .map(|(i, &x)| (i, classes.of(i), b * x));
-        let mut groups = vec![LogTotal::default(); 2 * classes.count()];
-        settle(row, &mut groups, offers, Order::Shift)
-            .expect("a shift leaves classes without mass untouched");
-    }
 }
 
-// The two equivalent expressions round differently. Models fix
-// their operation order, including for singletons and masked outcomes.
-#[derive(Clone, Copy)]
-enum Order {
-    Share(Option<f64>), // total + ((base + evidence) - log Z)
-    Shift,              // base + (evidence + (total - log Z))
-}
-
-/// Both mass policies use the same partition of the same addressed
-/// outcomes. Even and odd indices hold its original and raised totals.
-/// No per-word table or sorting is needed for a dense partition.
-fn settle(
+/// The members of one branch share `mass` (their own when none is given) by the row and their evidence:
+/// `total + ((base + evidence) - log Z)`, in this order of operations, which models fix.
+fn share(
     row: &mut [f64],
-    groups: &mut [LogTotal],
-    offers: impl Iterator<Item = (usize, usize, f64)> + Clone,
-    order: Order,
+    members: &[(usize, f64)],
+    mass: Option<f64>,
 ) -> Result<(), SelectionError> {
-    let pairs = offers
-        .clone()
-        .flat_map(|(i, c, x)| [(2 * c, row[i]), (2 * c + 1, row[i] + x)]);
-    LogTotal::reduce(groups, pairs).ok_or(SelectionError::NoMass)?;
-    if matches!(order, Order::Share(_)) && !groups[1].value().is_finite() {
+    // the members' own total, and the total with their evidence
+    let mut totals = [LogTotal::default(); 2];
+    let pairs = (members.iter()).flat_map(|&(i, x)| [(0, row[i]), (1, row[i] + x)]);
+    LogTotal::reduce(&mut totals, pairs).ok_or(SelectionError::NoMass)?;
+    let [original, z] = totals.map(|t| t.value());
+    if !z.is_finite() {
         return Err(SelectionError::NoMass);
     }
-    for (i, c, x) in offers {
-        let original = groups[2 * c].value();
-        if original > f64::NEG_INFINITY {
-            let z = groups[2 * c + 1].value();
-            row[i] = match order {
-                Order::Share(mass) => mass.unwrap_or(original) + ((row[i] + x) - z),
-                Order::Shift => row[i] + (x + (original - z)),
-            };
+    if original > f64::NEG_INFINITY {
+        for &(i, x) in members {
+            row[i] = mass.unwrap_or(original) + ((row[i] + x) - z);
         }
     }
     Ok(())
@@ -276,7 +240,7 @@ mod tests {
     const KEPT: [usize; 2] = [4, 5];
 
     #[test]
-    fn ordered_partitions_reproduce_both_old_formulas_exactly() {
+    fn a_fixed_partition_keeps_its_order_of_operations() {
         fn old_z(row: &[f64]) -> f64 {
             let m = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             m + row.iter().map(|s| (s - m).exp()).sum::<f64>().ln()
@@ -291,18 +255,6 @@ mod tests {
             for i in 0..n {
                 assert_eq!(share[i].to_bits(), (p + (new[i] - q)).to_bits());
                 different |= share[i].to_bits() != (base[i] + (scores[i].1 + (p - q))).to_bits();
-            }
-            let mut row = base.clone();
-            let ids: Vec<_> = (0..n).map(|i| (i % 5) as u32).collect();
-            let classes = crate::correct::Classes::new(ids, 6).unwrap();
-            let terms: Vec<_> = scores.iter().map(|s| s.1).collect();
-            Selection::within_classes(&mut row, &classes, &terms, 1.);
-            for i in 0..n {
-                let z = |v: &[f64]| old_z(&(i % 5..n).step_by(5).map(|j| v[j]).collect::<Vec<_>>());
-                assert_eq!(
-                    row[i].to_bits(),
-                    (base[i] + (terms[i] + (z(&base) - z(&new)))).to_bits()
-                );
             }
         }
         assert!(different);

@@ -134,18 +134,6 @@ fn subtract(row: &mut [f64], z: f64, prior: Option<f64>) {
     }
 }
 
-/// An ordered dense contribution to an unfinished row.
-pub(crate) fn add_dense(row: &mut [f64], values: &[f64], strength: f64) {
-    let terms = values
-        .iter()
-        .take(row.len())
-        .enumerate()
-        .map(|(i, &x)| (i, strength * x));
-    Reduction::LogScore
-        .accumulate(row, terms, |_, _| {})
-        .expect("bounded enumeration");
-}
-
 impl Reduction {
     /// Accumulate in proposal order, leaving the normalisation boundary
     /// to the caller. A repeated id sees the subtotal of its predecessors.
