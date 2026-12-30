@@ -1,5 +1,4 @@
-//! **Text** as the training data was prepared (`q-lm/tools/ts_prep.py`): one tokenizer for the CLI
-//! and the Python bindings.
+//! **Text** as the training data was prepared (`q-lm/tools/ts_prep.py`): the one tokenizer of the engine.
 
 /// A vocabulary row is addressable by its exact spelling. Case and Unicode
 /// normalization are deliberately outside this check.

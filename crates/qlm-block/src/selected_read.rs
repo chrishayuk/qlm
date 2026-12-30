@@ -139,12 +139,6 @@ fn project(held: Members<NodeId, f64>) -> Vec<(u32, f64)> {
 }
 
 impl SelectedRead {
-    /// The policy a section's config states.
-    pub(crate) fn header(value: &serde_json::Value) -> Option<Self> {
-        let read: Self = serde_json::from_value(value.clone()).ok()?;
-        (serde_json::to_value(&read).ok()? == *value && read.check_policy().is_ok()).then_some(read)
-    }
-
     fn check_policy(&self) -> Result<(), ReadError> {
         let vocab = self.width.saturating_sub(1);
         if self.contribution.as_ref().is_some_and(|c| !c.valid())

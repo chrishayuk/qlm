@@ -4,9 +4,9 @@
 //! read does not use them, and still reads its tables itself.
 use super::declared_shared::{at, clause_nodes, holders, in_sentences, within, MOST, ORDER};
 use super::*;
+use crate::clause_read::write::{COMMON_ARRAY, LINKS_ARRAY};
 use crate::declared::{Feature, Frame, Origin, Outcome, Path, Quantity, Reach, Shape, Step, When};
 use crate::lexical::FORM;
-use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
 use crate::state::sequence::IN_SENTENCE;
 use crate::state::{Mode, NodeKind};
 use std::collections::BTreeSet;

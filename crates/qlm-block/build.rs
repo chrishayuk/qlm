@@ -57,7 +57,7 @@ fn main() {
 fn watch_checkout(manifest: &Path) {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    let root = manifest.ancestors().nth(2).expect("crates/qlm-format");
+    let root = manifest.ancestors().nth(2).expect("crates/qlm-block");
     if let Ok(local) = out.strip_prefix(root) {
         let mut id = DefaultHasher::new();
         out.hash(&mut id);

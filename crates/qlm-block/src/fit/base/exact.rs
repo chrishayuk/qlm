@@ -5,7 +5,7 @@ use super::request::{Memory, Mix, COMPOSITION};
 use super::{Event, Observer, Refusal, Stage};
 use crate::compose::ExactMixConfig;
 use crate::mix::ExactMix;
-use crate::sections::{exact, mixture as mixed, Mixture, Sections};
+use crate::sections::{names, Mixture, Sections};
 use crate::{ExactConfig, ExactMemory, Model};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -101,14 +101,14 @@ pub(super) fn provenance(
     let [text, heldout] = sources;
     BTreeMap::from([
         (
-            exact::NAME.into(),
+            names::EXACT_MEMORY.into(),
             section(
                 text,
                 json!({"settings": recorded(memory), "counted": counted}),
             ),
         ),
         (
-            mixed::NAME.into(),
+            names::MIXTURE.into(),
             section(
                 heldout,
                 json!({"settings": recorded(settings), "fit": decimals(measured.clone())}),
