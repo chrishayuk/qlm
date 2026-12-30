@@ -1,6 +1,6 @@
 # The text as a Knotrail graph
 
-Status on 30 December 2026: on a branch, not merged. Three fits use it. `qlm run` and the public API do not yet.
+Status on 30 December 2026: on a branch, not merged. Four fits use it. `qlm run` and the public API do not yet.
 Everything here is compared with the baseline `c4333566`.
 
 ## What it is
@@ -10,7 +10,7 @@ own: it says what a text is made of, writes lists of Knotrail's `Edit`, and read
 
 | occurrence | its ordered row |
 |---|---|
-| Text | `holds` each Sentence |
+| Text (`next`, the next unused identity) | `holds` each Sentence |
 | Sentence | `holds` each Token, then `clause` to each Clause once it is complete |
 | Token (`word`, `mode`) | `is` its Form, and on the last Token `choice` to the Choice |
 | Clause | `holds` its Tokens |
@@ -30,9 +30,11 @@ own: it says what a text is made of, writes lists of Knotrail's `Edit`, and read
 | Recorded answers, composed model | 800 of 800: every generated id the same, and all 600 recorded distributions as printed |
 | Five fitted models over 796 words of story openings | every log-probability the same, bit for bit |
 | Composed model, one use of a choice redirected or removed | largest change 1.66 and 1.55 nats; put back, the first prediction exactly |
+| Clause and selected reads fitted again from the registered requests and corpora | the recorded models: 23 arrays each, and every setting |
+| Saved, and opened in a store of its own | same state, same occurrences; a damaged copy and an identity that is gone are refused, and no identity is given out twice |
 | Letting history go | same state, same identities; going back past it is refused |
 
-Not covered by the first two rows: the evidence, identity links and edits that `qlm run` also prints. They name nodes
+The recorded answers were read in one process for each model. Not covered by the first two rows: the evidence, identity links and edits that `qlm run` also prints. They name nodes
 of the present working graph, so their form has to change when the API moves.
 
 ## What it costs
@@ -48,7 +50,7 @@ One run on one machine that was also doing other work, so times are approximate.
 
 Each prediction reads the whole text, so its cost grows with length. The present text alone is about 1.1 MB at 2,000
 words. Knotrail's `compact` keeps every ancestor, and no public call drops them, so `Text::forget_history` writes the
-present text as the first commit of a new store (about 6 ms at 2,000 words). That is a workaround for an upstream gap.
+present text as the first commit of a new store (about 6 ms at 2,000 words). That is a workaround for an upstream gap ([U-7](persistence.md#upstream-gaps)).
 A commit from before it can no longer be returned to.
 
 ## What moved and what is left
@@ -61,7 +63,11 @@ draws differ from earlier ones. The read itself is unaffected.
 The branch adds more production code than it removes, because the present engine still runs beside it. **It is not a
 reduction until the callers move and the old path goes in the same pull request.** Until then no session holds both.
 
-1. The reuse fit: declared paths and shuffled controls have to be read from the text. No fitted model uses them.
+A model must be fitted and run on the same graph (rule 7), so the switch of the fits does not land alone: steps 1 to 3 are
+one pull request.
+
+1. The reuse fit: declared paths, copy runs and shuffled controls have to be read from the text. No fitted model uses
+   them, so a fixture has to show and measure them, or their owner retires them.
 2. `qlm run`, the API and Python: edits as Knotrail edits, evidence that names occurrences of the text, one format change.
 3. Delete what those callers held up: `token_graph`, `story`, the working graph's order, regions, journal and
    difference, and replay of a session from its log.

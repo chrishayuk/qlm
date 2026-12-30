@@ -242,5 +242,10 @@ stays in the engine.
   open or was stopped, nor in a folder that cannot be written. *Workaround:* none. On Windows, open a complete copy with its
   pack, made after the writer closed, in a folder that can be written. *Proposed:* publication and `look` on Windows, with a
   stated guarantee and the repository's tests run there. *It would close* DB-101.
+- **U-7: keep a graph without its earlier commits.** `ordered2::compact` keeps every ancestor of what it keeps, and no public
+  call drops them. *Use:* a session that commits every word. At 2,000 words the history holds 140 MB and the present text
+  about 1 MB. *Workaround:* [`Text::forget_history`](native-text.md) reads every occurrence and row and writes them as the first commit of
+  a new store. The graph's state pin is the same, the commit's is not, and earlier commits can no longer be returned to.
+  *Proposed:* a compaction that keeps the given commits and names, without holding, their parents.
 - **Resources outside the graph** are named by digest and length but neither stored nor verified. QLM does not need them
   while its numbers are in the graph, so this is not a request.
