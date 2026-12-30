@@ -101,7 +101,8 @@ opens the results.
   154,931 slot weights equal those the archived engine 4e8b2ec7 prints. Nobody fitted its base, so its answers say
   nothing about quality, and they are not the 80 answers recorded for `97cd2d6f`. Only the archived engine gives those.
 - **Copy and evidence steps** are shown on built models only. No saved model that this engine can read has them.
-- **Registered fits**, started from published parents: see `tests/release/refits.py`.
+- **Nine registered fits of real size**, started from published parents (`tests/release/refits.py`): each learned the numbers
+  recorded for it, was saved as a revision and answered in a new process.
 
 ## Evidence from the trial
 

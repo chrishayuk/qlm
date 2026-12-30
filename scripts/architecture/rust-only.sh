@@ -39,5 +39,5 @@ require_test acquired_read_composes_with_live_exact_mix_and_reloads -p qlm-block
 require_test exact_context_follows_edges_and_refuses_a_broken_chain -p qlm-block --test exact_mix
 require_test a_checkpoint_loaded_session_executes_the_acquired_capability -p qlm-block --test checkpoint_capabilities
 require_test it_says_what_answers_and_answers_each_request_alone -p qlm-cli --test run
-require_test a_base_checkpoint_runs -p qlm-cli --test composed
+require_test a_base_model_runs -p qlm-cli --test composed
 require_test cold_acquisition_retains_the_active_veto_and_training_loss -p qlm-cli --test occurrence
