@@ -1,7 +1,7 @@
 # Remediation on Knotrail 0.10.1
 
-The register of the programme that began on 29 December 2026: QLM moves to the released Knotrail 0.10.1, and every
-mechanism that QLM kept because an earlier Knotrail lacked it is examined again. The
+The register of the programme that began on 29 December 2026: QLM moves to the released Knotrail 0.10.1, since 30
+December 0.10.2 (K-19), and every mechanism that QLM kept because an earlier Knotrail lacked it is examined again. The
 [boundary](knotrail.md) says who owns what, the [inventory](graph-implementations.md) names each graph implementation
 and [status.md](status.md) keeps the debt rows. This page records what the programme changed and what it measured.
 Renaming, wrapping or moving an implementation does not count as retiring it.
@@ -11,6 +11,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | ID | Historical mechanism | Source | Why it was kept | Replacement | Blockers | Evidence | Removed | Performance | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | K-1 | Knotrail pinned to a git revision (0.8.0, da17de7f) | `Cargo.toml` | 0.8.0 was adopted before its release | The crates.io release `=0.10.1`, default features off, and a check in CI | none | Every module that QLM uses has the same bytes in both versions | The git source | none expected | in review |
+| K-19 | Knotrail 0.10.1 | `Cargo.toml` | It was the baseline of this programme until 30 December, when the owner moved it | The crates.io release `=0.10.2`, default features off | none | With no feature enabled, one item for Knotrail's own tests is the only source that differs. The 1,000 recorded predictions, warm and cold | The 0.10.1 pin | none expected | in review |
 | K-2 | A walk over every node to find those of one kind, and a hand-kept count of Entities (DB-55) | `qlm-wgraph/src/state.rs`, `qlm-block/src/lexical.rs` | No index existed. The count was added to spare one of the walks | `knotrail::postings::Postings`, keyed by kind and by model object | none | Compared with a scan after 600 random writes, refusals and region closures | The scan, the counter and its restoration on undo | see [Measurements](#measurements) | in review |
 | K-3 | The WG-001 lift prototype: a second graph model inside the working graph, with its own sparse features, two private value indexes, budgets, token passes and read-out (DB-72, E4) | `qlm-wgraph/src/{lift,ops,typed_features,bench_data}.rs`, most of `graph.rs` and `node.rs`; `qlm trace`, `qlm lift`; Python `Program`, `LiftTable`, `count_lift`, `Lift`, `LiftTyped` | It was the first model, kept for parity with `q-lm/v4/wgraph.py`. No checkpoint used it | none needed: a Token holds its word | none | The structural contracts its tests carried (successor, ids after regions, type-name capacity) stay as tests | The code, its data and its tests | see [Measurements](#measurements) | in review |
 | K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
