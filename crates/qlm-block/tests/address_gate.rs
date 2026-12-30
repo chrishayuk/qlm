@@ -154,7 +154,7 @@ fn config(m: &Model) -> ComposeConfig {
             },
             max_words: None,
         }),
-        top: vec![TopStageConfig::Numeric(numeric_cfg())],
+        numeric: Some(numeric_cfg()),
     }
 }
 
@@ -886,7 +886,7 @@ fn absent_prefix_cannot_allocate_an_unbounded_key() {
     let m = model();
     let (old, graph) = compositions(&m);
     let mut cfg = config(&m);
-    let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+    let n = cfg.numeric.as_mut().unwrap();
     n.value_key.question_words = usize::MAX;
     for (c, active) in [(&old, true), (&graph, false)] {
         let mut s = match Composition::new(cfg.clone(), c.data().clone(), m.v1()) {

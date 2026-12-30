@@ -29,7 +29,6 @@ entry qlm-python/src/call.rs execute execute be6bdfe81ec4a456 #1
 entry qlm-python/src/steps.rs softmax softmax 9a5fd614ff183bba #1
 loader qlm-block/src/compose/sections.rs from_sections default 898c94270fa2855d #1
 loader qlm-block/src/compose/sections.rs from_sections unwrap_or e99d52503e96190f #1
-loader qlm-block/src/compose/sections.rs to_sections default 1b944e7e240fd0ea #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.role serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.words serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/sections/mod.rs is_empty default 1b944e7e240fd0ea #1

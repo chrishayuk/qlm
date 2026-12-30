@@ -14,7 +14,7 @@ const THREE: u32 = 12;
 /// The composition a saved model gives.
 fn composition(m: &Arc<Model>) -> Composition {
     let c = Composition::new(config(m), data(m), m.v1()).unwrap();
-    let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
+    let s = sections_of(&c, "sentences/1");
     Composition::from_sections(s, &vocab(m)).unwrap()
 }
 
@@ -206,7 +206,7 @@ fn a_model_whose_unknown_id_and_vocabulary_disagree_does_not_load() {
         ..data(&m)
     };
     let c = Composition::new(config(&m), d, m.v1()).unwrap();
-    let s = c.to_sections(&v, "sentences/1").unwrap();
+    let s = sections_of(&c, "sentences/1");
     let e = Composition::from_sections(s, &v).unwrap_err();
     assert!(
         e.contains("configured unknown id is 3") && e.contains("names no shared unknown row"),
@@ -222,7 +222,7 @@ fn a_spelled_surface_the_text_policy_cannot_produce_is_refused_and_rolled_back()
     let spell = cfg.spell.as_mut().unwrap();
     *spell.symbols.last_mut().unwrap() = 'A';
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
-    let s = c.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let s = sections_of(&c, "sentences/1");
     let c = Composition::from_sections(s, &vocab(&m)).unwrap();
     let mut s = session(&c, &m);
     say(&mut s, "12").unwrap();

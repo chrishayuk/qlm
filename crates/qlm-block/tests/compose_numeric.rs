@@ -135,7 +135,7 @@ fn ngram() -> CharNgram {
     CharNgram::count(&words, 3, DIGITS.len() + 2).unwrap()
 }
 
-fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
+fn config(m: &Model, numeric: Option<NumericReadConfig>) -> ComposeConfig {
     let mut symbols: Vec<char> = DIGITS.chars().collect();
     symbols.push('?');
     ComposeConfig {
@@ -157,7 +157,7 @@ fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
             },
             max_words: None,
         }),
-        top,
+        numeric,
     }
 }
 
@@ -216,12 +216,12 @@ fn pair(
 ) {
     let m = model();
     let top = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(post_n))]),
+        config(&m, Some(numeric_cfg(post_n))),
         data(&m, true),
         m.v1(),
     )
     .unwrap();
-    let below = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let below = Composition::new(config(&m, None), data(&m, false), m.v1()).unwrap();
     let pol = Box::new(Flat { begun: 0 });
     (
         top.session_with(m.clone(), Policy::Threshold, 64, Some(pol))
@@ -440,41 +440,26 @@ fn an_emitted_value_has_its_trace() {
 }
 
 #[test]
-fn the_configuration_round_trips_and_is_checked() {
+fn the_configuration_is_checked() {
     let m = model();
-    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(8716.0))]);
-    let j = cfg.to_json();
-    assert_eq!(ComposeConfig::from_json(&j).unwrap(), cfg);
-    let mut bad = j.clone();
-    bad["top"][0]["ops"] = serde_json::json!(["ADD", "POW?"]);
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0].as_object_mut().unwrap().remove("sign");
-    assert!(ComposeConfig::from_json(&bad).unwrap_err().contains("sign"));
-    let mut bad = j.clone();
-    bad["top"][0]["kind"] = serde_json::json!("nope");
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0]["min_lam"] = serde_json::json!("-1");
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0]["group_sep"] = serde_json::json!(",,");
-    assert!(ComposeConfig::from_json(&bad).is_err());
+    let cfg = config(&m, Some(numeric_cfg(8716.0)));
+    cfg.check().unwrap();
+    let mut bad = cfg.clone();
+    let read = bad.numeric.as_mut().unwrap();
+    read.min_lam = -1.0;
+    assert!(bad.check().unwrap_err().contains("min_lam"));
     let mut no_spell = cfg.clone();
     no_spell.spell = None;
-    assert!(ComposeConfig::from_json(&no_spell.to_json()).is_err());
-    let mut two = cfg.clone();
-    two.top.push(two.top[0].clone());
-    assert!(ComposeConfig::from_json(&two.to_json()).is_err());
+    assert!(no_spell.check().is_err());
 }
 
 #[test]
 fn errors_and_limits() {
     let m = model();
-    let top = || config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
+    let top = || config(&m, Some(numeric_cfg(0.0)));
     // data missing or unexpected
     assert!(Composition::new(top(), data(&m, false), m.v1()).is_err());
-    assert!(Composition::new(config(&m, vec![]), data(&m, true), m.v1()).is_err());
+    assert!(Composition::new(config(&m, None), data(&m, true), m.v1()).is_err());
     let mut d = data(&m, true);
     d.words = Some(Arc::new(vec!["a".into(); 3]));
     assert!(Composition::new(top(), d, m.v1()).is_err());
@@ -493,7 +478,7 @@ fn errors_and_limits() {
     // the policy: needed by a numeric read, refused without one
     let c = Composition::new(top(), data(&m, true), m.v1()).unwrap();
     assert!(c.session(m.clone(), Policy::Threshold, 8).is_err());
-    let below = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let below = Composition::new(config(&m, None), data(&m, false), m.v1()).unwrap();
     let pol = Box::new(Flat { begun: 0 });
     assert!(below
         .session_with(m.clone(), Policy::Threshold, 8, Some(pol))
@@ -811,7 +796,7 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
         )
         .unwrap(),
     );
-    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
+    let cfg = config(&m, Some(numeric_cfg(0.0)));
     let without = Composition::new(cfg.clone(), data(&m, true), m.v1()).unwrap();
     assert!(matches!(
         without.try_session(m.clone(), Policy::Threshold, 64),
@@ -840,7 +825,7 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
         .of_model("c1")
         .session(m.clone(), Policy::Threshold, 8);
     assert_eq!(named.unwrap().record()["composition"], "c1");
-    let no_read = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let no_read = Composition::new(config(&m, None), data(&m, false), m.v1()).unwrap();
     let r = no_read
         .session(m.clone(), Policy::Threshold, 8)
         .unwrap()
@@ -1144,13 +1129,13 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
         to: "prediction/read".into(),
         op: StepOperator::EvidenceRead(Arc::new(read.clone())),
     };
-    let stages = config(&m, vec![]).stages.len();
+    let stages = config(&m, None).stages.len();
     let with = |after: Option<usize>| {
         let d = ComposeData {
             order: qlm_block::compose::order_of(stages, after.map(|a| (Some(a), step())))?,
             ..data(&m, false)
         };
-        Composition::new(config(&m, vec![]), d, m.v1())
+        Composition::new(config(&m, None), d, m.v1())
     };
     // placed beyond the stages: refused when the composition is made
     assert!(with(Some(stages + 1)).is_err());
@@ -1237,7 +1222,7 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     let m = model();
     let p = common::evidence::read_params(&m, false);
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
-    let stages = config(&m, vec![]).stages.len();
+    let stages = config(&m, None).stages.len();
     let d = ComposeData {
         order: qlm_block::compose::order_of(
             stages,
@@ -1256,7 +1241,7 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
         .unwrap(),
         ..data(&m, false)
     };
-    let mut a = (Composition::new(config(&m, vec![]), d, m.v1()).unwrap())
+    let mut a = (Composition::new(config(&m, None), d, m.v1()).unwrap())
         .session(m.clone(), Policy::Threshold, 64)
         .unwrap();
     let spell = m.v1() as u32;
@@ -1389,12 +1374,7 @@ fn invoke_rows_are_the_sessions_own_reads() {
 fn a_read_written_before_the_chain_refuses_is_rolled_back() {
     // the numeric stage alone on the model: nothing below it is checked against the allowance
     let m = model();
-    let c = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let c = Composition::new(config(&m, Some(numeric_cfg(0.0))), data(&m, true), m.v1()).unwrap();
     let session = |allowance| {
         let s = (c.session_with(
             m.clone(),
@@ -1540,12 +1520,7 @@ impl DerivationPolicy for Largest {
 /// A session over the numeric fixture with the policy `largest` or flat.
 fn bound_session(largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
     let m = model();
-    let top = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let top = Composition::new(config(&m, Some(numeric_cfg(0.0))), data(&m, true), m.v1()).unwrap();
     let pol: Box<dyn ReadPolicy> = if largest {
         Box::new(Largest)
     } else {
@@ -1754,20 +1729,6 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         mixed.iter().all(|r| r.0 == Quantity && r.3.is_empty()),
         "a word only partly produced is not a Result"
     );
-    // a saved model's numbers are read up to MAX_DIGITS decimal digits, and refused past it
-    let mut j = numeric_cfg(0.0).to_json();
-    let digits = qlm_block::execution_contracts::MAX_DIGITS;
-    j["max_abs"] = "9".repeat(digits).into();
-    assert!(NumericReadConfig::from_json(&j).is_ok());
-    j["max_abs"] = "9".repeat(digits + 1).into();
-    assert!(NumericReadConfig::from_json(&j).is_err());
-    // a key the engine does not know is refused, never ignored
-    let n = numeric_cfg(0.0);
-    let mut bad = n.to_json();
-    bad["bind_said_result"] = true.into();
-    assert!(NumericReadConfig::from_json(&bad)
-        .unwrap_err()
-        .contains("unknown field"));
 }
 
 #[path = "dependence/score.rs"]

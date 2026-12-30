@@ -1,5 +1,5 @@
 //! A model with every section: what comes back, and which combinations and values are refused.
-mod made;
+pub mod made;
 mod numeric;
 mod refused;
 mod slots;

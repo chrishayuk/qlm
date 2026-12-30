@@ -7,7 +7,7 @@
 //! - a model without programs has no Capability node.
 
 mod common;
-use common::reopened::reopened;
+use common::{described::sections_of, reopened::reopened};
 use qlm_alu::{AluOp, Value};
 use qlm_block::bench_data;
 use qlm_block::compose::*;
@@ -129,7 +129,7 @@ fn numeric(caps: Vec<invoke::Invocable>) -> NumericReadConfig {
     }
 }
 
-fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
+fn config(m: &Model, numeric: Option<NumericReadConfig>) -> ComposeConfig {
     let mut symbols: Vec<char> = DIGITS.chars().collect();
     symbols.push('?');
     ComposeConfig {
@@ -151,7 +151,7 @@ fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
             },
             max_words: None,
         }),
-        top,
+        numeric,
     }
 }
 
@@ -210,7 +210,7 @@ fn composition(m: &Model) -> (Composition, ModelLibrary, Id) {
             1 << 16,
         )
         .unwrap();
-    let top = vec![TopStageConfig::Numeric(numeric(vec![cap]))];
+    let top = Some(numeric(vec![cap]));
     let c = Composition::new_with(config(m, top), data(m), m.v1(), Some(Arc::new(lib.clone())))
         .unwrap();
     (c, lib, add)
@@ -243,7 +243,7 @@ impl DerivationPolicy for Flat {
 /// The model with this composition, after saving and opening it.
 fn reopen(c: &Composition, m: &Model) -> Opened {
     let words = vocab(m);
-    let sections = c.to_sections(&words, "sentences/1").unwrap();
+    let sections = sections_of(c, "sentences/1");
     let back = reopened(m, &sections, &words).unwrap();
     assert!(back.sections == sections);
     back
@@ -275,7 +275,7 @@ fn a_saved_model_carries_its_library_and_what_the_read_offers() {
 fn the_numeric_read_refuses_ids_it_cannot_resolve() {
     let m = model();
     let (c, _, add) = composition(&m);
-    let sections = c.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let sections = sections_of(&c, "sentences/1");
     // a program that the library does not hold, and any program without a library
     let mut other = Library::new();
     other.insert(&difference()).unwrap();
@@ -301,7 +301,7 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
             1 << 16,
         )
         .unwrap();
-    let top = || vec![TopStageConfig::Numeric(numeric(vec![cap.clone()]))];
+    let top = || Some(numeric(vec![cap.clone()]));
     assert!(Composition::new(config(&m, top()), data(&m), m.v1()).is_err());
     let mut other = Library::new();
     other.insert(&difference()).unwrap();
@@ -399,7 +399,7 @@ fn capability_nodes_are_written_and_resolve() {
 #[test]
 fn without_a_library_nothing_changes() {
     let m = model();
-    let top = vec![TopStageConfig::Numeric(numeric(Vec::new()))];
+    let top = Some(numeric(Vec::new()));
     let c = Composition::new(config(&m, top), data(&m), m.v1()).unwrap();
     assert!(c.capabilities().is_none());
     let s = session(&c, &m);
@@ -464,7 +464,7 @@ fn a_composition_with_contracts_executes_its_capabilities_checked() {
     assert_eq!(r["execution_contracts"], json!([cid.to_string()]));
 
     // the capability the read offers is held to the contract: inside it runs, outside it takes no step
-    let TopStageConfig::Numeric(n) = &c.config().top[0];
+    let n = c.config().numeric.as_ref().unwrap();
     let cap = &n.derive.capabilities[0];
     let alu = qlm_alu::Alu::new(qlm_alu::Limits::bounded(4096, 65536));
     let int = |v: i64| Value::Int(v.into());
@@ -544,7 +544,7 @@ fn an_acquired_only_read_derives_through_its_capability_or_not_at_all() {
     let mut n = numeric(vec![cap]);
     n.derive.ops = Vec::new();
     let base = Composition::new_with(
-        config(&m, vec![TopStageConfig::Numeric(n)]),
+        config(&m, Some(n)),
         data(&m),
         m.v1(),
         Some(Arc::new(lib.clone())),

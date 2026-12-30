@@ -1,8 +1,7 @@
 //! The numeric read's own rules: its address table, its programs, its END, and what its scorer asks of the policy.
 use super::{made::*, reopen};
-use crate::library::library;
 use qlm_block::{
-    compose::{self, EndPrior, NumericConfigError, NumericReadConfig},
+    compose::{self, EndPrior},
     execution_contracts::MAX_DIGITS,
     sections::{ReadPolicySection, ScorerParamNames},
     *,
@@ -114,20 +113,18 @@ fn the_numeric_address_table_comes_back_and_is_absent_without_one() {
         .is_some());
 }
 
+/// An exact number is read up to so many digits, and refused past them.
 #[test]
-fn numeric_config_refuses_dangling_ids() {
-    let mut read = all(false).numeric.unwrap().config.to_json();
-    let id = qlm_program::capability::Id::from_bytes([0; 32]);
-    read["capabilities"] =
-        json!([{"id":id.to_string(),"name":"missing","domain":"any","work":1,"store_bits":64}]);
-    assert_eq!(
-        NumericReadConfig::from_json_with(&read, None).unwrap_err(),
-        NumericConfigError::NoLibrary
-    );
-    assert_eq!(
-        NumericReadConfig::from_json_with(&read, Some(&library().0)).unwrap_err(),
-        NumericConfigError::MissingCapability(id)
-    );
+fn a_bound_has_at_most_so_many_digits() {
+    let with = |digits: usize| {
+        let mut s = all(false);
+        let config = &mut s.numeric.as_mut().unwrap().config;
+        config.derive.max_abs = Some("9".repeat(digits).parse().unwrap());
+        reopen(&s).map(|s| s.numeric)
+    };
+    let most = execution_contracts::MAX_DIGITS;
+    assert!(with(most).unwrap().is_some());
+    assert!(with(most + 1).is_err());
 }
 
 #[test]

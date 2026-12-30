@@ -416,15 +416,6 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         let new = save(fitted.made(), EntryPoint::ClauseTask, &out);
         let (before, after) = (opened(&path), opened(&out));
         assert_eq!(after.sections.clauses.as_ref(), Some(fitted.read()));
-        // what the composition holds is what the sections say
-        assert_eq!(
-            after
-                .composition
-                .to_sections(&after.vocab, qlm_block::spell::SENTENCES_1)
-                .unwrap()
-                .clauses,
-            after.sections.clauses
-        );
         // the parent's own model, bit for bit
         assert_eq!(base_of(&after.model), base_of(&before.model));
         let whole = saved::open_named(&out, &new).unwrap();
@@ -511,14 +502,6 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
             mixed = mixed.or(Some((folder.clone(), req.parent_id.clone())));
             let loaded = opened(&folder);
             assert_eq!(loaded.sections.selected.as_ref(), Some(acquired.read()));
-            assert_eq!(
-                loaded
-                    .composition
-                    .to_sections(&loaded.vocab, qlm_block::spell::SENTENCES_1)
-                    .unwrap()
-                    .selected,
-                loaded.sections.selected
-            );
             edits(&loaded);
             req.parent = folder;
             req.stage = Stage::Conditional {
@@ -628,12 +611,6 @@ fn open_vocabulary(after: &Opened) {
     });
     sections.composition.push(CompositionStage::Spell);
     let comp = Composition::from_sections(sections.clone(), &after.vocab).unwrap();
-    assert_eq!(
-        comp.to_sections(&after.vocab, qlm_block::spell::SENTENCES_1)
-            .unwrap()
-            .composition,
-        sections.composition
-    );
     let below = sections
         .occurrences
         .as_ref()

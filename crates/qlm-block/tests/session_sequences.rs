@@ -199,7 +199,7 @@ fn composition(m: &Model) -> Composition {
             },
             max_words: None,
         }),
-        top: vec![],
+        numeric: None,
     };
     let data = ComposeData {
         char_ngram: Some(Arc::new(CharNgram::count(&words, 3, 5).unwrap())),

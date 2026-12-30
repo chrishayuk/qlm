@@ -7,7 +7,7 @@ fn session() -> ComposedSession<Arc<Model>> {
     let config = ComposeConfig {
         stages: vec![],
         spell: None,
-        top: vec![],
+        numeric: None,
         end: model.end() as u32,
         unk: None,
     };

@@ -261,7 +261,7 @@ fn a_copy_step_comes_back_from_a_saved_model() {
         s.steps[0].read,
         StepRead::Copy(std::sync::Arc::new(p.clone()))
     );
-    assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+    assert_eq!(s, sections_of(&c, "sentences/1"));
     // a kept distribution must be one below the open vocabulary
     let mut bad = s.clone();
     bad.steps[0].reads[0].0 = StepPlace::End;
@@ -939,7 +939,7 @@ fn authority_copy_evidence_has_exactly_one_declared_source() {
     use qlm_block::sections::StepPlace;
     let m = model();
     let source = composition(&m, params(&m, 6.0));
-    let section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let section = sections_of(&source, "sentences/1");
     let mut accepted = vec![];
     for change in [
         "absent",
@@ -981,7 +981,7 @@ fn authority_repoint_only_the_copy_input_and_replay_the_effect() {
     use qlm_block::sections::StepPlace;
     let m = model();
     let original = composition(&m, params(&m, 6.0));
-    let mut section = original.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut section = sections_of(&original, "sentences/1");
     let run = |section: Sections| {
         let c = Composition::from_sections(section, &vocab(&m)).unwrap();
         let mut s = session(&c, &m);
@@ -1025,7 +1025,7 @@ fn section_import_refuses_cross_step_conflicts_and_shadowed_inputs() {
     use qlm_block::sections::StepPlace;
     let m = model();
     let source = composition(&m, params(&m, 6.0));
-    let mut section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut section = sections_of(&source, "sentences/1");
     let mut second = section.steps[0].clone();
     second.name = "second".into();
     second.from = section.steps[0].to.clone();
@@ -1059,7 +1059,7 @@ fn an_earlier_unit_can_read_the_same_row_retained_for_a_later_unit() {
     use qlm_block::sections::{StepPlace, StepRead};
     let m = model();
     let source = composition(&m, params(&m, 6.0));
-    let mut section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut section = sections_of(&source, "sentences/1");
     let mut earlier = section.steps[0].clone();
     earlier.name = "earlier".into();
     earlier.after = earlier.reads[0].0;

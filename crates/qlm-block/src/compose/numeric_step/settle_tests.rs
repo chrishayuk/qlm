@@ -105,7 +105,7 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
                 &st,
                 &nodes,
                 caps,
-                crate::cycle::Search::EXHAUSTIVE.content_id(),
+                crate::cycle::Search::Exhaustive.content_id(),
             )
             .map(|(d, _)| d.items[2].op.clone())
         };

@@ -19,16 +19,6 @@ use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 use qlm_alu::{BigInt, Value};
 
-/// The names of the policy's settings.
-pub mod keys {
-    pub const IDENTITY: &str = "identity";
-    pub const LEXICAL: &str = "lexical";
-    pub const INTRODUCED: &str = "introduced";
-    pub const INTRODUCED_BESIDE: &str = "introduced_beside";
-    pub const MAX_CANDIDATES: &str = "max_candidates";
-    pub const MAX_ASSIGNMENTS: &str = "max_assignments";
-}
-
 /// How a mention's identity set is constructed (model data).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IdentityPolicy {
@@ -76,10 +66,7 @@ impl IdentityPolicy {
     /// Checks every field: `lexical` and `introduced` finite and above zero, `introduced_beside` finite and not
     /// negative, `max_candidates` and `max_assignments` at least one.
     pub fn check(&self) -> Result<(), PolicyError> {
-        let positive = [
-            (keys::LEXICAL, self.lexical),
-            (keys::INTRODUCED, self.introduced),
-        ];
+        let positive = [("lexical", self.lexical), ("introduced", self.introduced)];
         for (name, value) in positive {
             if !(value.is_finite() && value > 0.0) {
                 return Err(PolicyError::Weight { name, value });
@@ -88,7 +75,7 @@ impl IdentityPolicy {
         let beside = self.introduced_beside;
         if !(beside.is_finite() && beside >= 0.0) {
             return Err(PolicyError::Weight {
-                name: keys::INTRODUCED_BESIDE,
+                name: "introduced_beside",
                 value: beside,
             });
         }

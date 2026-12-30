@@ -1,4 +1,4 @@
-//! The driver's exhaustive search (Search::EXHAUSTIVE) with exhaustive binding (Binding::Exhaustive): what it
+//! The driver's exhaustive search (Search::Exhaustive) with exhaustive binding (Binding::Exhaustive): what it
 //! enumerates, how the after-execution scorer is called, the beam cut over parents, the result bound, the ALU's
 //! bounds as counted refusals, and the configurations the driver refuses.
 
@@ -91,7 +91,7 @@ fn ops(list: &[AluOp]) -> Vec<Invocable> {
 
 fn exhaustive(depth: usize, beam: usize) -> CycleConfig {
     let mut c = config(depth, beam, qlm_block::invoke::Bindings::Distinct);
-    c.search = Search::EXHAUSTIVE;
+    c.search = Search::Exhaustive;
     c.max_rejected_nodes = 0;
     c
 }
@@ -304,7 +304,7 @@ fn the_driver_refuses_configurations_it_cannot_honour() {
     let caps = ops(&[AluOp::Add]);
     // a beam of 0 that cuts applications would apply nothing
     let mut c = exhaustive(1, 0);
-    c.search = Search::PROPOSAL;
+    c.search = Search::Proposal;
     assert_eq!(
         run(&[2, 3], &caps, None, &alu(), &c).out.unwrap_err(),
         CycleError::from(SearchError::BeamZero)
@@ -399,7 +399,7 @@ fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, CycleError> 
 fn a_scorer_that_scores_at_another_time_than_the_search_is_refused_before_anything_runs() {
     // an Executed scorer under the proposal search
     let mut cfg = exhaustive(1, 1);
-    cfg.search = Search::PROPOSAL;
+    cfg.search = Search::Proposal;
     let e = with_scorer(
         Fixed {
             score: 0.0,
@@ -764,17 +764,17 @@ fn a_failed_graph_write_fails_the_exhaustive_search_and_is_refused_under_proposa
     );
 }
 
+/// The id is over the semantics and the code of each of its four aspects, as recorded evidence has it.
 #[test]
 fn each_named_search_has_its_own_stable_content_id() {
-    let (p, x) = (
-        Search::PROPOSAL.content_id(),
-        Search::EXHAUSTIVE.content_id(),
-    );
-    assert_ne!(p, x);
-    assert_eq!(p, Search::PROPOSAL.content_id());
-    assert_eq!(Search::EXHAUSTIVE.cut(), Cut::Parents);
-    assert_eq!(Search::EXHAUSTIVE.on_state_refusal(), OnStateRefusal::Fail);
-    assert_eq!(Search::PROPOSAL.on_state_refusal(), OnStateRefusal::Refuse);
+    let of = |code: u64| {
+        let mut h = qlm_program::template::ContentHasher::new(SEARCH_SEMANTICS);
+        (0..4).for_each(|_| h.n(code));
+        h.finish()
+    };
+    assert_eq!(Search::Proposal.content_id(), of(0));
+    assert_eq!(Search::Exhaustive.content_id(), of(1));
+    assert_ne!(of(0), of(1));
 }
 
 /// The cycle reports whether its search was complete, and every bound that removed something with how much (E7):
@@ -911,7 +911,7 @@ fn refused_with(reasons: Vec<RefusalReason>) -> CycleOutcome {
         scorer: |_, _| Ok(vec![]),
     };
     let cfg = config(1, 16, qlm_block::invoke::Bindings::Distinct);
-    assert_eq!(cfg.search.on_state_refusal(), OnStateRefusal::Refuse);
+    assert_eq!(cfg.search, Search::Proposal);
     run_cycle(
         &mut g,
         &t,

@@ -171,7 +171,7 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
             unk: None,
             stages: vec![],
             spell: None,
-            top: vec![],
+            numeric: None,
         },
         ComposeData {
             order: order_of(0, [(Some(0), step.clone()), (Some(0), step.clone())]).unwrap(),
@@ -198,7 +198,7 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
             unk: None,
             stages: vec![],
             spell: None,
-            top: vec![],
+            numeric: None,
         },
         data,
         m.v1(),
@@ -311,7 +311,7 @@ fn dependency_deferred() {
                 unk: None,
                 stages: vec![],
                 spell: None,
-                top: vec![],
+                numeric: None,
             },
             ComposeData {
                 order: order_of(0, [(Some(0), step)]).unwrap(),

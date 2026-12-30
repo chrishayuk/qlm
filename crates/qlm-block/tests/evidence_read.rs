@@ -393,7 +393,7 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
         max_dense_values: lp.len(),
     };
     let cfg = CycleConfig {
-        search: qlm_block::cycle::Search::PROPOSAL,
+        search: qlm_block::cycle::Search::Proposal,
         max_steps: 1,
         beam: 1,
         max_branches: 1,

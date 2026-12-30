@@ -14,7 +14,7 @@ fn frozen(rows: Sha256, expected: &str) {
 fn fixture() -> (Arc<Model>, Composition) {
     let m = model();
     let mut cfg = config(&m);
-    cfg.top.clear();
+    cfg.numeric = None;
     cfg.spell = None;
     cfg.unk = None;
     cfg.stages.drain(..2);

@@ -37,12 +37,7 @@ fn session(
     let m = model();
     let mut n = numeric_cfg(100.0);
     n.max_offered = max_offered;
-    let c = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(n)]),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let c = Composition::new(config(&m, Some(n)), data(&m, true), m.v1()).unwrap();
     let count = Rc::new(Cell::new(0));
     let pol = Box::new(Counting(count.clone()));
     let s = c
@@ -767,7 +762,7 @@ fn identical_local_revisions_cannot_cross_documents_or_hide_bad_symbols() {
 
 fn application(boolean: bool) -> NumericStep {
     let m = model();
-    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(100.))]);
+    let cfg = config(&m, Some(numeric_cfg(100.)));
     let spell_cfg = cfg.spell.clone().unwrap();
     let c = Composition::new(cfg, data(&m, true), m.v1()).unwrap();
     let spell = Arc::new(
@@ -812,12 +807,7 @@ fn application(boolean: bool) -> NumericStep {
 fn numeric_application_only_retains_requested_text() {
     use qlm_block::cycle::Operator;
     let m = model();
-    let c = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(100.))]),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let c = Composition::new(config(&m, Some(numeric_cfg(100.))), data(&m, true), m.v1()).unwrap();
     let mut s = c
         .session_with(
             m.clone(),

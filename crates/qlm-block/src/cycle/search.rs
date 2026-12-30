@@ -1,7 +1,6 @@
 //! How the one driver searches ([`Search`]): declared policy data, so families that search differently share the driver
-//! ("unification does not mean uniformity"; T1.2c). Only the named searches exist ([`Search::PROPOSAL`],
-//! [`Search::EXHAUSTIVE`]): the fields are the crate's, so no undefined combination runs. A search's content id names its
-//! strategy; [`CycleConfig::content_id`] names the strategy with every bound of the cycle. Neither names the
+//! ("unification does not mean uniformity"; T1.2c). A search's content id names its strategy;
+//! [`CycleConfig::content_id`] names the strategy with every bound of the cycle. Neither names the
 //! transforms, their operations or the inputs: a caller that names a whole run hashes those with it (the numeric
 //! read's derivations do, `quantity::derive_cycle::derivation_id`).
 
@@ -19,16 +18,6 @@ pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/2: search id; max_ste
      max_rejected_nodes; max_expansions, max_work, kind_log_prior by kind; the step's region; invoke top_caps, \
      max_operands, max_bindings, bindings code; effect top_effects, max_bindings, max_versions, store_bits, work, \
      region";
-
-/// Where the beam cuts at each depth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cut {
-    /// At most `beam` proposals are applied, best first; every continued child extends.
-    Applied,
-    /// Every proposal is applied, in enumeration order; the best `beam` continued children (by their score) are the
-    /// parents the next depth extends.
-    Parents,
-}
 
 /// When a step is scored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,61 +54,6 @@ impl StepScore {
     }
 }
 
-/// Which applied derivations are kept apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dedup {
-    /// Candidates with one template id: the first in order is kept.
-    Template,
-    /// Every candidate is kept.
-    None,
-}
-
-/// What a step whose graph write failed (a state budget, a type) does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OnStateRefusal {
-    /// The application is refused and counted; the cycle goes on (its region was discarded).
-    Refuse,
-    /// The cycle fails ([`SearchError::StateWrite`]): no derivation is silently dropped.
-    Fail,
-}
-
-impl Cut {
-    /// Stated code, hashed into [`Search::content_id`] (never the variant's position).
-    pub const fn code(self) -> u64 {
-        match self {
-            Cut::Applied => 0,
-            Cut::Parents => 1,
-        }
-    }
-}
-impl StepScore {
-    /// Stated code, hashed into [`Search::content_id`].
-    pub const fn code(self) -> u64 {
-        match self {
-            StepScore::Proposal => 0,
-            StepScore::Executed => 1,
-        }
-    }
-}
-impl Dedup {
-    /// Stated code, hashed into [`Search::content_id`].
-    pub const fn code(self) -> u64 {
-        match self {
-            Dedup::Template => 0,
-            Dedup::None => 1,
-        }
-    }
-}
-impl OnStateRefusal {
-    /// Stated code, hashed into [`Search::content_id`].
-    pub const fn code(self) -> u64 {
-        match self {
-            OnStateRefusal::Refuse => 0,
-            OnStateRefusal::Fail => 1,
-        }
-    }
-}
-
 /// Stated code of a binding mode, hashed into [`CycleConfig::content_id`].
 const fn bindings_code(b: Bindings) -> u64 {
     match b {
@@ -128,54 +62,40 @@ const fn bindings_code(b: Bindings) -> u64 {
     }
 }
 
-/// How the one driver searches. Construct one of the named searches; the fields are read through the accessors.
+/// How the one driver searches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Search {
-    pub(crate) cut: Cut,
-    pub(crate) score: StepScore,
-    pub(crate) dedup: Dedup,
-    pub(crate) state: OnStateRefusal,
+pub enum Search {
+    /// Proposals are scored, and at most `beam` of them applied, best first; every continued child extends. Of the
+    /// candidates with one template id the first is kept. An application whose graph write failed (a state budget, a
+    /// type) is refused and counted, and the cycle goes on: the step chain, invocation and effects.
+    Proposal,
+    /// Every proposal is applied, in enumeration order, and scored after execution; the best `beam` continued children
+    /// are the parents the next depth extends. Every candidate is kept, and a failed write fails the cycle
+    /// ([`SearchError::StateWrite`]), so no derivation is silently dropped: the numeric read's derivations.
+    Exhaustive,
 }
 
 impl Search {
-    /// Proposals scored and beamed before application, deduplicated by template, a failed write refused: the cycle's
-    /// search since it was built (invocation, effects, the step chain).
-    pub const PROPOSAL: Search = Search {
-        cut: Cut::Applied,
-        score: StepScore::Proposal,
-        dedup: Dedup::Template,
-        state: OnStateRefusal::Refuse,
-    };
-    /// Every proposal applied, scored after execution, the best `beam` extended, nothing deduplicated, a failed write
-    /// fatal: the numeric read's derivations.
-    pub const EXHAUSTIVE: Search = Search {
-        cut: Cut::Parents,
-        score: StepScore::Executed,
-        dedup: Dedup::None,
-        state: OnStateRefusal::Fail,
-    };
-
-    pub fn cut(&self) -> Cut {
-        self.cut
-    }
-    pub fn score(&self) -> StepScore {
-        self.score
-    }
-    pub fn dedup(&self) -> Dedup {
-        self.dedup
-    }
-    pub fn on_state_refusal(&self) -> OnStateRefusal {
-        self.state
+    /// When it scores a step.
+    pub const fn score(self) -> StepScore {
+        match self {
+            Search::Proposal => StepScore::Proposal,
+            Search::Exhaustive => StepScore::Executed,
+        }
     }
 
     /// The search's content id ([`SEARCH_SEMANTICS`]): its strategy only. What a run names is its configuration's
     /// id ([`CycleConfig::content_id`]), which adds every bound.
-    pub fn content_id(&self) -> Id {
+    pub fn content_id(self) -> Id {
+        let code = match self {
+            Search::Proposal => 0,
+            Search::Exhaustive => 1,
+        };
         let mut h = Hasher::new(SEARCH_SEMANTICS);
-        h.n(self.cut.code());
-        h.n(self.score.code());
-        h.n(self.dedup.code());
-        h.n(self.state.code());
+        // each of the four aspects that the semantics name has the search's code
+        for _aspect in ["cut", "score", "dedup", "state"] {
+            h.n(code);
+        }
         h.finish()
     }
 }
@@ -229,9 +149,9 @@ fn hash_step(h: &mut Hasher, s: &StepBounds) {
 /// What the driver itself refuses (typed; reported at the cycle's boundary as its message).
 #[derive(Clone, Debug, PartialEq)]
 pub enum SearchError {
-    /// A beam of 0 under [`Cut::Applied`] would apply nothing.
+    /// A beam of 0 under [`Search::Proposal`] would apply nothing.
     BeamZero,
-    /// [`StepScore::Executed`] needs exactly one transform.
+    /// [`Search::Exhaustive`] needs exactly one transform.
     Transforms(usize),
     /// A transform's scorer scores at another time than the search does ([`super::Scorer::when`]).
     ScorerWhen {
@@ -241,7 +161,7 @@ pub enum SearchError {
     },
     /// A scorer refused, or gave scores the contract refuses ([`super::ScorerError`]).
     Scorer(super::ScorerError),
-    /// A step's graph write failed under [`OnStateRefusal::Fail`].
+    /// A step's graph write failed under [`Search::Exhaustive`].
     StateWrite(String),
 }
 

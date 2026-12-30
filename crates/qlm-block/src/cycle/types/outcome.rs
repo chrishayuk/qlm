@@ -62,11 +62,11 @@ pub enum Completeness {
 /// and rejected are not cuts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutBy {
-    /// [`crate::cycle::Cut::Applied`]: candidates left unapplied once `beam` had been applied, summed over depths.
+    /// [`crate::cycle::Search::Proposal`]: candidates left unapplied once `beam` had been applied, summed over depths.
     Beam { not_applied: usize },
-    /// [`crate::cycle::Cut::Parents`]: continued derivations dropped when the frontier was cut to `beam`.
+    /// [`crate::cycle::Search::Exhaustive`]: continued derivations dropped when the frontier was cut to `beam`.
     Parents { dropped: usize },
-    /// [`crate::cycle::Dedup::Template`]: candidates dropped as repeating a template already proposed at that depth.
+    /// [`crate::cycle::Search::Proposal`]: candidates dropped as repeating a template already proposed at that depth.
     Dedup { dropped: usize },
     /// Proposals refused because their derivation already had `max_branches` independent branches.
     Branches { refused: usize },
@@ -75,7 +75,7 @@ pub enum CutBy {
     /// Applications whose Result was beyond the caller's result bound ([`RefusalReason::ResultBound`]).
     ResultBound { refused: usize },
     /// Applications a budget refused ([`RefusalClass::Budget`]: graph state, write room, versions, program work),
-    /// under [`crate::cycle::OnStateRefusal::Refuse`].
+    /// under [`crate::cycle::Search::Proposal`].
     Budget { refused: usize },
     /// Applications whose value was beyond the effect state's 64 bits ([`RefusalClass::Range`]).
     Range { refused: usize },

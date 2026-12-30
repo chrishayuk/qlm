@@ -51,12 +51,12 @@ fn minimum_changes_identity_but_admission_reads_the_step_threshold() {
         let data = source.data();
         for post in [0., 2.] {
             let mut cfg = config(&m);
-            let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+            let n = cfg.numeric.as_mut().unwrap();
             n.post_n = post;
             let base = observe(&m, data, &cfg).unwrap();
             assert!(!base.id.is_empty());
             let mut closed = cfg.clone();
-            let TopStageConfig::Numeric(step) = &mut closed.top[0];
+            let step = closed.numeric.as_mut().unwrap();
             step.min_lam = 0.999;
             let excluded = observe(&m, data, &closed).unwrap();
             assert_ne!(base.answer, excluded.answer);
@@ -98,7 +98,7 @@ fn graph_address_masks_word_counts_and_question_width_until_explicit_switch() {
     switched.numeric.as_mut().unwrap().address = None;
     for post in [0., 2.] {
         let mut cfg = config(&m);
-        let TopStageConfig::Numeric(num) = &mut cfg.top[0];
+        let num = cfg.numeric.as_mut().unwrap();
         num.post_n = post;
         let base = observe(&m, graph.data(), &cfg).unwrap();
         assert_eq!(base, observe(&m, &edited, &cfg).unwrap());
@@ -108,7 +108,7 @@ fn graph_address_masks_word_counts_and_question_width_until_explicit_switch() {
         assert_eq!(base.answer, original.answer);
         assert_eq!(base.after, original.after);
         let mut wide = cfg.clone();
-        let TopStageConfig::Numeric(num) = &mut wide.top[0];
+        let num = wide.numeric.as_mut().unwrap();
         num.value_key.question_words = 1;
         let wider = observe(&m, &edited, &wide).unwrap();
         assert_eq!(base.answer, wider.answer);
@@ -127,7 +127,7 @@ fn termination_prior_needs_post_evidence_even_after_removing_the_counts() {
     let (_, graph) = compositions(&m);
     for post in [0., 2.] {
         let mut cfg = config(&m);
-        let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+        let n = cfg.numeric.as_mut().unwrap();
         n.post_n = post;
         let base = observe(&m, graph.data(), &cfg).unwrap();
         for (a, b) in [(4., 3.), (1., 15.)] {
@@ -166,7 +166,7 @@ fn only_the_explicit_end_prior_can_change_the_post_answer_rate() {
     for c in [word, graph] {
         for post in [0., 2.] {
             let mut cfg = config(&m);
-            let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+            let n = cfg.numeric.as_mut().unwrap();
             n.post_n = post;
             let base = observe(&m, c.data(), &cfg).unwrap();
             for (a, b) in [(0., 8.), (2., 0.), (4., 3.)] {
@@ -190,7 +190,7 @@ fn end_prior_and_post_count_are_admitted_together() {
     for c in [word, graph] {
         let probe = |post, a, b| {
             let mut cfg = config(&m);
-            let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+            let n = cfg.numeric.as_mut().unwrap();
             n.post_n = post;
             let mut d = c.data().clone();
             d.numeric.as_mut().unwrap().end_prior = EndPrior::new(a, b).unwrap();

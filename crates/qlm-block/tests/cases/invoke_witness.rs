@@ -41,7 +41,7 @@ fn projection(bits: Option<u64>) -> Invocable {
 fn copy_output_obeys_the_same_result_limit_on_first_use_and_reuse() {
     for c in [projection(None), projection(Some(10))] {
         let mut cfg = config(1, 32, Bindings::Distinct);
-        cfg.search = Search::EXHAUSTIVE;
+        cfg.search = Search::Exhaustive;
         cfg.max_rejected_nodes = 0;
         let (mut g, t) = graph();
         let ins = [quantity(&mut g, &t, 17), quantity(&mut g, &t, 5)];
@@ -375,7 +375,7 @@ fn a_checked_local_cut_leaves_the_rest_of_the_account_for_siblings() {
             let (mut g, t) = graph();
             let ins = [quantity(&mut g, &t, 17), quantity(&mut g, &t, 5)];
             let mut cfg = config(1, 32, Bindings::Distinct);
-            cfg.search = Search::EXHAUSTIVE;
+            cfg.search = Search::Exhaustive;
             cfg.max_work[0] = limit;
             let tr = InvokeTransform {
                 caps: &pair,

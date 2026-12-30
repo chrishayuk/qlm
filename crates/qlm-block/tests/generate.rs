@@ -20,7 +20,7 @@ fn session(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
         unk: None,
         stages: vec![],
         spell: None,
-        top: vec![],
+        numeric: None,
     };
     Composition::new(cfg, ComposeData::default(), m.v1())
         .unwrap()

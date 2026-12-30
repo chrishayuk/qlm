@@ -74,14 +74,6 @@ fn vocabulary_id(vocab: &[String]) -> String {
     }
     h.finish().to_string()
 }
-impl GraphCalls {
-    pub(crate) fn check_vocabulary(&self, vocab: &[String]) -> Result<(), String> {
-        if self.declaration.payload["vocabulary"] != vocabulary_id(vocab) {
-            return Err("graph vocabulary mismatch".into());
-        }
-        Ok(())
-    }
-}
 pub(crate) fn bind(
     declaration: &Declaration,
     vocab: &[String],

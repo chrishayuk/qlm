@@ -1,13 +1,13 @@
-//! A composition as the sections of a saved model (`Composition::to_sections`, `saved::save`, `saved::open`,
+//! A composition as the sections of a saved model (`saved::save`, `saved::open`,
 //! `Composition::from_sections`):
 //! - round trip: the reopened composition has the same configuration and gives identical distributions at every
 //!   position of a document (every stage: exact memory, mask term, slots with their rules, open vocabulary, numeric
 //!   read);
-//! - refusals: a word stream that is not the model's vocabulary, sections the composed session cannot run (a linear
+//! - refusals: sections the composed session cannot run (a linear
 //!   exact mixture, two mask terms, the slot boost, the slot stage without its rules, no open vocabulary).
 
 mod common;
-use common::{composed::*, reopened::reopened};
+use common::{composed::*, described::sections_of, reopened::reopened};
 
 use qlm_block::compose::*;
 use qlm_block::saved::Opened;
@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// The model with this composition, after saving and opening it.
 fn reopen(c: &Composition, m: &Model) -> Opened {
     let words = vocab(m);
-    let sections = c.to_sections(&words, "sentences/1").unwrap();
+    let sections = sections_of(c, "sentences/1");
     reopened(m, &sections, &words).unwrap()
 }
 
@@ -40,7 +40,7 @@ fn a_composition_comes_back_from_a_saved_model() {
         ]
     );
     assert_eq!(s.exact_prefix, [m.end() as u32]);
-    assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+    assert_eq!(s, sections_of(&c, "sentences/1"));
     let r = Composition::from_sections(s, &saved.words).unwrap();
     assert_eq!(r.config(), c.config());
     let mut a = c
@@ -74,12 +74,7 @@ fn incomplete_or_unsupported_sections_are_refused() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let v = vocab(&m);
-    let s = c.to_sections(&v, "sentences/1").unwrap();
-    // the word stream must be the model's vocabulary
-    let mut other = v.clone();
-    other[4] = "renamed".into();
-    assert!(c.to_sections(&other, "t").is_err());
-    assert!(c.to_sections(&v[1..], "t").is_err());
+    let s = sections_of(&c, "sentences/1");
     let refuse = |f: &dyn Fn(&mut Sections), want: &str| {
         let mut x = s.clone();
         f(&mut x);
@@ -355,7 +350,7 @@ fn a_placed_step_comes_back_from_a_saved_model() {
             s.steps[0].read,
             StepRead::Evidence(std::sync::Arc::new(read.params().clone()))
         );
-        assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+        assert_eq!(s, sections_of(&c, "sentences/1"));
         // following a stage the composition does not list below the open vocabulary: refused
         let mut bad = s.clone();
         bad.steps[0].after = StepPlace::Stage(St::NumericRead);
@@ -428,50 +423,6 @@ mod slot_identity_sets;
 
 #[path = "dependence/semantic.rs"]
 mod graph_dependence_001;
-
-#[test]
-fn authority_refuses_silent_schedule_loss_at_every_source_boundary() {
-    let original = config(&model()).to_json();
-    let mut lost = vec![];
-    for path in [
-        "",
-        "/stages/0",
-        "/stages/1",
-        "/stages/2",
-        "/spell",
-        "/top/0",
-        "/top/0/value_key",
-        "/top/0/bool_key",
-    ] {
-        for schedule in [json!(["second", "first"]), json!(["first", "first"])] {
-            let mut edited = original.clone();
-            edited.pointer_mut(path).unwrap()["schedule"] = schedule;
-            match ComposeConfig::from_json(&edited) {
-                Ok(got) => {
-                    assert_eq!(got.to_json(), original);
-                    lost.push(path);
-                }
-                Err(why) => assert!(why.contains("schedule"), "{path}: {why}"),
-            }
-        }
-    }
-    assert!(lost.is_empty(), "silently ignored schedule at {lost:?}");
-}
-
-#[test]
-fn authority_malformed_top_cannot_erase_arithmetic() {
-    let mut edited = config(&model()).to_json();
-    for value in [json!({"kind":"numeric_read"}), json!(false), json!(null)] {
-        edited["top"] = value;
-        assert!(
-            ComposeConfig::from_json(&edited).is_err(),
-            "dropped {}",
-            edited["top"]
-        );
-    }
-    edited.as_object_mut().unwrap().remove("top");
-    assert!(ComposeConfig::from_json(&edited).unwrap().top.is_empty());
-}
 
 #[test]
 fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {

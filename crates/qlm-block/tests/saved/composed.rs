@@ -1,7 +1,10 @@
 //! A composition of every delivered kind of stage, through a file: slots, open vocabulary and the numeric read answer
 //! alike after reopening, and one edit of what each has learned changes what the model says.
 use super::{
-    common::composed::{config, data, model, vocab, Flat},
+    common::{
+        composed::{config, data, model, vocab, Flat},
+        described::sections_of,
+    },
     tools::{edited, open, provenance, revision, with_property, Dir},
 };
 use knotrail::{ordered2::Value, Id};
@@ -26,7 +29,7 @@ const CONTENT: &str = "content";
 fn sections() -> Sections {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
-    c.to_sections(&vocab(&m), TEXT_LAYER).unwrap()
+    sections_of(&c, TEXT_LAYER)
 }
 /// A text with a question about two numbers, then a word that is spelt, a pronoun and another question,
 /// and the same word spelt again.

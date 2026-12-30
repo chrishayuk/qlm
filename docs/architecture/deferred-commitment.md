@@ -263,7 +263,7 @@ is chosen:
   its work budget binds. The gate's budgets never bind, so the gate is unaffected. Ambiguity is decided on distinct
   Result nodes (a repeated operand, `x + x`, is one Result). Two distinct retained equivalents, or eligibility the
   graph cannot decide, are `RefusalReason::Undecided`: not an evaluation, but a cut (`CutBy::Undecided`), so
-  the search is not complete. It is a cut under both `OnStateRefusal` policies, since it is not a malformed state
+  the search is not complete. It is a cut under both searches, since it is not a malformed state
   write. **Temporary (DB-39, Q-systems, with D4's pending work):** rule 3 wants both equivalents kept as
   alternatives, not the step refused. Exit: an application with two retained equivalents, or undecidable
   eligibility, yields a pending record or both candidates, and no `Undecided` refusal remains. A read's own

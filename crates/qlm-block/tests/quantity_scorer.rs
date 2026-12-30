@@ -622,7 +622,7 @@ fn a_read_names_its_search_and_its_policy() {
     )
     .unwrap();
     // the run names its whole configuration (strategy and every bound), not only its strategy
-    assert_ne!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
+    assert_ne!(d.search, qlm_block::cycle::Search::Exhaustive.content_id());
     let again = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -662,7 +662,7 @@ fn a_read_names_its_search_and_its_policy() {
     let t = templates();
     let p = params(&t, vocab.len());
     let vocab_s: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
-    let id = qlm_block::cycle::Search::PROPOSAL.content_id(); // any content id
+    let id = qlm_block::cycle::Search::Proposal.content_id(); // any content id
     let data = ScorerData::new(
         qlm_block::PolicyIdentity::Section(id),
         t,

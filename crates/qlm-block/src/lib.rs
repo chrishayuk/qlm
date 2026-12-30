@@ -16,8 +16,6 @@
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StorySession (a story token by token, sentence by sentence)
-//!                       correct.rs: the corrections: additive evidence on the logits, softmax,
-//!                                   class-preserving redistribution, in an explicit order
 //!
 //!  composable sources beside the block (off unless the caller composes them):
 //!                       exact/: ExactMemory (exact-context count tables from a token stream,
@@ -88,7 +86,6 @@ pub mod clause_read;
 pub mod compare;
 pub mod compose;
 pub mod copy_read;
-pub mod correct;
 pub mod counted_gate;
 pub mod cycle;
 pub mod declared;
@@ -131,7 +128,6 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use compare::{AnswerTable, Comparison, QuestionStatus};
 pub use compose::{ComposeConfig, ComposeData, ComposedSession, Composition};
-pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use counted_gate::{CountedGate, GateParams};
 pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;

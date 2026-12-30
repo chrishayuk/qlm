@@ -77,9 +77,7 @@ pub(crate) use eligibility::{apply_verified, checked_value};
 pub use eligibility::{ineligibility, is_eligible, is_held, EligibilityError, Ineligible, Visit};
 pub(crate) use eligibility::{ineligibility_charged, Eligibility};
 use qlm_alu::Value;
-pub(crate) use reduction::{
-    add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
-};
+pub(crate) use reduction::{normalise_log, normalise_masked, normalise_with_prior, Reduction};
 pub(crate) use two_step::{log_shares, Branches, Partition};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).

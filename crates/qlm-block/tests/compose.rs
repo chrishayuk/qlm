@@ -12,15 +12,6 @@ use qlm_block::spell::SpellParams;
 use qlm_block::*;
 use std::sync::Arc;
 
-/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
-const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
-    lexical: 1.0,
-    introduced: 1.0,
-    introduced_beside: 0.0,
-    max_candidates: 1,
-    max_assignments: 1,
-};
-
 const UNK: u32 = 3;
 
 fn model() -> Arc<Model> {
@@ -93,7 +84,7 @@ fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
         unk: spell.then_some(UNK),
         stages,
         spell: spell.then(spell_cfg),
-        top: vec![],
+        numeric: None,
     }
 }
 
@@ -649,50 +640,6 @@ fn mask_evidence_waits_for_the_first_segment() {
 }
 
 #[test]
-fn the_configuration_reads_back_exactly() {
-    let m = model();
-    let mut cfg = full(&m).config().clone();
-    cfg.stages.push(StageConfig::Slots(SlotStageConfig {
-        recency: 0.5,
-        rho: 0.1 + 0.2,
-        carry: true,
-        consume: false,
-        rules: SlotRulesConfig {
-            max_versions: 4,
-            identity: IDENTITY,
-            topic: true,
-            pronouns: vec![1, 2],
-            label: Some(5),
-            question: None,
-        },
-    }));
-    let j = cfg.to_json();
-    assert_eq!(j["stages"][0]["floor"], "1e-30");
-    assert_eq!(j["stages"][2]["rho"], "0.30000000000000004");
-    assert_eq!(ComposeConfig::from_json(&j).unwrap(), cfg);
-    // numbers are accepted for floats too
-    let mut k = j.clone();
-    k["stages"][0]["w"] = serde_json::json!(0.3);
-    assert_eq!(ComposeConfig::from_json(&k).unwrap(), cfg);
-    for (path, bad) in [
-        ("version", serde_json::json!(2)),
-        ("end", serde_json::json!(UNK)),
-        ("stages", serde_json::json!([{"kind": "nope"}])),
-        (
-            "stages",
-            serde_json::json!([j["stages"][0].clone(), j["stages"][0].clone()]),
-        ),
-    ] {
-        let mut k = j.clone();
-        k[path] = bad;
-        assert!(ComposeConfig::from_json(&k).is_err(), "{path}");
-    }
-    let mut k = j.clone();
-    k["stages"][0].as_object_mut().unwrap().remove("w");
-    assert!(ComposeConfig::from_json(&k).is_err());
-}
-
-#[test]
 fn the_composition_refuses_inconsistent_data() {
     let m = model();
     let good = full(&m);
@@ -749,6 +696,13 @@ fn the_composition_refuses_inconsistent_data() {
     c.unk = Some(UNK);
     c.spell = None;
     assert_eq!(c.check().err().as_deref(), Some(UNK_WITHOUT_SPELL));
+    // the end is not the unknown token, and each kind of stage stands once
+    let mut c = cfg.clone();
+    c.unk = Some(c.end);
+    assert!(c.check().is_err());
+    let mut c = cfg.clone();
+    c.stages.push(c.stages[0].clone());
+    assert!(c.check().is_err());
     let mut c = cfg.clone();
     c.spell.as_mut().unwrap().params.lam = 1.5;
     assert!(Composition::new(c, data.clone(), v1).is_err());
@@ -877,16 +831,12 @@ fn a_spelled_word_is_written_in_its_own_region() {
     assert_eq!(g.token_nodes().len(), 1);
 }
 
-/// A declared budget of spelled words refuses the SPELL that would pass it, by name, and changes nothing; the
-/// configuration and the section carry it only when declared.
+/// A declared budget of spelled words refuses the SPELL that would pass it, by name, and changes nothing.
 #[test]
 fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
     let m = model();
     let mut cfg = config(&m, vec![], true);
-    let plain = cfg.to_json();
-    assert!(!plain.to_string().contains("max_words"));
     cfg.spell.as_mut().unwrap().max_words = Some(1);
-    assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
     let d = ComposeData {
         char_ngram: Some(Arc::new(ngram())),
         ..Default::default()
@@ -1056,8 +1006,7 @@ fn authority_the_declared_stage_order_changes_the_computation() {
     let original = full(&m);
     let mut cfg = original.config().clone();
     let run = |cfg: &ComposeConfig| {
-        let cfg = ComposeConfig::from_json(&cfg.to_json()).unwrap();
-        let c = Composition::new(cfg, original.data().clone(), m.v1()).unwrap();
+        let c = Composition::new(cfg.clone(), original.data().clone(), m.v1()).unwrap();
         let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
         doc(&m, 9)
             .into_iter()

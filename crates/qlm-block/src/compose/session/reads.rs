@@ -96,6 +96,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.below_top_recorded(None, &|| false)
     }
 
+    /// The limits of a step over a row of `width`: every Token, and the nodes of the word being spelled (fewer than
+    /// the ids).
+    fn word_limits(&self, width: u64) -> crate::compose::StepLimits {
+        let al = self.allowance;
+        crate::compose::StepLimits {
+            max_nodes_read: al.nodes_per_token_in_word * self.max_tokens as u64 + 2,
+            max_held: al.held_per_width * width,
+        }
+    }
+
     fn below_top_recorded(
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,
@@ -110,13 +120,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(lp);
         };
         let width = self.spell.as_ref().map_or(lp.len(), |s| s.vocab().len()) as u64;
-        let tokens = self.max_tokens as u64;
-        let al = self.allowance;
-        let limits = crate::compose::steps::StepLimits {
-            // every Token, and the nodes of the word being spelled (fewer than the ids)
-            max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
-            max_held: al.held_per_width * width,
-        };
+        let limits = self.word_limits(width);
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
         let (t, account) = (&self.cycle_types, (limits, &mut costs, cancel));
@@ -329,48 +333,31 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             step.read_target(&self.doc.graph())?;
         }
         let range = self.read_range();
-        if !range.is_empty() && range.end <= self.below {
-            let lp = self.below_top_recorded(observe, cancel)?;
-            return self.at_end(lp, observe, cancel);
-        }
         let lp = self.below_top_recorded(observe, cancel)?;
-        if range.is_empty() {
+        if range.is_empty() || range.end <= self.below {
             return self.at_end(lp, observe, cancel);
         }
-        let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
-        let al = self.allowance;
-        let limits = crate::compose::steps::StepLimits {
-            max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
-            max_held: al.held_per_width * width,
-        };
+        let limits = self.word_limits(lp.len() as u64);
         let mut costs = self.step_costs.get();
-        let mut made = 0;
-        let out = {
-            let g = &mut self.doc.graph_mut();
-            let (t, account) = (&self.cycle_types, (limits, &mut costs, cancel));
-            // the read phase (address, select, write) and the transform, in one run of the step chain
-            let mut reads = Some(crate::compose::steps::StepReads {
-                policy: self.policy.as_mut().map(|p| p.as_mut() as _),
-                every: self.derive_every,
-                made: 0,
-            });
-            let out = crate::compose::steps::run_recorded(
-                g,
-                t,
-                &self.order,
-                range,
-                &[],
-                &mut Vec::new(),
-                lp,
-                account,
-                reads.as_mut(),
-                observe,
-            );
-            if let Some(r) = reads {
-                made += r.made;
-            }
-            out
+        // the read phase (address, select, write) and the transform, in one run of the step chain
+        let mut reads = crate::compose::steps::StepReads {
+            policy: self.policy.as_mut().map(|p| p.as_mut() as _),
+            every: self.derive_every,
+            made: 0,
         };
+        let out = crate::compose::steps::run_recorded(
+            &mut self.doc.graph_mut(),
+            &self.cycle_types,
+            &self.order,
+            range,
+            &[],
+            &mut Vec::new(),
+            lp,
+            (limits, &mut costs, cancel),
+            Some(&mut reads),
+            observe,
+        );
+        let made = reads.made;
         // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
         self.count_reads(made);
         let out = out?;

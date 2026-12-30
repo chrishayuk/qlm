@@ -51,7 +51,7 @@ pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEP
 pub use invoke::{Binding, InvokeTransform, ResultBound};
 pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
 pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
-pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS};
+pub use search::{Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{

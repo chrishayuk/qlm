@@ -39,10 +39,6 @@ fn prepare(o: &Opened, n: usize) -> (Session, TextLayer) {
     let graph = Composition::from_sections(o.sections.clone(), &o.words)
         .unwrap()
         .of_model(&o.model.id);
-    assert_eq!(
-        graph.to_sections(&o.words, TextLayer::DOCUMENT_1).unwrap(),
-        o.sections
-    );
     let model = Arc::new(o.model.clone());
     (graph.session(model, Policy::Threshold, n).unwrap(), text)
 }

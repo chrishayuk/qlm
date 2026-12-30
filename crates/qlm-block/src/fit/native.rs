@@ -169,7 +169,7 @@ fn walk(
         unk: None,
         stages,
         spell: None,
-        top: vec![],
+        numeric: None,
     };
     let composition = Composition::new(config, data, model.v1()).map_err(Refusal::Execution)?;
     for (doc, size) in docs.iter().zip(sizes) {

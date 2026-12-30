@@ -4,7 +4,6 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
 use qlm_block::*;
-use serde_json::json;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -65,22 +64,63 @@ pub fn tables(v1: usize) -> ReadTables {
     t
 }
 
+/// The numeric read: one operation deep, in whole numbers.
+fn numeric_read() -> compose::NumericReadConfig {
+    let most: qlm_alu::Value = "1000000000".parse().unwrap();
+    let mut derive = quantity::DeriveConfig {
+        ops: vec![
+            qlm_alu::AluOp::Add,
+            qlm_alu::AluOp::Sub,
+            qlm_alu::AluOp::Mul,
+            qlm_alu::AluOp::Div,
+        ],
+        depth: 1,
+        beam: 20,
+        max_abs: Some(most.clone()),
+        bound_from: 2,
+        capabilities: vec![],
+        max_expansions: compose::NUMERIC_READ_MAX_EXPANSIONS,
+        max_work: 0,
+    };
+    derive.max_work = compose::numeric_read_max_work(&derive).unwrap();
+    compose::NumericReadConfig {
+        derive,
+        result_bits: 4096,
+        work_bits: 65536,
+        expression: quantity::Expression {
+            max_abs: most,
+            max_places: 0,
+        },
+        min_lam: 0.1,
+        post_n: 100.0,
+        sign: "-".into(),
+        tokens: quantity::NumeralTokens {
+            prefixes: vec!["$".into()],
+            group_sep: Some(','),
+            group_len: 3,
+            decimal_sep: Some('.'),
+        },
+        question: compose::QuestionSpan {
+            delimiters: [".", "?", "!", ":", "\n"].map(String::from).to_vec(),
+            mark: "?".into(),
+        },
+        value_key: compose::QuestionKey {
+            question_words: 2,
+            empty_as_none: false,
+        },
+        bool_key: compose::QuestionKey {
+            question_words: 1,
+            empty_as_none: true,
+        },
+        end_word: "\n".into(),
+        max_offered: None,
+    }
+}
+
 pub fn config(m: &Model) -> ComposeConfig {
     let end = m.end() as u32;
     let mut symbols: Vec<char> = DIGITS.chars().collect();
     symbols.push('?');
-    let numeric = ComposeConfig::from_json(&json!({
-        "version": 1, "end": end, "unk": UNK, "stages": [], "spell": {"symbols": "0123456789?",
-        "fallback": 10, "lam": "0.9", "half": "1e9", "beta": "5.0", "max_len": 6},
-        "top": [{"kind": "numeric_read", "ops": ["ADD", "SUB", "MUL", "DIV"], "depth": 1,
-            "beam": 20, "max_abs": "1000000000", "bound_from": 2, "result_bits": 4096,
-            "work_bits": 65536, "said_max_abs": "1000000000", "said_max_places": 0,
-            "min_lam": "0.1", "post_n": "100.0", "sign": "-", "prefixes": ["$"],
-            "group_sep": ",", "group_len": 3, "decimal_sep": ".",
-            "question_delimiters": [".", "?", "!", ":", "\n"], "question_mark": "?",
-            "value_key": {"question_words": 2, "empty_as_none": false},
-            "bool_key": {"question_words": 1, "empty_as_none": true}, "end_word": "\n"}]}))
-    .unwrap();
     ComposeConfig {
         end,
         unk: Some(UNK),
@@ -122,7 +162,7 @@ pub fn config(m: &Model) -> ComposeConfig {
             },
             max_words: None,
         }),
-        top: numeric.top,
+        numeric: Some(numeric_read()),
     }
 }
 
