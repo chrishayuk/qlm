@@ -38,7 +38,7 @@ fn prepare(o: &Opened, n: usize) -> (Session, TextLayer) {
     let text = TextLayer::for_sections(o.words.clone(), &o.sections).unwrap();
     let graph = Composition::from_sections(o.sections.clone(), &o.words)
         .unwrap()
-        .of_checkpoint(&o.model.id);
+        .of_model(&o.model.id);
     assert_eq!(
         graph.to_sections(&o.words, TextLayer::DOCUMENT_1).unwrap(),
         o.sections

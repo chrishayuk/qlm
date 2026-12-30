@@ -156,7 +156,7 @@ impl Form {
         };
         (sections.attach_rows(&vocab)).map_err(|e| ReadError::Composition(e.to_string()))?;
         let read = (sections.occurrences.clone()).ok_or("no occurrence policy")?;
-        let composition = Composition::from_sections(sections, &vocab)?.of_checkpoint(&m.id);
+        let composition = Composition::from_sections(sections, &vocab)?.of_model(&m.id);
         Ok(Some(Binding {
             model,
             composition,

@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = TextLayer::for_sections(opened.words.clone(), &opened.sections)?;
     let model = Arc::new(opened.model);
     let composition =
-        Composition::from_sections(opened.sections, &opened.words)?.of_checkpoint(&model.id);
+        Composition::from_sections(opened.sections, &opened.words)?.of_model(&model.id);
     let mut ids = vec![];
     for i in 0.. {
         if ids.len() >= tokens {
