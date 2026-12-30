@@ -99,44 +99,36 @@ impl Composition {
         let mut numeric = numeric;
         for st in &composition {
             match st {
-                CompositionStage::Occurrences => {
-                    let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
-                    read.check_vocab(vocab)?;
-                    let step = PlacedStep {
-                        rows: false,
-                        reads: vec![],
-                        name: crate::occurrence::NAME.into(),
-                        from: below(&stages, &reads)?,
-                        to: "prediction/occurrence".into(),
-                        op: StepOperator::Occurrences(Arc::new(read.clone())),
+                CompositionStage::Occurrences
+                | CompositionStage::Clauses
+                | CompositionStage::Selected => {
+                    let (name, to, op) = match st {
+                        CompositionStage::Occurrences => {
+                            let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
+                            read.check_vocab(vocab)?;
+                            let op = StepOperator::Occurrences(Arc::new(read.clone()));
+                            (crate::occurrence::NAME, "prediction/occurrence", op)
+                        }
+                        CompositionStage::Clauses => {
+                            let read = clauses.as_ref().ok_or("missing clause policy")?;
+                            read.check_vocab(vocab)?;
+                            let op = StepOperator::Clauses(Arc::new(read.clone()));
+                            (crate::clause_read::NAME, "prediction/clause", op)
+                        }
+                        _ => {
+                            let read = selected.as_ref().ok_or("missing selected read policy")?;
+                            read.check(v1).map_err(|e| e.to_string())?;
+                            let op = StepOperator::Selected(Arc::new(read.clone()));
+                            (crate::selected_read::NAME, "prediction/selected", op)
+                        }
                     };
-                    reads.push((Some(stages.len()), step));
-                    data.order = super::order_of(stages.len(), reads.clone())?;
-                }
-                CompositionStage::Clauses => {
-                    let read = clauses.as_ref().ok_or("missing clause policy")?;
-                    read.check_vocab(vocab)?;
                     let step = PlacedStep {
                         rows: false,
                         reads: vec![],
-                        name: crate::clause_read::NAME.into(),
+                        name: name.into(),
                         from: below(&stages, &reads)?,
-                        to: "prediction/clause".into(),
-                        op: StepOperator::Clauses(Arc::new(read.clone())),
-                    };
-                    reads.push((Some(stages.len()), step));
-                    data.order = super::order_of(stages.len(), reads.clone())?;
-                }
-                CompositionStage::Selected => {
-                    let read = selected.as_ref().ok_or("missing selected read policy")?;
-                    read.check(v1).map_err(|e| e.to_string())?;
-                    let step = PlacedStep {
-                        rows: false,
-                        reads: vec![],
-                        name: crate::selected_read::NAME.into(),
-                        from: below(&stages, &reads)?,
-                        to: "prediction/selected".into(),
-                        op: StepOperator::Selected(Arc::new(read.clone())),
+                        to: to.into(),
+                        op,
                     };
                     reads.push((Some(stages.len()), step));
                     data.order = super::order_of(stages.len(), reads.clone())?;
