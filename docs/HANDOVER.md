@@ -38,7 +38,10 @@ Read [AGENTS.md](../AGENTS.md) first: the ten rules, and the [principles](archit
 
 The order of dependence is `qlm-alu` → `qlm-program` → `qlm-synth` → `qlm-block` → `qlm-api` → the interfaces. The
 crates `qlm-wgraph`, `qlm-format`, `qlm-store`, `qlm-step` and `qlm-metrics` are gone. Production Rust went from 89,949
-lines and 13 crates to 69,828 lines and 8 crates at the qualified revision.
+lines and 13 crates to 69,828 lines and 8 crates at the qualified revision. Counted per revision over `.rs` files under
+`crates/*/src`, leaving out files and folders named `test`, `tests` or `*_tests`, everything after a final
+`#[cfg(test)] mod … {`, blank lines and lines that start with `//`. The counting script is not in this repository; this is
+its whole rule.
 
 ## Commands
 
@@ -71,8 +74,9 @@ Knotrail use. It is measured against this baseline.
 in `crates/qlm-block/src/state`, and Knotrail serves as its component stores (see [Debt](#debt)). The session "Qlm-block
 state graph machinery" owns that migration after this handover. Until it lands, nothing is added to `state::Graph`.
 
-**DB-96 is open, and Foundation 1A is not complete while it is.** The owner decided on 30 December that it is handled
-in a separate engineering session, after an independent review of the architecture. Each of the five runs, is saved
+**DB-96 is open, and Foundation 1A is not complete while it is.** The owner decided on 30 December, in the engine session's
+"Foundation 1A integration and handover" decision, that it is handled separately in the next engineering session. The
+owner also suggested, not as part of that decision, that the next session review the architecture independently first. Each of the five runs, is saved
 and reopens, but the engine cannot fit any of them. Where each lives in `crates/qlm-block/src`:
 
 | Capability | Runs in | Saved and opened in | Meaning it is saved under |
@@ -140,7 +144,8 @@ checkpoint id is the name it had before saved models were Knotrail revisions. Th
   similarity and word-keyed continuation counts). They are
   listed with the owner's decisions in the state audit.
 - **Upstream (Knotrail):** U-1 to U-7. These include Windows saving (knotrail#163; the engine cannot save on Windows) and
-  the cost of identity (knotrail#164).
+  the cost of identity (knotrail#164). A candidate eighth, found by the runtime simplification session and not yet
+  filed: `ordered2` has no public way to drop old history, so a working graph of 4,000 words holds 37 MB.
 
 ## Owner decisions made, and not yet carried out
 
@@ -159,8 +164,8 @@ The owner's decision of 30 December on the [shortcut list](architecture/state-au
 
 ## Work not on main
 
-A separate session owns the second-stage runtime simplification, apart from Foundation 1A: regions that keep or discard
-whole (no renumbering), then the undo journal, the write preflight and the eligibility caches. Its PRs are its own.
+A separate session, "Qlm-block state graph machinery", owns the second milestone, apart from Foundation 1A: the working
+graph as a Knotrail `ordered2` store and its commit, with `state/` deleted, not repaired. Its PRs are its own.
 
 | Branch | State |
 |---|---|
