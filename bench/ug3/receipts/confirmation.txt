@@ -1,0 +1,4 @@
+21 validated qualifications, 1521 fresh fits and 1521 fresh assessments
+New executable af8d1afa66ea11bd936df190114dacdfa302e134ca1593a1acccbcfdb6b25d3d
+Combined child wall seconds 550.406
+Normalized key exclusions are us and *_us only

@@ -1,0 +1,7 @@
+varied,arm,calls,checks,edits,labels,size,train,us
+False,bank,4985,2296,4,96,122,96,138951
+False,damaged,6122,45099,12,96,72,67,366492
+False,empty,0,44910,12,96,72,67,319021
+True,bank,4538,7533,7,96,122,96,248416
+True,damaged,6126,80046,12,96,68,71,407445
+True,empty,0,79686,12,96,68,71,365236

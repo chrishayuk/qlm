@@ -1,0 +1,55 @@
+# Research ledger
+
+Times are GMT on 27 December 2026. The first tool clock recorded the start at 11:43:30. Attachments under runs are immutable experiment snapshots. The development labels refer to runs/devN. Each contains the actual compiler input and executable, including any options that changed in the subsequent qualification. Build and lint diagnostics are retained for provenance. Experimental runs are distinguished from build attempts by freeze.json and by the stage receipts.
+
+## Background and engineering
+
+I reviewed the pinned QLM architecture README, principles, occurrence and capability boundaries, relevant prior QLM search work, the first two universal-graph reports and implementations and selected LARQL results. The source hashes are in prior. PRIOR.md and graph2.rs are preserved *Run 2* reference files. Their relative links refer to that original archive. The implementation borrows the earlier direct Knotrail driver and the isolation pattern. The two archives remain independent. No neural data, prior answers or uncommitted engine code is used. The receipt in prior/pins.txt compares the Knotrail source files to the local Git revision. A dedicated worktree and build tree keep this a research spike. All semantics, fitting, selection and assessment of predictions run in Rust. Python specifies experiments, controls processes, verifies receipts and aggregates scores. No candidate checkpoint or production dependency. Development uses a single Cargo build worker and single-worker compute sessions. The initial source check included incomplete modules. Lint fixes, including an unused transfer accumulator, a borrow-safe perturbation loop and a test-only empty action, precede their relevant confirmations.
+
+## Development sequence
+
+* Dev1 tested arbitrary edit sites and counterfactual agreement. The follow-up qualification is locate. It distinguishes exact terminal effect, literal site and syntax.
+* Dev2 tested conditional reuse of repair descriptions. Dev3 added direct execution of the learned patterns and kept the nonminimal spelling of some edits. Qualification is meta.
+* Dev4 introduced prefix and inverse-image signatures. Its pilot planner includes the same unaliased length-ten setting twice. It is not used in the confirmation. Page intersection dominated the largest joins. Dev5 added exact singleton hashing and retained the page path. Qualification is scale with one instance of each condition per seed.
+* Dev6 exposed the directed-triangle ambiguity. A development report assertion initially compared the node permutations after erasure to permutations with a different edge count. The twin check compares the two equally erased inputs. Dev7 added the structural gate, its ablation, a gate-breaking fanout case and fully varied training. Failure on cycles suggested moving roots away from the boundary. The change is the interior condition in bind. The original varied condition remains.
+* Dev8 tested the controlled curriculum and a shifted history. Search at primitive length 31 was initially excluded by length as well as by state count. The grow confirmation raised the common length ceiling to 40. It never changes the resource caps by arm.
+* Dev9 tested indistinguishability and the distinction between source choice and correct usage. Qualification is transfer. The arm called matched deliberately conveys source information, as does swapped. Neither tests autonomous selection.
+* Dev10 tried an interval-sweep repair motivated by failure of opaque names. The splice confirmation uses fresh curricula and separate matched-code and matched-provenance metrics. Counts include syntactically redundant revisions. Conditional historical fits and unaltered cases do not establish fault localization.
+
+## Interpretation of independent evaluation
+
+The description of each study and its planner were copied before the run. Test responses and score comparisons are produced only by a separate evaluation invocation against sealed model lines. Each confirmation is run with new seed ranges. The work as a whole is adaptive. Follow-up questions can respond to observed failures. Earlier sealed scores are never fed to fitting, used to drop any qualification seed or used as test data for a revised fit. A test comparing exact generator code with learned code is an assessment, not an optimisation. All populations in a seed can be correlated. A large number of worlds is not a large number of independent training runs.
+
+## Subsequent extensions
+
+* Dev11 replaced the explicit degree gate by presence tests of other path relationships. The first and the last available spelling of a single observed function could disagree spectacularly outside its training topology. The weave qualification preserves them both and deploys from raw edges. An initial linter warning caught the use of JSON null in place of a numeric tally before running the pilot.
+* Dev12 moved to singleton tests of previously successful operations. Even though this had value on pending tasks, an untrained heuristic competed strongly. The reify confirmation retains that comparator and the prior-reversal control.
+* Dev13 trained conditional reads from surface words alone. A cheap path sometimes traversed a previous period before reaching an answer. The lang qualification adds a period remapping condition and keeps the earlier grammar.
+* Dev14 tests an explicitly factored grammar on new problems, motivated by first versus last conditional extraction. Only the assessor receives designated intermediate addresses. The control which changes an intermediate is not a training signal.
+
+## Timing amendment
+
+At approximately 12:38:50 the owner extended this run to 14:00 UK time on the same date. The original 13:43:30 endpoint recorded in the designs is superseded. The start was 11:43:30. No production training, archive modification or new agent was involved.
+
+## Data and provenance
+
+For further language work, copy the three intact local Project Gutenberg files with their original notices and hashes from Run 2. The earlier TEXT, CHOICE and BRIDGE protocols record their offsets. Any new prose confirmation will explicitly identify its offsets and any training overlap with previous work. The driver retains the license wrappers on disk. Only the enclosed body supplies tokens. The isolated packaging and offline-build helpers were adapted from that archive as well.
+
+## Late tests
+
+* Dev15 tested whether a loop could be inferred under terminal supervision. The step and stopping condition, location and polarity were chosen from generic alternatives. The iteration operator itself was supplied. Freeze iterate on separate environments. Age and phrase lessons were subsequently combined only in the held-out worlds, although one control shows the two types together in a training batch.
+* Dev16 used consecutive raw text. None of the full pilot's selected outputs was a local reference. The prose qualification retains equality deletion and the order-only ablation. No target filtering or claim of unobserved word identity.
+* Dev17 removes the imposed two-stage shape. Initial compilation diagnostics involved an absent time import and a borrowed batch, both resolved before any runs. Nested edits can create guards and loops. The pilot intentionally keeps a width ceiling even when many synthetic paths diverge. The evolve confirmation retains the limit and all clipped and partial episodes. It stores trajectories from a nonpredictive initial identity read.
+* Dev18 rebinds executable history after both words and primitive indices are recoded. The language and symbolic programs come from new training episodes using the same empty-start policy. No selected example from an earlier evaluation becomes a demonstration.
+* Dev19 tested near matches on partial successes, then unrestricted repairs. Dev20 replayed the same development worlds with return probes after a lint correction in a contract test. The adapt confirmation includes the probes. A program can recover the changed distribution and be wrong on the old one. The drift probe can assign contradictory responses to identical scenes, which is intentional.
+* Dev21 interleaved problems. The two pilot environments motivated a boundary challenge. The original intervention and sham remained in fuse. The pooled learner receives shuffled records with one start address each, four unnamed channels and a terminal value. No domain association, branch labels or task-specific repair. The source curriculum, episodic reset, vocabulary of proposals, search policy and compute allowances remain important scaffolding.
+* Dev22 applied the same interval editor to ordinary word continuation. A fixed 120-row packet bounds the search, and prior history is optional. Qualification read is restricted to references. The same held positions are repeated under the four different training stretches. Prior text research used overlapping training data. No pre-trained lexical resource.
+* Dev23 compared varied presentation with fixed presentation under two shifts. A damaging unseen cue shift survived the two-environment pilot. Keep it in stress. The varied examples are a researcher intervention in the population generator. The learner sees only the resulting observations. Launcher-generated input hashes, source snapshots and final binaries are retained.
+
+All primary experiments remain exploratory research. The editor and executable graphs belong to the same isolated research harness. They are not integrated with the production model, persistent graph identity or all of its contracts. Temporary duplicate execution paths for proposal evaluation and independent controls are retained for audit, owned by Run 3, and should be retired after shared execution can reproduce the observed trace and cost contracts. Do not ship this worktree or add an alternate executor to QLM.
+
+## Checks with the frozen editor
+
+The last change to the experimental Rust source preceded dev23. Twenty-one qualification studies are kept. The first compressed snapshot included 19 qualifications and 23 pilots. Two additional controls used the identical source and binary. Dev24 checked the repeated budget runs against the same source program and intended outcomes. BUDGET varied maximum calls and imports. Dev25 verified nested prefix accounting for DOSE. The final 72 held-out cases of each stream are common across doses, after all prefixes have ended. The two additional qualifications use independent seeds, each with its own sealed planner. There are 25 development runs total. No further learner change follows those checks.
+
+The post-hoc analyses in audit_effects.py test conditional defined-answer performance, paired differences by original layout, exact syntax removal and sensitivity to unseen cues. These diagnostics were added after seeing the headline results. No prediction was changed. The first seed examples are literal extracts, with syntactic renderings. All local source identities were checked again before archiving. The timing files from the first 19 and earlier subsets are retained separately for provenance.

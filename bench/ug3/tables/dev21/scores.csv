@@ -1,0 +1,16 @@
+regime,arm,any_cut,episodes,hits,n,nodes,perfect,refs,us
+both,bank,0,2,138,160,0,1,138,0
+both,empty,0,2,110,160,0,0,110,0
+both,shuffle,0,2,137,160,0,0,137,0
+extra,bank,0,2,40,80,149,1,40,5343
+extra,empty,0,2,53,80,97,0,53,3309
+extra,shuffle,0,2,80,80,159,2,80,5313
+long,bank,1,2,80,80,149,2,80,5746
+long,empty,0,2,53,80,97,0,53,3407
+long,shuffle,0,2,80,80,159,2,80,5578
+sham,bank,1,2,80,80,149,2,80,5110
+sham,empty,0,2,53,80,97,0,53,3326
+sham,shuffle,0,2,80,80,159,2,80,5533
+symbolic,bank,1,2,58,80,149,1,58,2192
+symbolic,empty,0,2,57,80,97,1,57,1295
+symbolic,shuffle,0,2,57,80,159,0,57,2106

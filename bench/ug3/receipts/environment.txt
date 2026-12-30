@@ -1,0 +1,14 @@
+Host OS and target
+Darwin 27.0.0 arm64
+rustc 1.98.0 (88d9e12ae 2026-08-18)
+binary: rustc
+commit-hash: 88d9e12ae178fab0fb5cc050a94da85685d449ea
+commit-date: 2026-08-18
+host: aarch64-apple-darwin
+release: 1.98.0
+LLVM version: 22.1.8
+cargo 1.98.0 (797e8a9bc 2026-08-05)
+Python 3.12.2
+report renderer markdown 3.6
+QLM worktree 4e4709dd84454ffc7b2739efc40e960ba3ecd48e
+research/autonomous-discovery-20261227

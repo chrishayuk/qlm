@@ -1,0 +1,9 @@
+varied,regime,lower,same_score,seeds,stable,unchanged
+False,both,23,1,24,1,77
+False,mark,20,4,24,4,303
+False,one,5,19,24,19,1368
+False,seven,5,19,24,19,1368
+True,both,21,3,24,3,250
+True,mark,21,3,24,3,267
+True,one,0,24,24,24,1728
+True,seven,0,24,24,24,1728

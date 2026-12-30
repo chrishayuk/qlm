@@ -1,0 +1,4 @@
+arm,calls,candidates,caps,checks,edits,fits,size,total,train,us
+bank,5201,694850,0,122630,8,1,124,96,87,375815
+empty,0,512632,0,50557,12,0,76,96,78,368877
+shuffle,5906,758511,0,130526,9,1,130,96,87,419125

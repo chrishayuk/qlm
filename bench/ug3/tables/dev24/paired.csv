@@ -1,0 +1,9 @@
+passes,imports,reference_minus_row,pairs,wins,losses,delta,lo,hi
+2,0,six_with_four,1,1,0,0.7625,0.7625,0.7625
+2,4,six_with_four,1,0,0,0.0,0.0,0.0
+6,0,six_with_four,1,1,0,0.4125,0.4125,0.4125
+6,4,six_with_four,1,0,0,0.0,0.0,0.0
+12,0,six_with_four,1,1,0,0.1875,0.1875,0.1875
+12,1,six_with_four,1,1,0,0.025000000000000022,0.025000000000000022,0.025000000000000022
+12,2,six_with_four,1,0,0,0.0,0.0,0.0
+12,4,six_with_four,1,0,0,0.0,0.0,0.0

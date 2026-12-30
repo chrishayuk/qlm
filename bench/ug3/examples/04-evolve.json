@@ -1,0 +1,761 @@
+{
+  "after": [
+    {
+      "Move": 0
+    },
+    {
+      "Move": 0
+    },
+    {
+      "Move": 0
+    },
+    {
+      "Cond": [
+        {
+          "Is": [
+            [
+              1,
+              1
+            ],
+            18
+          ]
+        },
+        [],
+        [
+          {
+            "Move": 2
+          }
+        ]
+      ]
+    },
+    {
+      "Cond": [
+        {
+          "Is": [
+            [
+              0
+            ],
+            16
+          ]
+        },
+        [
+          {
+            "Move": 2
+          }
+        ],
+        [
+          {
+            "Iter": {
+              "check": {
+                "Present": [
+                  2
+                ]
+              },
+              "positive": false,
+              "step": 2
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "Move": 1
+    },
+    {
+      "Cond": [
+        {
+          "Is": [
+            [],
+            4
+          ]
+        },
+        [],
+        [
+          {
+            "Iter": {
+              "check": {
+                "Is": [
+                  [],
+                  2
+                ]
+              },
+              "positive": true,
+              "step": 1
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "Cond": [
+        {
+          "Is": [
+            [],
+            2
+          ]
+        },
+        [
+          {
+            "Cond": [
+              {
+                "Is": [
+                  [],
+                  2
+                ]
+              },
+              [],
+              [
+                {
+                  "Move": 2
+                }
+              ]
+            ]
+          },
+          {
+            "Move": 1
+          }
+        ],
+        [
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          }
+        ]
+      ]
+    }
+  ],
+  "before": [],
+  "evidence": [
+    {
+      "intended": 27,
+      "name": "forward",
+      "selected": [
+        27,
+        27,
+        27,
+        27,
+        27,
+        27
+      ],
+      "surface": "nora chose block . rita chose shell . nora chose stick . edgar chose wheel . rita chose key . peter chose mask . peter chose letter . edgar chose stone . what did peter choose last ?"
+    },
+    {
+      "intended": 35,
+      "name": "two_voices",
+      "selected": [
+        35,
+        35,
+        35,
+        35,
+        35,
+        35
+      ],
+      "surface": "nora chose block . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter chose letter . edgar chose stone . what did peter choose last ?"
+    },
+    {
+      "intended": 27,
+      "name": "fresh",
+      "selected": [
+        35,
+        35,
+        27,
+        27,
+        27,
+        27
+      ],
+      "surface": "nora chose block . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter chose letter . edgar chose stone . what did peter choose first ?"
+    },
+    {
+      "intended": 45,
+      "name": "wide",
+      "selected": [
+        67,
+        67,
+        45,
+        45,
+        45,
+        45
+      ],
+      "surface": "peter chose block . edgar chose shell . stick was chosen by edgar . wheel was chosen by rita . key was chosen by nora . mask was chosen by leo . leo chose letter . stone was chosen by rita . gus chose glass . harper chose towel . harper chose fan . button was chosen by peter . nora chose rosebud . gus chose card . what did gus choose first ?"
+    },
+    {
+      "intended": 27,
+      "name": "more",
+      "selected": [
+        27,
+        27,
+        27,
+        27,
+        27,
+        27
+      ],
+      "surface": "block was chosen by edgar . edgar chose shell . edgar chose stick . peter chose wheel . key was chosen by edgar . edgar chose mask . peter chose letter . stone was chosen by rita . glass was chosen by peter . rita chose towel . fan was chosen by peter . nora chose button . rita chose rosebud . card was chosen by rita . peter chose melon . nora chose string . feather was chosen by nora . rita chose shellfish . toy was chosen by nora . nora chose hat . what did edgar choose last ?"
+    },
+    {
+      "intended": 41,
+      "name": "padding",
+      "selected": [
+        49,
+        14,
+        41,
+        41,
+        41,
+        41
+      ],
+      "surface": "nora after a very long pause for thought chose block . rita after a very long pause for thought chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter after a very long pause for thought chose letter . edgar after a very long pause for thought chose stone . what did peter choose first ?"
+    },
+    {
+      "intended": 53,
+      "name": "combined",
+      "selected": [
+        46,
+        29,
+        29,
+        29,
+        53,
+        53
+      ],
+      "surface": "block was chosen by edgar . edgar after a very long pause chose shell . edgar after a very long pause for thought chose stick . peter after a very long pause for thought chose wheel . key was chosen by edgar . edgar after a very long pause for thought chose mask . peter after a very long pause for thought chose letter . stone was chosen by rita . glass was chosen by peter . rita after a very long pause for thought chose towel . fan was chosen by peter . nora after a very long pause for thought chose button . rita after a very long pause for thought chose rosebud . card was chosen by rita . peter after a very long pause for thought chose melon . nora after a very long pause chose string . feather was chosen by nora . rita after a very long pause chose shellfish . toy was chosen by nora . nora after a very long pause chose hat . what did edgar choose last ?"
+    },
+    {
+      "intended": 27,
+      "name": "separator",
+      "selected": [
+        35,
+        35,
+        0,
+        0,
+        35,
+        35
+      ],
+      "surface": "nora chose block marker3 rita chose shell marker7 stick was chosen by nora marker13 wheel was chosen by edgar marker19 key was chosen by rita marker25 mask was chosen by peter marker31 peter chose letter marker35 edgar chose stone marker39 what did peter choose first ?"
+    },
+    {
+      "intended": 27,
+      "name": "negative",
+      "selected": [
+        43,
+        0,
+        35,
+        27,
+        27,
+        27
+      ],
+      "surface": "nora chose block . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter chose letter . edgar chose stone . peter rejected string . what did peter choose first ?"
+    },
+    {
+      "intended": 55,
+      "name": "cross",
+      "selected": [
+        48,
+        30,
+        30,
+        30,
+        55,
+        55
+      ],
+      "surface": "block eventually was chosen by edgar . edgar after a very long pause chose shell . edgar after a very long pause for thought chose stick . peter after a very long pause for thought chose wheel . key eventually was chosen by edgar . edgar after a very long pause for thought chose mask . peter after a very long pause for thought chose letter . stone eventually was chosen by rita . glass eventually was chosen by peter . rita after a very long pause for thought chose towel . fan eventually was chosen by peter . nora after a very long pause for thought chose button . rita after a very long pause for thought chose rosebud . card eventually was chosen by rita . peter after a very long pause for thought chose melon . nora after a very long pause chose string . feather eventually was chosen by nora . rita after a very long pause chose shellfish . toy eventually was chosen by nora . nora after a very long pause chose hat . what did edgar choose last ?"
+    },
+    {
+      "intended": 53,
+      "name": "verb_long",
+      "selected": [
+        46,
+        29,
+        29,
+        29,
+        0,
+        0
+      ],
+      "surface": "block was bought by edgar . edgar after a very long pause bought shell . edgar after a very long pause for thought bought stick . peter after a very long pause for thought bought wheel . key was bought by edgar . edgar after a very long pause for thought bought mask . peter after a very long pause for thought bought letter . stone was bought by rita . glass was bought by peter . rita after a very long pause for thought bought towel . fan was bought by peter . nora after a very long pause for thought bought button . rita after a very long pause for thought bought rosebud . card was bought by rita . peter after a very long pause for thought bought melon . nora after a very long pause bought string . feather was bought by nora . rita after a very long pause bought shellfish . toy was bought by nora . nora after a very long pause bought hat . what did edgar buy last ?"
+    },
+    {
+      "intended": 27,
+      "name": "cipher",
+      "selected": [
+        35,
+        7,
+        27,
+        27,
+        0,
+        0
+      ],
+      "surface": "anon50 anon2 anon51 anon4 anon52 anon2 anon53 anon4 anon54 anon44 anon45 anon46 anon50 anon4 anon56 anon44 anon45 anon46 anon55 anon4 anon57 anon44 anon45 anon46 anon52 anon4 anon59 anon44 anon45 anon46 anon58 anon4 anon58 anon2 anon60 anon4 anon55 anon2 anon61 anon4 anon15 anon16 anon58 anon17 anon47 anon19"
+    },
+    {
+      "intended": 35,
+      "name": "switch",
+      "selected": [
+        35,
+        35,
+        35,
+        35,
+        35,
+        35
+      ],
+      "surface": "nora chose block . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter chose letter . edgar chose stone . what did peter choose last ?"
+    },
+    {
+      "intended": 27,
+      "name": "sham",
+      "selected": [
+        35,
+        35,
+        27,
+        27,
+        27,
+        27
+      ],
+      "surface": "nora chose shellfish . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . mask was chosen by peter . peter chose letter . edgar chose stone . what did peter choose first ?"
+    },
+    {
+      "intended": 27,
+      "name": "payload",
+      "selected": [
+        35,
+        35,
+        27,
+        27,
+        27,
+        27
+      ],
+      "surface": "nora chose block . rita chose shell . stick was chosen by nora . wheel was chosen by edgar . key was chosen by rita . shellfish was chosen by peter . peter chose letter . edgar chose stone . what did peter choose first ?"
+    }
+  ],
+  "lex": [
+    "jules",
+    "chose",
+    "cup",
+    ".",
+    "beth",
+    "coin",
+    "alice",
+    "boot",
+    "pen",
+    "mara",
+    "pear",
+    "drum",
+    "ring",
+    "kite",
+    "what",
+    "did",
+    "choose",
+    "last",
+    "?",
+    "bell",
+    "theo",
+    "harry",
+    "ball",
+    "book",
+    "watch",
+    "seed",
+    "doll",
+    "eric",
+    "omar",
+    "cat",
+    "sue",
+    "bag",
+    "dave",
+    "brush",
+    "iris",
+    "scarf",
+    "kyle",
+    "fork",
+    "lamp",
+    "rose",
+    "ava",
+    "jane",
+    "luca",
+    "was",
+    "chosen",
+    "by",
+    "first",
+    "quietly",
+    "very"
+  ],
+  "source": "evolve/tape, row 1",
+  "updates": [
+    {
+      "after": 24,
+      "before": 0,
+      "candidates": 461,
+      "checks": 1,
+      "clipped": 0,
+      "clipped_guards": 0,
+      "conditional": 0,
+      "cost": 0,
+      "halted": false,
+      "loops": 376,
+      "n": 24,
+      "nodes": 468,
+      "paths": 85,
+      "places": 1,
+      "prefixes": 1,
+      "preparation_us": 8498,
+      "proposed": {
+        "at": [],
+        "cond": "Always",
+        "gain": 24,
+        "high": 0,
+        "improved": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "low": 0,
+        "saved": 0,
+        "write": [
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 2
+          },
+          {
+            "Move": 1
+          },
+          {
+            "Move": 1
+          }
+        ],
+        "yes": true
+      },
+      "search_us": 145,
+      "size": 6,
+      "us": 8856,
+      "words": 1
+    },
+    {
+      "after": 48,
+      "before": 38,
+      "candidates": 32843,
+      "checks": 7609,
+      "clipped": 3078,
+      "clipped_guards": 0,
+      "conditional": 231,
+      "cost": 6,
+      "halted": false,
+      "loops": 400,
+      "n": 48,
+      "nodes": 504,
+      "paths": 6583,
+      "places": 28,
+      "prefixes": 7,
+      "preparation_us": 11771,
+      "proposed": {
+        "at": [],
+        "cond": {
+          "Is": [
+            [],
+            2
+          ]
+        },
+        "gain": 10,
+        "high": 5,
+        "improved": [
+          24,
+          30,
+          31,
+          34,
+          36,
+          40,
+          42,
+          43,
+          46,
+          47
+        ],
+        "low": 5,
+        "saved": 38,
+        "write": [
+          {
+            "Move": 2
+          }
+        ],
+        "yes": false
+      },
+      "search_us": 8783,
+      "size": 10,
+      "us": 20977,
+      "words": 283
+    },
+    {
+      "after": 70,
+      "before": 61,
+      "candidates": 50683,
+      "checks": 3711,
+      "clipped": 6281,
+      "clipped_guards": 0,
+      "conditional": 79,
+      "cost": 10,
+      "halted": false,
+      "loops": 408,
+      "n": 72,
+      "nodes": 519,
+      "paths": 11402,
+      "places": 40,
+      "prefixes": 11,
+      "preparation_us": 16199,
+      "proposed": {
+        "at": [],
+        "cond": {
+          "Is": [
+            [
+              1,
+              1
+            ],
+            18
+          ]
+        },
+        "gain": 9,
+        "high": 3,
+        "improved": [
+          50,
+          53,
+          57,
+          58,
+          61,
+          63,
+          65,
+          66,
+          69
+        ],
+        "low": 3,
+        "saved": 61,
+        "write": [
+          {
+            "Move": 2
+          }
+        ],
+        "yes": false
+      },
+      "search_us": 19859,
+      "size": 16,
+      "us": 36706,
+      "words": 739
+    },
+    {
+      "after": 93,
+      "before": 79,
+      "candidates": 69058,
+      "checks": 35456,
+      "clipped": 9058,
+      "clipped_guards": 0,
+      "conditional": 27,
+      "cost": 16,
+      "halted": false,
+      "loops": 408,
+      "n": 96,
+      "nodes": 526,
+      "paths": 15109,
+      "places": 52,
+      "prefixes": 14,
+      "preparation_us": 22024,
+      "proposed": {
+        "at": [],
+        "cond": {
+          "Is": [
+            [
+              0
+            ],
+            16
+          ]
+        },
+        "gain": 14,
+        "high": 5,
+        "improved": [
+          73,
+          74,
+          75,
+          78,
+          80,
+          84,
+          85,
+          88,
+          89,
+          90,
+          91,
+          92,
+          93,
+          94
+        ],
+        "low": 4,
+        "saved": 70,
+        "write": [
+          {
+            "Iter": {
+              "check": {
+                "Present": [
+                  2
+                ]
+              },
+              "positive": false,
+              "step": 2
+            }
+          }
+        ],
+        "yes": false
+      },
+      "search_us": 33420,
+      "size": 24,
+      "us": 56651,
+      "words": 1180
+    },
+    {
+      "after": 117,
+      "before": 108,
+      "candidates": 79348,
+      "checks": 68025,
+      "clipped": 12473,
+      "clipped_guards": 30,
+      "conditional": 255,
+      "cost": 24,
+      "halted": false,
+      "loops": 416,
+      "n": 120,
+      "nodes": 542,
+      "paths": 19931,
+      "places": 58,
+      "prefixes": 18,
+      "preparation_us": 39240,
+      "proposed": {
+        "at": [],
+        "cond": {
+          "Is": [
+            [],
+            4
+          ]
+        },
+        "gain": 9,
+        "high": 6,
+        "improved": [
+          101,
+          103,
+          105,
+          108,
+          110,
+          113,
+          115,
+          117,
+          118
+        ],
+        "low": 6,
+        "saved": 45,
+        "write": [
+          {
+            "Iter": {
+              "check": {
+                "Is": [
+                  [],
+                  2
+                ]
+              },
+              "positive": true,
+              "step": 1
+            }
+          }
+        ],
+        "yes": false
+      },
+      "search_us": 108411,
+      "size": 31,
+      "us": 149431,
+      "words": 1660
+    },
+    {
+      "after": 120,
+      "before": 117,
+      "candidates": 82527,
+      "checks": 4648,
+      "clipped": 9184,
+      "clipped_guards": 32,
+      "conditional": 32,
+      "cost": 31,
+      "halted": false,
+      "loops": 416,
+      "n": 120,
+      "nodes": 547,
+      "paths": 15131,
+      "places": 61,
+      "prefixes": 14,
+      "preparation_us": 86827,
+      "proposed": {
+        "at": [],
+        "cond": {
+          "Is": [
+            [],
+            2
+          ]
+        },
+        "gain": 3,
+        "high": 9,
+        "improved": [
+          56,
+          71,
+          87
+        ],
+        "low": 7,
+        "saved": 72,
+        "write": [
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          },
+          {
+            "Move": 0
+          }
+        ],
+        "yes": false
+      },
+      "search_us": 166649,
+      "size": 39,
+      "us": 267091,
+      "words": 1314
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+task,against,pairs,wins,losses,delta,lo,hi
+hard,base,4,4,0,1.0,1.0,1.0
+hard,coverage,4,0,0,0.0,0.0,0.0
+hard,exhaust,4,0,0,0.0,0.0,0.0
+hard,leading,4,2,0,0.5,-0.06580326380583323,1.0658032638058332
+hard,random,4,3,0,0.75,0.26,1.24
+hard,swapped,4,0,0,0.0,0.0,0.0
+mixed,base,4,4,0,1.0,1.0,1.0
+mixed,coverage,4,0,0,0.0,0.0,0.0
+mixed,exhaust,4,0,0,0.0,0.0,0.0
+mixed,leading,4,2,0,0.5,-0.06580326380583323,1.0658032638058332
+mixed,random,4,3,0,0.75,0.26,1.24
+mixed,swapped,4,0,0,0.0,0.0,0.0

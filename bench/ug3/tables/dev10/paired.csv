@@ -1,0 +1,15 @@
+kind,bank,comparator,pairs,wins,losses,delta,lo,hi
+double,all,ordinary,1,0,0,0.0,0.0,0.0
+double,all,random,1,0,0,0.0,0.0,0.0
+insert,all,ordinary,1,1,0,0.5,0.5,0.5
+insert,all,random,1,1,0,1.0,1.0,1.0
+remove,all,ordinary,1,1,0,0.5,0.5,0.5
+remove,all,random,1,1,0,0.75,0.75,0.75
+single,all,ordinary,1,1,0,0.75,0.75,0.75
+single,all,random,1,1,0,1.0,1.0,1.0
+span,all,ordinary,1,1,0,1.0,1.0,1.0
+span,all,random,1,1,0,1.0,1.0,1.0
+unchanged,all,ordinary,1,0,0,0.0,0.0,0.0
+unchanged,all,random,1,1,0,1.0,1.0,1.0
+unrelated,all,ordinary,1,0,0,0.0,0.0,0.0
+unrelated,all,random,1,0,0,0.0,0.0,0.0

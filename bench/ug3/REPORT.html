@@ -1,0 +1,1223 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>QLM · Can a graph learn what to change?</title><style>:root{--ink:#182e36;--accent:#00685d;--mute:#51666b;--rule:#cfdddb;--pale:#edf5f2}
+*{box-sizing:border-box}
+html{scroll-padding-top:24px}
+body{margin:0;background:#fbfcfa;color:var(--ink);font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:1310px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:clamp(42px,6vw,92px);padding:0 4.5vw}
+aside{align-self:start;position:sticky;top:0;padding:48px 1.2em 20px 0;max-height:100vh;overflow:auto;border-right:1px solid var(--rule)}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:.18em;overflow-wrap:anywhere}
+a:hover,a:focus-visible{color:#963b18}
+.skip{position:absolute;top:-8em;background:white;padding:.5em}.skip:focus{top:0}
+.brand{font-weight:820;font-size:25px;letter-spacing:-.045em;color:var(--ink);text-decoration:none}
+.brand span,.series,.issue{font:600 12px/1.55 ui-monospace,Menlo,monospace;letter-spacing:.09em;color:var(--accent)}
+.series{margin:1em 0 2.25em;color:var(--mute)}
+nav,.files{display:grid;gap:6px}
+nav a,.files a{font-size:14px;font-weight:540;text-decoration:none;line-height:1.5;padding:4px 0}
+nav a{color:#203c43}
+nav a span{display:inline-block;width:30px;font:12px ui-monospace,Menlo,monospace;color:var(--accent)}
+.files{padding-top:1.1em;border-top:1px solid var(--rule);margin-top:1.6em;gap:0}.files a{font-size:13px}
+main{padding:60px 0 80px;min-width:0;max-width:880px}
+p,ol,ul{margin:1em 0;max-width:79ch;text-wrap:pretty}
+li{margin-bottom:.8em}strong{font-weight:680}h1,h2,h3,h4{line-height:1.16;text-wrap:balance;break-after:avoid;letter-spacing:-.027em}
+h1{font-family:Georgia,serif;font-size:clamp(38px,5.1vw,72px);font-weight:500;max-width:17ch;margin:.38em 0 .45em;letter-spacing:-.049em}
+h1+p{color:var(--mute);font-size:.92em}
+h2{margin:2em 0 .85em;padding-top:.85em;border-top:2px solid var(--accent);font-size:clamp(27px,3.1vw,39px)}
+section h2{margin-top:1.45em;font-size:23px}
+section h2+p{font-size:1.16em;line-height:1.55}
+section p:last-child{font-size:15px;color:var(--mute);border-left:3px solid var(--accent);padding-left:15px}
+h3{font-size:24px;margin:1.75em 0 .6em;line-height:1.32}h4{font-size:19px}
+code,pre{font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:.88em}
+code{background:var(--pale);border-radius:3px;padding:.08em .3em;overflow-wrap:anywhere}
+pre{background:#142f36;color:#f2f8f6;padding:20px 23px;border-radius:6px;line-height:1.55;overflow:auto}
+pre code{font-size:1em;letter-spacing:0;color:inherit;background:transparent;padding:0}
+.table{margin:1.45em 0;overflow:auto;outline-offset:4px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4}
+th,td{padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top;text-align:left}
+th{background:#21444b;font-weight:600;color:white;vertical-align:bottom}
+tr:nth-child(even) td{background:#f0f5f3}td:first-child{font-weight:540;min-width:90px}td strong{color:var(--accent)}
+tr:hover td{background:#e1efeb}
+figure{margin:2em 0;padding:22px 26px;border:1px solid var(--rule);border-radius:7px;background:white;break-inside:avoid}
+figcaption{font-size:19px;line-height:1.35;margin-bottom:1em}figcaption span,figure small{display:block;font-size:14px;color:var(--mute);line-height:1.5;margin-top:.4em}
+svg{display:block;width:100%;height:auto}svg text{font-size:15px;font-variant-numeric:tabular-nums;fill:var(--mute)}
+.bars{display:grid;grid-template-columns:162px 1fr 58px;gap:14px;align-items:center;font-size:15px;margin:.75em 0;font-variant-numeric:tabular-nums}
+.bars div{background:#edf0ed}.bars i{height:15px;display:block}.bars strong{text-align:right}
+.gate{background:var(--ink);color:white;width:fit-content;max-width:100%;padding:12px 30px;margin:auto;text-align:center;line-height:1.4;border-radius:5px}
+.gate em,.fork span{display:block;font-size:14px;font-style:normal}
+.fork{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0 15px;position:relative}
+.fork:before{content:'';position:absolute;left:25%;right:25%;border:solid var(--accent);border-width:1px 1px 0;height:10px;top:-11px}
+.fork:after{content:'';position:absolute;left:50%;border-left:1px solid var(--accent);height:11px;top:-22px}
+.fork div{padding:.7em;background:var(--pale);border-radius:4px;text-align:center}.fork small{margin-top:0}
+footer{margin-top:3em;padding:2em 0;border-top:1px solid var(--rule);display:flex;justify-content:space-between;font-size:14px}
+@media(max-width:1040px){.page{grid-template-columns:205px minmax(0,1fr);gap:32px;padding:0 3vw}th,td{padding:8px}}
+@media(max-width:820px){.page{display:block;padding:0 5vw}aside{position:static;padding:20px 0;max-height:none;border-right:none;border-bottom:1px solid var(--rule)}nav{grid-template-columns:1fr 1fr;gap:0 10px}nav a{font-size:13px}nav a span{width:22px}.series,.files{display:none}.brand{display:block;margin-bottom:10px}main{padding-top:27px}body{font-size:16px}figure{padding:14px}.bars{grid-template-columns:115px 1fr 50px;font-size:13px;gap:6px}footer{display:grid;gap:15px}.fork{gap:8px}.fork div{font-size:15px}h3{font-size:21px}}
+@media print{@page{size:A4;margin:16mm}body{background:white;font-size:10pt;color:black}aside,footer,.skip{display:none}.page,main{display:block;max-width:none;padding:0}h1{font-size:36pt}h2{font-size:21pt;margin-top:1em}main>h2{break-before:page}h3{font-size:14pt}a{color:inherit}p,li{max-width:none;orphans:3;widows:3}.table{overflow:visible}table{font-size:8.5pt}td,th{padding:5px;min-width:0}tr{break-inside:avoid}th,.gate{background:#eee;color:#000}pre{white-space:pre-wrap;background:#eee;color:black}figure{max-width:165mm}*{print-color-adjust:exact}}
+</style></head><body id="top"><a href="#main" class="skip">Skip to research</a><div class="page"><aside><a class="brand" href="#top">QLM <span>RESEARCH</span></a><div class="series">UNIVERSAL GRAPH<br>RUN 03 / DEC 2026</div><nav aria-label="Contents"><a href="#executive-summary"><span>00</span>Executive summary</a><a href="#1-what-changed-in-this-run"><span>01</span>Design and limits</a><a href="#2-discovering-where-and-how-to-change-a-computation"><span>02</span>Locating faults</a><a href="#3-which-distinctions-must-survive"><span>03</span>Shared histories</a><a href="#4-when-does-experience-compound"><span>04</span>Growing a library</a><a href="#5-from-surface-words-to-a-recursive-graph"><span>05</span>Learning a program</a><a href="#6-transferring-and-rewriting-an-acquired-algorithm"><span>06</span>Transfer and repair</a><a href="#7-is-earlier-experience-buying-more-than-extra-compute"><span>07</span>Compute and samples</a><a href="#8-what-survived-ordinary-english"><span>08</span>Ordinary English</a><a href="#9-cost-scaling-and-independent-verification"><span>09</span>Cost and verification</a><a href="#10-decisions-for-qlm-and-knotrail"><span>10</span>Architecture decision</a></nav><div class="files"><a href="examples/graphs.html">Explore learned graphs</a><a href="README.md">Reproduction guide</a><a href="receipts/confirmation.txt">Verification receipt</a><a href="report/LEDGER.md">Research ledger</a><a href="REPORT.md">Markdown edition</a></div></aside><main id="main"><section><div class="issue">STRUCTURAL ACQUISITION &nbsp; / &nbsp; RUN 03</div><h1 id="can-a-graph-learn-what-to-change">Can a graph learn what to change?</h1>
+<p><strong>QLM Universal Graph Research · Run 3</strong><br>
+27 December 2026 · 11:43:30–14:00 UK · Isolated Rust experiments on Knotrail 0.7.7</p>
+<h2 id="executive-summary">Executive summary</h2>
+<p><strong>Build a small experimental learner behind QLM's shared graph contracts. Defer large training and production integration.</strong> A bounded editor learned where to change its programs and which computation to write from terminal feedback. It could reuse earlier programs in one graph across mixed symbolic and controlled-language inputs. The researcher still supplied the representation, grammar of edits, search algorithm and learning schedule.</p>
+<p>The strongest result concerns <strong>how much new evidence was needed</strong>. With 16 target examples, a learner using prior programs recovered <strong>1,885 of 2,304</strong> intended references. Starting empty with 96 examples recovered <strong>1,360</strong> on the same cases. The advantage held in 15 of 16 environments with one tie. The bank had cost 240 earlier demonstrations per environment. In a separate test, six revision passes with history beat twelve from empty in 23 of 24 environments.</p>
+<p>The strongest warning came from a <strong>single changed symbol</strong>. After training on varied story boundaries the mixed graph retained all its predictions under seven extra nodes. Renaming the question mark at the same root dropped correct references from <strong>1,602 to 245 of 1,728</strong>. In another experiment, compactly retaining over 282 billion fitting histories per problem yielded only 12/288 correct references once previously equivalent channels diverged.</p>
+<p>The evidence supports transferable program induction and cheaper counterfactual execution within known operations. It does not establish an autonomous general learning algorithm. On ordinary prose, the recursive editor lost to unigram prediction on all three books. The most important next test is whether the learner can retain genuinely different explanations and use later, naturally occurring evidence to revise commitments without losing earlier behavior.</p>
+<p><a href="examples/graphs.html">Inspect three learned programs</a> · <a href="README.md">Reproduce the experiments</a></p>
+<p><strong>Evidence base</strong> · 21 qualification studies, 25 development runs, 67 regenerated tables, 14 Rust tests, 1,521 fit records and 1,521 assessments independently reproduced with a clean executable. Counts describe this prototype. No existing model or production code was changed.</p>
+</section><h2 id="1-what-changed-in-this-run">1. What changed in this run</h2>
+<p>The earlier experiments left three loopholes. A researcher could identify the faulty edge. A source history could arrive already labelled as relevant. Two programs could agree on all observed answers and make opposite commitments about the next input. This run removes the first two hints in several settings and measures the consequences of the third.</p>
+<p>I used <a href="prior/history.txt">the previous research and source manifests</a>, <a href="prior/prior-inputs.txt">selected LARQL records</a> and the <a href="prior/pins.txt">pinned architecture</a> as context. The earlier selected-intervention, shared-history, reopening, field-relocation, TWINS and JOINT results are historical motivation only. They are not included in the counts below. The warning from CRACK-002 informed the use of paired interventions, address scoring and adverse changes of representation. CONVERGE, GRAPH and FORMAT informed the distinction between genuinely executed relationships and a representation that merely describes an answer. No transformer state entered these experiments.</p>
+<h3 id="what-the-learner-sees">What the learner sees</h3>
+<p>Each supervised scene contains a root, occurrences with opaque positive values, and directed relationships. Most experiments expose a small number of anonymous input columns. A column is a partial map from an address to another address. Zero is missing. In the raw-incidence studies only the directed edge list, root and values are observed. In text, the input is an ordered surface stream. A deterministic adapter provides left, right, previous-equal and next-equal occurrence links. They are within the observed context. The start at the final question mark or final observed word is supplied. This makes order, tokenization, exact string equality, record boundaries and an addressable focus available for free. It supplies no parse, named role or target location.</p>
+<p>Experience generally includes the <strong>terminal value</strong>, not an address or trace. LOCATE also permits an explicit missing answer. On ordinary text the next actual word supplies the value. A fixture builds a separate intended reference for synthetic evaluation. A learner can observe equal payloads at distinct addresses. Some experiments use unique values, which implicitly reveal the desired endpoint. That is stronger supervision than repeated values. The restricted path experiments use a fixed primitive alphabet across tasks. REMAP and later experiments relax that assumption to an unknown, consistent within-population recoding. Nothing here infers arbitrary changing conventions from no evidence.</p>
+<h3 id="the-executable-object">The executable object</h3>
+<p>Rust serializes a program as operations with ordered operands. Lowering creates a Knotrail dependency graph. Partial maps carry occurrence references. Sequence follows an intermediate reference. A fallback takes the first defined reference. A conditional chooses a branch by existence or payload at a probed address. A bounded loop steps until a test reaches the selected polarity. An absent path or an unresolvable cycle returns missing. The editor operates on the program itself, including occurrences inside both branches. Re-execution reads the resulting graph. Cached vectors, membership masks and search indexes are rebuilt from observations and executable relationships. They are disposable.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Realized in the experiments</th>
+<th>Remaining researcher choice</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Address</td>
+<td>Traverse a selected map, occurrence relation or acquired expression</td>
+<td>Root, input adapter and what is observable</td>
+</tr>
+<tr>
+<td>Extend</td>
+<td>Compose an action, insert or replace an interval, create a branch, bind a literal or reuse code</td>
+<td>Operator inventory, eligible grammar and budget</td>
+</tr>
+<tr>
+<td>Select</td>
+<td>Test terminal effects through the unchanged continuation, then rank feasible changes</td>
+<td>Loss, timing of exposure, ordering and size preference</td>
+</tr>
+<tr>
+<td>Commit</td>
+<td>Save a provisional graph and the witnesses of a selected change</td>
+<td>Strict preservation of all observed correct values in the recursive editor</td>
+</tr>
+<tr>
+<td>Retain</td>
+<td>Keep source programs, alternate paths in the exact searches, episode logs and evidence for replay</td>
+<td>Which snapshots to offer and when to reopen search</td>
+</tr>
+</tbody>
+</table></div>
+<p>There is one common reference representation and a shared execution kernel. There are several search algorithms. The tree repairer, sequence joiner, conditional read list and recursive editor use different hypothesis classes. The last editor is unchanged across anonymous graphs, controlled language, mixed inputs and the final ordinary-language test. It receives optional previously fitted programs as extra actions. Several searches use Rust computations on graph effects to avoid compiling every proposal. The scalar binding interpreter is separately checked against deployed graph execution. The host still schedules search and learns empirical edit counts. The graph does not yet implement its own complete acquisition policy.</p>
+<h3 id="scientific-boundary">Scientific boundary</h3>
+<p>All experiments are an isolated Rust research spike. See <a href="DESIGN.md">DESIGN</a> and the <a href="report/LEDGER.md">chronological ledger</a>. QLM provides the architectural constraints. This is direct use of Knotrail, outside the production Address, program executor and weighted selection contracts. The work did not alter QLM, Knotrail, training infrastructure, checkpoints or historical archives. No neural fitting, gradients, pretrained predictions or answer-bearing teacher edits were used. The allowed discrete operations, observed examples, fixture families, episode boundaries and search ceilings are substantial inductive biases.</p>
+<p>Each qualification was specified before its fit. Development pilots, including failures, are preserved. A separate process assesses the sealed models and produces held-out records. Later experiments address failure modes with fresh seeds. This is an adaptive sequence of experiments. It is not one preregistered discovery claim. No final answer was used to select an edit, drop an environment, or tune and rescore a model on that population. Deterministic seed-based fixtures and fit and test code coexist in the same binary. The separation is procedural, not cryptographic isolation. No test is proof against all possible syntactic leakage.</p>
+<p><strong>Reading the counts.</strong> A hit measures a correct value. A correct reference requires the particular occurrence, including null only where explicitly allowed. Exact code is equality to the expanded generating expression or word. A perfect episode has every tested case correct. These outcomes differ. Missing or capped solutions remain in primary denominators. The unit for comparisons is the independent environment, with related tasks combined where indicated. Paired intervals use the mean difference plus or minus 1.96 standard errors across environments. They are descriptive, unadjusted for many comparisons and weak with small samples. Adjacent positions in books are correlated. A million tested addresses cannot replace independent fits.</p>
+<h2 id="2-discovering-where-and-how-to-change-a-computation">2. Discovering where and how to change a computation</h2>
+<h3 id="locate-001-and-edit-001">LOCATE-001 and EDIT-001</h3>
+<p>Starting from an existing tree of partial reads, sequential composition and fallback, I generated 48 branching layouts, five single changes per layout, one double and one unchanged control. Faults included source substitution, reversed dependencies, the wrong combining operation, removal and addition of structure. Training uses 24 graphs with payload collisions. The primary held-out set has 48 larger graphs per task, 35–54 vertices, fewer missing links and unique payloads. The search sees the existing tree and terminal feedback. A separate oracle is given the fault site.</p>
+<p>The learner can replace any occurrence by a primitive, a previously present subtree, or a composition or fallback of any two such fragments. To screen a site, propagate the demanded output back through its unchanged surroundings. At a composition, an intermediate must map through the downstream operation to some acceptable endpoint. At an unused branch, an error that cannot be touched rules out a single repair there. This can exclude a site even before choosing its replacement. It cannot establish that an eligible edit actually exists or that only one location is responsible.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Search on the five single-change families</th>
+<th style="text-align: right;">Exact references / 11,520</th>
+<th style="text-align: right;">Defined targets / 9,603</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Incumbent</td>
+<td style="text-align: right;">4,580</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>Random order, 96 checks</td>
+<td style="text-align: right;">8,043</td>
+<td style="text-align: right;">6,495</td>
+</tr>
+<tr>
+<td>Existing fragments only</td>
+<td style="text-align: right;">8,998</td>
+<td style="text-align: right;">7,347</td>
+</tr>
+<tr>
+<td>Structural cost, 96</td>
+<td style="text-align: right;">9,078</td>
+<td style="text-align: right;">7,460</td>
+</tr>
+<tr>
+<td>Feasibility then cost, 96</td>
+<td style="text-align: right;"><strong>9,779</strong></td>
+<td style="text-align: right;"><strong>8,056</strong></td>
+</tr>
+<tr>
+<td>Up to two rounds of 96</td>
+<td style="text-align: right;">10,145</td>
+<td style="text-align: right;">8,408</td>
+</tr>
+<tr>
+<td>Exhaustive within grammar</td>
+<td style="text-align: right;">11,337</td>
+<td style="text-align: right;">9,456</td>
+</tr>
+<tr>
+<td>Supplied location</td>
+<td style="text-align: right;">11,379</td>
+<td style="text-align: right;">9,477</td>
+</tr>
+</tbody>
+</table></div>
+<p>The screened improvement over structural cost was 6.09 percentage points, with 21 layout wins and two losses. The descriptive paired interval was +2.88 to +9.29 points after grouping all five faults per layout. Screening repaired 5,321 held-out errors and damaged 122 previously correct cases. With two simultaneous changes it fell to 1,352/2,304, below cost ordering at 1,393 and above random at 1,083. A screen built on one-fault feasibility can be misleading with two. No clean control was changed.</p>
+<p>Of 240 single changes, 23 gave no observed training error. On the other 217, feasibility retained the true location every time and reduced 2,369 positions to 1,301. Full search fitted all 217, recovered the exact target tree 134 times and the true site 177 times. Only 77 had a unique fitting site. There were 523 fitting sites in total. An explanation may yield the right answer by compensating elsewhere. Even exhausting this finite grammar does not identify a unique causal origin.</p>
+<p><strong>An actual repair.</strong> In <a href="examples/01-locate.json">row 1</a>, the old expression was <code>(((4.2).3).1)</code>, where a dot means follow the next map. Ten observed answers were wrong. Five of seven locations remained plausible, with two fitting locations in the reference search. The 96-check learner chose occurrence 9, replacing column 2 with 4. It produced <code>(((4.4).3).1)</code>. Training errors fell to zero and exact references on larger scenes rose from 6 to 48 of 48. Occurrence numbers are binary paths from root 1. The generator supplies neither 9 nor 4 to the learner as an edit.</p>
+<p><strong>Incremental execution.</strong> On those 217 error-bearing single changes the full arm sampled 3,685 isolated interventions including the chosen changes. All terminal addresses agreed with cold execution and all per-row success flags agreed with the symbolic evaluator. They ran 8,026 computations versus 75,420 cold, taking 65.5 versus 547.8 ms in aggregate. Preparing the candidate graphs in that arm cost another 445.4 ms. The screen itself is not free. Across all 240 single changes it cost 57.6 ms in the screened arm, with 520.4 ms of graph construction and 2.85 ms of candidate scoring. Even 96-check arms prepared 686,550 candidates in aggregate. A gain at fixed scoring budget does not imply faster end-to-end learning.</p>
+<p><a href="LOCATE.md">Protocol</a> · <a href="tables/locate/scores.csv">scores</a> · <a href="tables/locate/work.csv">work</a> · <a href="analysis/defined.csv">defined-only audit</a> · <a href="analysis/clustered.csv">paired layouts</a></p>
+<h3 id="meta-001">META-001</h3>
+<p>A successful edit can itself contain references. For example, an acquired pattern that constructs a sequence from the old right child and then the old left child can apply at new sites with different symbols. The learner extracted such substitutions from its own successful source repairs. It counted the patterns by the local operation and parent side. The history includes observationally successful accidents. The capture operation, context features and count estimator are supplied. Crucially, the generator really does condition its hidden edit distribution on those features.</p>
+<p>Each of 32 environments supplies 96 repair episodes, then 16 deeper trees with new primitive IDs. Each test tree receives 32 fresh evaluation graphs. At a four-proposal ceiling, the contextual ranking and a direct version issuing relative edits without the complete candidate table both recovered <strong>15,167/16,384</strong> references. Marginal counts recovered 13,608, shuffled associations 13,933, ungated contextual proposals 14,062, fixed structural order and literal prior replay 9,575 each, and random order 9,625. The contextual result included 411/512 complete training fits, 324 true sites and only 231 exact code recoveries. The direct method issued 1,042 total checks. Some trees ended early or had no compatible pattern.</p>
+<p>Under the rotated context rule, contextual accuracy fell to 11,200, below the marginal 11,923. Context has predictive force only while its relationship to successful modifications persists. Source learning used 5,254,554 checks. On unrotated targets direct proposal setup through the largest measured budget took about 0.50 s against 5.25 s of broad preparation. These are components of a proposal audit. They do not include identical work or measure the full cost of training.</p>
+<p>The evidence supports a learned <strong>ranking of executable relative changes</strong> and transfer across new identifiers and depth. It does not show that the model invented the context language or learned how to search arbitrary new computations. <a href="META.md">Protocol</a> · <a href="examples/02-meta.json">learned captures</a> · <a href="tables/meta/scores.csv">scores</a> · <a href="tables/meta/work.csv">work</a></p>
+<h2 id="3-which-distinctions-must-survive">3. Which distinctions must survive?</h2>
+<h3 id="joint-002-credit-through-a-shared-continuation">JOINT-002 • credit through a shared continuation</h3>
+<p>Given a sequence of anonymous maps, a prefix has an address per training world. A suffix has a set of addresses per world from which it would reach the observed answer. Compatibility requires the same suffix to accept the entire prefix vector. The search grows both sides through increasing lengths. There is no known split point or target length. Equal signatures at a given depth share expansion. Every parent and operation remains recorded so different spellings can be reconstructed. The demand is specific to the current observations. New evidence requires rebuilding the equivalence classes.</p>
+<p>The general join intersects pages of 64 candidate suffixes. If every accepted set is a singleton, an exact address-vector lookup replaces the page scan. A second optimization rejects prefixes already missing a required defined value and suffixes with an empty inverse image. This is valid for null-preserving sequences. A future operation that could repair a missing reference would invalidate the rule.</p>
+<ul>
+<li>On <strong>204 paired cells</strong>, page and optimized search agreed on layer counts, stopping point, selected computation and extreme witnesses. Small cases also have a flat Rust enumerator. The solver still enumerates two potentially exponential frontiers.</li>
+<li>With six actions, ten labels and length 12, six problems used 671,844 states in total. Both paths gave 288/288 correct test references. Search fell from 1.024 s to 0.278 s, including about 218 ms of expansion and 55 ms of indexing and joining on the faster path. The latter needed 67.2 MB of signature data cumulatively over the six runs. Parents and temporary indexes are additional. Six to the twelfth power is 2,176,782,336 possible words of that length per problem.</li>
+<li>At length 14, none of the six searches finished at a cap of 140,000 states each. At 760,000 each, all six fitted and produced 288/288 references. They accumulated 4,031,075 states in about 2.20 s. A cap is a resource failure, not a proof of absence.</li>
+<li>When six channels reduce to two distinct functions in every training scene, length 24 gives <strong>282,429,536,481</strong> shortest spellings per problem in just <strong>16,382</strong> states. During search, parent counts support ranked reconstruction. Only the two extreme histories are materialized for the comparison. The stored model retains selected witnesses and statistics, not a persisted index for all histories. Once the channels differ, the committed first witnesses achieve <strong>12/288</strong>. This is the strongest counterexample to identifying compact possibility storage with learning which possibility is true.</li>
+</ul>
+<p>The lifetime of a distinction matters through the number of reachable address vectors and distinct pending demands. Equal graph effects can last for a long time and then diverge under a new population. These trials bound one source of complexity. They do not establish a universal working-memory law. <a href="SCALE.md">Protocol</a> · <a href="tables/scale/scores.csv">sizes and times</a> · <a href="tables/scale/layers.csv">per-depth records</a></p>
+<h3 id="bind-001-moving-fields-and-equal-values">BIND-001 • moving fields and equal values</h3>
+<p>A raw fixture has untyped directed incidences and a query node. Extra two-edge witnesses distinguish some choices from their neighbours. The first adapter supplies both physical ranks and relational paths. After a development failure caused by rotated triangles, I supplied a test for exactly one incoming and one outgoing edge at a middle vertex. This is an important bias. With all 55 structural projections plus 12 rank columns available, the learner chooses its own sequence. All six-step cells below use 24 fits with 16 labels each and 48 held-out graphs per fit. The training generator changes, the policy stays fixed.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Training layout</th>
+<th style="text-align: right;">Rank reads out of 144</th>
+<th style="text-align: right;">Reordered / 1,152</th>
+<th style="text-align: right;">Wider</th>
+<th style="text-align: right;">Cycles</th>
+<th style="text-align: right;">Connector fanout</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fixed</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">13</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">23</td>
+<td style="text-align: right;">18</td>
+</tr>
+<tr>
+<td>Ordered or reversed</td>
+<td style="text-align: right;">90</td>
+<td style="text-align: right;">117</td>
+<td style="text-align: right;">106</td>
+<td style="text-align: right;">90</td>
+<td style="text-align: right;">76</td>
+</tr>
+<tr>
+<td>Independently shuffled</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1,141</td>
+<td style="text-align: right;">1,134</td>
+<td style="text-align: right;">219</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Shuffled, root in interior</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1,135</td>
+<td style="text-align: right;">1,127</td>
+<td style="text-align: right;">1,134</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Relabelling nodes alone left the fixed model at 1,095/1,152, the same as the sorted layout. It had learned the order of adjacent fields. Introducing some reversals was insufficient. Training away from the boundary removed another shortcut on cycles, while breaking the supplied degree test destroyed performance. This is evidence for a relationship selected under sufficient variation, with no unconditional representation invariance.</p>
+<p>With the interior model, changing a relevant edge between equally valued but independently addressed alternatives produced the correct before-and-after references in 1,128/1,152 pairs. The sham changed six predictions. The ungated and position-only controls scored zero on reordered inputs at this depth. If the distinguishing incidences are erased, two identical inputs can demand different addresses. A deterministic learner has the same output on each member of the pair, so it can get at most one right. The tested interior learner returned missing on both. This bound follows from the information supplied, independent of the search algorithm.</p>
+<p><a href="BIND.md">Protocol</a> · <a href="tables/bind/models.csv">programs</a> · <a href="tables/bind/scores.csv">interventions</a></p>
+<h3 id="weave-and-reify-how-much-of-the-adapter-can-be-learned">WEAVE and REIFY • how much of the adapter can be learned?</h3>
+<p>WEAVE removes the degree predicate and all insertion ranks. It offers adjacency D, its transpose U, one- and two-step paths, intersections, and presence or absence tests on intermediate vertices. It enumerates 525 formulas in a shared Knotrail graph, then searches for a common sequence of their uniquely defined endpoints. This supplies a powerful relational grammar. The acquired formulas are executable data. In the full arm only two spellings were used across all three depths. One takes a direct neighbour that is also reachable by two forward steps. The other intersects a direct neighbour with two backward steps but disallows an intermediate vertex satisfying the first relationship. The exact <a href="tables/weave/vocabulary.csv">spellings</a> make this dependence inspectable.</p>
+<p>At depth six the full arm achieved <strong>785/800</strong> on ordinary graphs, <strong>785/800</strong> with added incoming and outgoing noise and <strong>779/800</strong> on cycles. The positive-only arm obtained 80/800 on ordinary layouts and the unguarded arm zero. Removing one selected use at a time left 0/4,800 correct. The changed-link test had 782/800 jointly correct pairs. An unrelated exchange moved eight predictions. Adding directed links between the decoys made all 800 wrong. The formulas depend on the particular motifs available.</p>
+<p>A more serious failure survives exact training equivalence. Replacing every chosen formula with the last formula from its identical observed-map group kept 785/800 on clean graphs and got <strong>0/800</strong> with both kinds of connector noise. The two programs agreed on all training maps. Choosing the earlier spelling was a consequential bias. The model did not infer which equivalent formula would be stable. At depth six, deriving the maps cost 1.38 s across 20 fits, before 1.54 s of full-arm search.</p>
+<p>REIFY asks if successful previous answers can be promoted to intermediate predicates. It starts with 21 base expressions, holds a failed target pending, then tries the existence of one previously fitted result at intermediate positions. The conversion into a predicate and both polarities are supplied. On the hard orientation, history solved 39/48 episodes and 1,560/1,920 references. Reversing the source orientation still solved 36/48, a random predicate 10/48 and the bare grammar none. A simple answer-independent coverage ranking solved <strong>48/48</strong>, with 14,400 trials versus 23,010 for history. This is a negative result for the necessity of experience in this setting. No inference of a new fundamental primitive is warranted.</p>
+<p><a href="WEAVE.md">WEAVE protocol</a> · <a href="tables/weave/scores.csv">scores</a> · <a href="REIFY.md">REIFY protocol</a> · <a href="tables/reify/scores.csv">coverage control</a></p>
+<h2 id="4-when-does-experience-compound">4. When does experience compound?</h2>
+<h3 id="grow-002-an-expanding-library">GROW-002 • an expanding library</h3>
+<p>Source tasks use five anonymous maps. Four random length-three programs form the first wave. Later targets combine two distinct previous programs and one primitive in an unknown order. No names, boundaries, generative code or target lengths are passed to the sequence search. The program chosen from 12 examples becomes available as an action, alongside all primitives. Calls expand back into executable code. Each row covers four tasks in each of 24 curricula. Twelve training scenes have 13 nodes and unique values. Each task has 32 fresh larger test scenes, including noninjective maps. The search ceiling is 40 actions, 13,500 states and 18,000 attempts. Equal caps do not imply equal amounts of prior training.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Primitive length</th>
+<th style="text-align: right;">Exact with history / 96</th>
+<th style="text-align: right;">Empty / 96</th>
+<th style="text-align: right;">Relabelled history / 96</th>
+<th style="text-align: right;">Attempts with history</th>
+<th style="text-align: right;">Empty attempts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">9,504</td>
+<td style="text-align: right;">89,760</td>
+</tr>
+<tr>
+<td>15</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">18,720</td>
+<td style="text-align: right;">1,295,904</td>
+</tr>
+<tr>
+<td>31</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">31,008</td>
+<td style="text-align: right;">1,295,904</td>
+</tr>
+</tbody>
+</table></div>
+<p>At length seven, search took 11.8 ms across the history arm versus 35.8 ms empty. At length 31, 31.3 ms of history search produced 3,072/3,072 correct references. Scratch spent 487.8 ms and hit bounds. Historical exposure costs up to 144 prior examples per curriculum before the final wave. The first three waves in the real retention log used 31,584 attempted expansions across all curricula. Immutable source replay gave 12,288/12,288 references over the four stored waves. Preserving an unchanged prior by construction is a weaker result than avoiding interference after editing shared definitions.</p>
+<p>On the last wave with history, 1, 2, 3, 4, 6 and 12 examples gave respectively 0, 1, 33, 85, 96 and 96 exact programs. Randomizing library order or keeping only the most recent wave preserved all 96 at 12 examples. Removing the latest wave left 1/96. Two new external operations were easy, 96/96. One internal mutation gave 13/96. The clearest negative transfer came from unrelated length-eight words. Empty search got <strong>96/96</strong> in 89.5 ms. History got <strong>19/96</strong> in 679.1 ms. A larger unfiltered vocabulary can crowd out the useful search.</p>
+<p><a href="GROW.md">Protocol</a> · <a href="tables/grow/scores.csv">curves</a> · <a href="tables/grow/retention.csv">retention</a></p>
+<h3 id="splice-opening-earlier-knowledge">SPLICE • opening earlier knowledge</h3>
+<p>A further search can replace any one interval inside one name in an unknown composition. Empty intervals and identity replacements permit insertion and deletion. The solver uses forward execution and inverse demands to index possible joins. This is an explicit prior of one contiguous change. Training requires invertible actions and unique demands. It is not a general answer to multiple interacting errors.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Change to a hidden target</th>
+<th style="text-align: right;">Exact expanded code / 64</th>
+<th style="text-align: right;">Existing names only</th>
+<th style="text-align: right;">Random</th>
+<th style="text-align: right;">Correct parent and literal site</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One substitution</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">56</td>
+</tr>
+<tr>
+<td>Insert</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">36</td>
+</tr>
+<tr>
+<td>Remove</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;"><strong>0</strong></td>
+</tr>
+<tr>
+<td>Three to one</td>
+<td style="text-align: right;">63</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">42</td>
+</tr>
+<tr>
+<td>Two separated changes</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Unrelated target</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each set covers 16 new curricula with four targets per curriculum. A deleted symbol can be explained by a different parent that produces the very same expanded word. Even exact executable code recovery gave no joint parent-and-site recoveries in that cell. In the substitution arm, the sweep accounted for 702,482,724 descriptions in completed sweeps. It did not deploy that many whole programs. Random draws were matched to lookup and insertion counts up to 180,000, not to all represented descriptions. The shifted bank solved zero substitutions. Counts, time and bounds are separate in the <a href="tables/splice/scores.csv">raw table</a> and <a href="SPLICE.md">protocol</a>.</p>
+<h3 id="transfer-002-which-library-applies">TRANSFER-002 • which library applies?</h3>
+<p>Forty environments each have two eight-action laws. The first eight demonstrations make their channels coincide in pairs. A randomly ordered library contains both alternatives, two near misses and four unrelated acquired programs. Additional observations expose independent channels, with four possible terminal symbols. The two laws use the same inputs, so only differences in the observed terminal evidence can distinguish them. All 520 source fits, including reserves, reproduced the source words. Test graphs grow and use unique values. Both laws count in each environment.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Additional observations</th>
+<th style="text-align: right;">Right source / 80, direct</th>
+<th style="text-align: right;">Exact direct targets / 3,840</th>
+<th style="text-align: right;">Right source / 80, flanked</th>
+<th style="text-align: right;">Exact flanked targets / 3,840</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">1,102</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">442</td>
+</tr>
+<tr>
+<td>1</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">2,355</td>
+<td style="text-align: right;">31</td>
+<td style="text-align: right;">1,188</td>
+</tr>
+<tr>
+<td>2</td>
+<td style="text-align: right;">71</td>
+<td style="text-align: right;">3,423</td>
+<td style="text-align: right;">52</td>
+<td style="text-align: right;">2,402</td>
+</tr>
+<tr>
+<td>4</td>
+<td style="text-align: right;">79</td>
+<td style="text-align: right;">3,796</td>
+<td style="text-align: right;">76</td>
+<td style="text-align: right;">3,660</td>
+</tr>
+<tr>
+<td>8</td>
+<td style="text-align: right;">80</td>
+<td style="text-align: right;">3,840</td>
+<td style="text-align: right;">80</td>
+<td style="text-align: right;">3,840</td>
+</tr>
+</tbody>
+</table></div>
+<p>With no distinguishing observations, supplying the matching bank gave 3,840/3,840 direct answers and supplying its twin gave 124. This measures a researcher-supplied prior. It cannot demonstrate independent selection. On input pairs with different required answers and identical evidence, even a perfect deterministic chooser must miss at least one. With eight distinguishing observations, the empty learner reconstructed 79/80 direct words and got 3,794/3,840 references. Add an unfamiliar primitive to each end and it scored zero under the cap. The mixed learner still achieved 3,840. The corrupted bank failed both full-evidence tasks. The result establishes joint value for discriminating evidence and reusable structure, within a shared alphabet. It makes no claim that target data always identify the applicable history.</p>
+<p><a href="TRANSFER.md">Protocol</a> · <a href="tables/transfer/scores.csv">scores</a> · <a href="tables/transfer/controls.csv">library switches</a></p>
+<h2 id="5-from-surface-words-to-a-recursive-graph">5. From surface words to a recursive graph</h2>
+<p>The controlled generator interleaves events involving several people and asks for a first or last item. New names and objects, voice, lengths, punctuation, rejected items and time reversal can change separately. Names repeat consistently. The question has fixed wording and always ends the context. The supplied adapter makes lexical matches addressable without specifying which word names a person. No algorithm for possession or grammar is provided. A repeated string can be a different occurrence, and the lexical read is only a cue. These are supervised extraction tasks.</p>
+<h3 id="lang-002-conditional-reads">LANG-002 • conditional reads</h3>
+<p>COVER starts with a default read. It searches for conditional overrides with positive net gain using observed path masks. This is greedy induction of a decision list. On 16 environments with 96 examples each, the mixed-voice latest-answer learner obtained 1,536/1,536 training hits and held-out references. It also got 1,536 when objects repeated and occurrence identity mattered. Removing equality links left zero. Training with order alone gave 180 and with shuffled labels 58. An expected uniform random position gave about 34. Nearest-example, trigram and exact memorization gave zero with the new object vocabulary. Conventional closed-vocabulary predictors are disadvantaged by that split.</p>
+<p>Training in the active voice alone yielded <strong>0/1,536</strong> on passive sentences. Replacing the periods with distinct markers reduced the mixed model to 520. Appending a rejected choice reduced it to zero. Adding first as well as last questions gave 1,297/1,536 training hits and 1,126 held-out references. The learner found useful surface relationships but could exploit punctuation and recency instead of roles. <a href="LANG.md">Language design</a> · <a href="COVER.md">conditional induction</a> · <a href="tables/lang/scores.csv">scores</a></p>
+<h3 id="hinge-identify-an-intermediate-by-the-downstream-work-it-supports">HINGE • identify an intermediate by the downstream work it supports</h3>
+<p>The next study explicitly supplies two conditional reads in sequence. Each can use a path-based existence or equality test with two candidate paths. A first stage produces an address. The second starts there. Neither the intermediate nor its intended meaning is supervised. Candidate pairs are filtered by whether a common downstream computation can explain both branches over all training rows, with minimum support requirements. This is a strong factorization prior.</p>
+<p>The same procedure solved new controlled first/last stories and randomly generated symbolic programs built from two conditional traversals. Each family had 24 environments, 96 labels per fit and 96 new cases per test. In <strong>each family</strong>, all 2,304 intended intermediate addresses and all 2,304 held-out final references were correct. The flatter COVER comparison got 1,628 language and 1,109 symbolic references. Its 24 symbolic fits all hit a cap. No shuffled-label HINGE problem fitted. The two-stage generator lies within this grammar by construction. In language, 48 consistent intermediate address signatures across 24 problems and 24 at the best cost illustrate the importance of the simplicity bias.</p>
+<p>The assessor replaced each inferred intermediate with the known alternative. Original and redirected answers were jointly correct in all 2,304 cases per family. For symbolic data, 2,252 outputs moved, as distinct branches can have the same endpoint. All language outputs moved. Deleting the intermediate moved every output, while a sham outside the queried entry moved none. These interventions use privileged information only during evaluation. Exact rollback and reference equality were checked. The language model survived punctuation changes but achieved <strong>1,134/2,304</strong> with three events per person and <strong>0/2,304</strong> after a rejection. A fixed move can look precisely like a general earlier-state read when every actor has only two events.</p>
+<p><a href="HINGE.md">Protocol</a> · <a href="tables/hinge/models.csv">fit ambiguity</a> · <a href="tables/hinge/scores.csv">intervention counts</a></p>
+<h3 id="iterate-revising-a-finite-shortcut">ITERATE • revising a finite shortcut</h3>
+<p>Each of 20 new fits first saw 96 two-event stories. Separate lessons added 32 stories with three or four events and 32 with one or two adverbs. At each revision it could edit any interval of six paths in the fitted two-stage program. A supplied bounded repeat-until operation could use a selected step, stop test and polarity. The tests include unseen lengths of five to eight events and gaps of five or seven tokens, together in the same story. The learner never saw those combinations at fit.</p>
+<p>The initial graph and finite substitutes each got 383/1,440 combined cases. With the length lesson alone the program got 753 and with the phrase lesson alone 739. Both lessons, either order, or two revisions on their pooled evidence yielded <strong>1,440/1,440</strong>. The intended intermediate was correct in all combined cases. Redirection yielded the right switched answer in every case. Fresh two-event stories still scored 1,440. Changing passive width reduced the result to 687 and changing the verb to 753. Replacing all lexical cues reduced it to zero even though 746 intermediate references were still right.</p>
+<p>In the <a href="examples/03-iterate.json">first logged fit</a>, a previous-equal step repeated until no previous equal existed, raising the enlarged training fit from 107 to 128 out of 128. A forward traversal until the observed word <em>chose</em> then raised it from 142 to 160 out of 160. The two repeat operators are selected configurations of a supplied abstraction. The learner did not invent iteration. <a href="ITERATE.md">Protocol</a> · <a href="tables/iterate/edits.csv">edits</a> · <a href="tables/iterate/scores.csv">all regimes</a></p>
+<h3 id="evolve-remove-the-starting-program-and-the-required-two-stage-shape">EVOLVE • remove the starting program and the required two-stage shape</h3>
+<p>Begin with an identity read at the root. At any gap or interval of any current sequence, including inside earlier branches, try composing a path, inserting a bounded loop, or retaining the old code on one side of a new condition. Replacing the containing instruction can discard a predicate or a loop. Their internals are indivisible in this grammar. There is no fault label, target location, branch count or supplied answer procedure.</p>
+<p>The editor computes the effects of unchanged suffixes once. Each candidate yields a mask of new successes and a mask of destroyed successes. A guard is useful if it selects some gains and no losses. This credits an intermediate edit by the final result it enables. Require positive gain, maximize it, prefer smaller resulting syntax, then less removal and deterministic scan order. Every accepted edit is deployed through Knotrail and checked against its predicted per-example changes. This is a fixed, greedy, bounded proposal strategy. It protects accidental training hits and cannot cross a loss valley. It may skip a better prefix when two prefixes agree on current data.</p>
+<p>The language curriculum is five blocks of 24, moving from active latest to mixed voice, time variation, more events and longer phrases. Symbolic data use exchangeable samples. Six calls have exposure counts 24, 48, 72, 96, 120, 120. The joint arm sees all 120 at every call. Experiments use 20 seeds per domain. Each revision can reach up to 1,200 distinct path signatures per prefix, path depth eight, 256 guard masks, probe depth two, 48 lexical loop cues and 300,000 guard checks. The implementation packs at most 128 simultaneous training rows.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Policy</th>
+<th style="text-align: right;">Longer combined stories / 1,440</th>
+<th style="text-align: right;">New symbolic scenes / 1,440</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ordered</td>
+<td style="text-align: right;"><strong>1,418</strong></td>
+<td style="text-align: right;">1,014</td>
+</tr>
+<tr>
+<td>All examples immediately</td>
+<td style="text-align: right;">1,428</td>
+<td style="text-align: right;">755</td>
+</tr>
+<tr>
+<td>Reversed</td>
+<td style="text-align: right;">1,433</td>
+<td style="text-align: right;">1,095</td>
+</tr>
+<tr>
+<td>Shuffled order</td>
+<td style="text-align: right;">1,340</td>
+<td style="text-align: right;">1,082</td>
+</tr>
+<tr>
+<td>Conditions without loops</td>
+<td style="text-align: right;">737</td>
+<td style="text-align: right;">1,029</td>
+</tr>
+<tr>
+<td>Straight sequences</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">204</td>
+</tr>
+<tr>
+<td>Permuted labels</td>
+<td style="text-align: right;">114</td>
+<td style="text-align: right;">19</td>
+</tr>
+</tbody>
+</table></div>
+<p>Ordered training ended at 2,395/2,400 language and 1,862/2,400 symbolic hits. All 20 language programs contained both loops and branches. Nineteen were perfect on the combined test. The data do not support a special advantage for the supplied curriculum order. On the unrestricted symbolic trials 23 of 120 ordered scans hit the guard-check ceiling. The width limit skipped many actions in both domains. Ordered language acquisition compared 6,321,312 candidate intervals and actions in aggregate. Preparation took 4.10 s, search 6.42 s, full revisions 10.79 s. The 1,440 combined deployments took 107 ms in batches and used 1,017 graph nodes summed across the 20 batch plans. The symbolic arm compared 2,580,740 candidates and used 4.67 s in revisions.</p>
+<p>New people, seven people, time reversal and answer-payload changes all gave 1,440/1,440 in the ordered arm. Unique punctuation gave 693, changed passive width 709, rejection 710, long unfamiliar verbs 744, and fully replaced word names zero. The ability to discover conditions and repetition did not imply lexical or structural invariance.</p>
+<h4 id="inspect-an-actual-program">Inspect an actual program</h4>
+<p>The <a href="examples/04-evolve.json">first ordered trajectory</a> fits 0→24, 38→48, 61→70, 79→93, 108→117 and 117→120 answers on the successive exposures. Its first change writes <code>0 0 0 2 1 1</code>. The final <a href="examples/04-evolve.txt">machine listing</a> is shown below with symbolic column names. L and R are adjacent steps, P is previous equal. Tests are relative to the address at that point. The repeated test in the last branch is present in the actual model.</p>
+<pre><code class="language-text">L L L
+if value(R R) = 'last' then stay else P
+if value(L) = 'did' then P else repeat P until P is absent
+R
+if value(here) = '.' then stay else repeat R until value(here) = 'chose'
+if value(here) = 'chose'
+    then [if value(here) = 'chose' then stay else P] R
+    else L L L L L
+</code></pre>
+<p>For the first fresh example the query is <em>what did peter choose first ?</em> Earlier in the mixed stream appear <em>mask was chosen by peter</em> and <em>peter chose letter</em>. The recorded target and output are both occurrence 27, <em>mask</em>. When the separators change, this same program returns occurrence 35 in the paired test. It can learn to find a previous mention and still rely on a fixed offset and a specific period.</p>
+<p><a href="EVOLVE.md">Protocol</a> · <a href="tables/evolve/programs.csv">programs</a> · <a href="tables/evolve/models.csv">work</a> · <a href="tables/evolve/scores.csv">scores</a></p>
+<h2 id="6-transferring-and-rewriting-an-acquired-algorithm">6. Transferring and rewriting an acquired algorithm</h2>
+<h3 id="remap-discover-both-the-source-and-the-dictionary">REMAP • discover both the source and the dictionary</h3>
+<p>In each new environment, train the same empty-start editor on 120 symbolic and 120 language examples. Keep the graphs after three and six passes from each population, including imperfect graphs. The new input has four globally permuted channels, new symbol IDs and an independent reallocation of every node in every scene. Within an environment the correspondence is stable. The learner receives the four executable histories as an unlabelled collection. It has no paired examples or dictionary.</p>
+<p>Abstract each distinct literal in each program into a variable. Try a program and permutation. Unknown equalities initially fail. If an execution gives the wrong answer, any successful extension of its current bindings must change one of the <strong>unbound comparisons it actually visited</strong>. Otherwise every decision on that same trace remains the same. Branch by binding the compared variable to the value it encountered. Enforce a partial one-to-one mapping. This first-difference argument justifies pruning under a fixed program and permutation. It does not guarantee a fit, uniqueness or correspondence across changing environments. Stop at a fit or 8,000 calls. Each selected binding is checked against the full Knotrail deployment.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Target, 24 environments</th>
+<th style="text-align: right;">2 examples</th>
+<th style="text-align: right;">4</th>
+<th style="text-align: right;">8</th>
+<th style="text-align: right;">16</th>
+<th style="text-align: right;">Empty editor at 16</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Two events</td>
+<td style="text-align: right;">990</td>
+<td style="text-align: right;">1,397</td>
+<td style="text-align: right;">1,677</td>
+<td style="text-align: right;">1,711</td>
+<td style="text-align: right;">1,417</td>
+</tr>
+<tr>
+<td>Longer combined stories</td>
+<td style="text-align: right;">1,083</td>
+<td style="text-align: right;">1,538</td>
+<td style="text-align: right;">1,634</td>
+<td style="text-align: right;"><strong>1,728</strong></td>
+<td style="text-align: right;">1,327</td>
+</tr>
+<tr>
+<td>Larger symbolic graphs</td>
+<td style="text-align: right;">1,095</td>
+<td style="text-align: right;">1,338</td>
+<td style="text-align: right;">1,153</td>
+<td style="text-align: right;"><strong>1,131</strong></td>
+<td style="text-align: right;"><strong>1,471</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>Every cell is out of 1,728. Exact binding abstains when no exact program fits, whereas a partially trained cold model still makes predictions. In the symbolic arm the number of fits fell from 22 to 16 as more observations ruled out imperfect histories. This is a real negative transfer result.</p>
+<p>At 16 examples on longer stories, a different candidate order also got 1,728. Stripping out the relevant histories, freezing the vocabulary, frequency matching and 192,000 random complete proposals each gave zero. Removing the acquired word mapping from the fitted programs gave zero. Restoring the original axes gave 72, one environment. The trace-guided search made 6,473 calls across the 24 problems and took 4.73 ms. Cold acquisition took 1.77 s. Source revisions took <strong>6.32 s</strong> across those 24 banks before any transfers. These results are compatible with amortization across multiple targets. They are not an end-to-end speed record. <a href="REMAP.md">Protocol</a> · <a href="examples/05-remap.json">binding example</a> · <a href="tables/remap/scores.csv">all arms</a></p>
+<h3 id="adapt-change-the-algorithm-after-imperfect-alignment">ADAPT • change the algorithm after imperfect alignment</h3>
+<p>Exact matches are unrealistic when the required computation changes. A second binder scores every target demonstration, expands alternatives from missed comparisons on all errors and keeps up to 32 parents per level under the same call ceiling. Choose by training hits, then smaller code and fewer bindings. Apply up to six unrestricted revisions to its best candidate. This can create new branches inside the bound program. A cold counterpart has the same revision opportunities. The optional selector pays to run both and chooses higher training hits then shorter syntax. These are 24 fresh environments with 24 target demonstrations each.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Target</th>
+<th style="text-align: right;">Exact binding</th>
+<th style="text-align: right;">Approximate before</th>
+<th style="text-align: right;">After revision</th>
+<th style="text-align: right;">Empty</th>
+<th style="text-align: right;">Choose by fit and size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Long stories</td>
+<td style="text-align: right;">1,728</td>
+<td style="text-align: right;">1,665</td>
+<td style="text-align: right;">1,728</td>
+<td style="text-align: right;">1,631</td>
+<td style="text-align: right;">1,648</td>
+</tr>
+<tr>
+<td>Longer passive construction</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">811</td>
+<td style="text-align: right;"><strong>1,713</strong></td>
+<td style="text-align: right;">1,629</td>
+<td style="text-align: right;">1,646</td>
+</tr>
+<tr>
+<td>Extra rejection at the end</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">807</td>
+<td style="text-align: right;"><strong>1,728</strong></td>
+<td style="text-align: right;">1,628</td>
+<td style="text-align: right;">1,648</td>
+</tr>
+<tr>
+<td>Larger symbolic</td>
+<td style="text-align: right;">1,296</td>
+<td style="text-align: right;">1,575</td>
+<td style="text-align: right;">1,688</td>
+<td style="text-align: right;">1,609</td>
+<td style="text-align: right;">1,699</td>
+</tr>
+<tr>
+<td>Changed internal symbolic step</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">842</td>
+<td style="text-align: right;">1,689</td>
+<td style="text-align: right;">1,674</td>
+<td style="text-align: right;">1,728</td>
+</tr>
+</tbody>
+</table></div>
+<p>All denominators are 1,728 intended references. The changed-passive arm required 30 committed edits across 24 environments versus 95 cold, with 1.46 s versus 2.94 s of target acquisition. Relative to cold, history won 13 environments and lost one, with a mean gain of 4.86 points and descriptive interval +1.35 to +8.38. On the changed symbolic rule there were three wins and three losses. The mean difference of +0.87 points has an interval from −4.48 to +6.22. A simple size preference can select the wrong successful fit. It chose history only once on the changed passive surface.</p>
+<p>In <a href="examples/06-adapt.json">the first changed-passive example</a>, the selected address lies inside the false child of instruction six, zero-based. Training moved from 11/24 to 24/24 with a single new guard. No location or replacement was supplied. In the new opaque namespace, the affected interval changed as follows.</p>
+<pre><code class="language-text">before    repeat 0 until value(here) = 4073
+after     if value(here) = 5164
+              then repeat 0 until value(here) = 4073
+              else follow 2
+</code></pre>
+<p>The full <a href="examples/06-start.txt">before</a> and <a href="examples/06-end.txt">after</a> listings retain an unbound test for zero. The held result rose from 34 to 72 of 72. Cold also obtained 72 in that example. Returning to the original convention produced 34. Across all environments, the revised graphs gave just 907/1,728 on the corresponding original stories after the passive change and 857 after the rejection change. These are return tests of a target copy. They show a lack of robust coexistence, even though the archived source graph is untouched. After changing the symbolic rule, the old-rule test fell from 1,505 to 872. The latter test can require different answers to identical inputs. It diagnoses missing context as well as destructive change.</p>
+<p><a href="ADAPT.md">Protocol</a> · <a href="tables/adapt/scores.csv">scores</a> · <a href="tables/adapt/paired.csv">paired comparisons</a></p>
+<h3 id="fuse-one-executable-in-a-population-with-no-domain-labels">FUSE • one executable in a population with no domain labels</h3>
+<p>The target now interleaves 24 stories with 24 symbolic problems, shuffled into one training set. All have four anonymous, recoded link maps. The editing policy binds the best prior to the mixed population, removes its successes <strong>only from further proposal generation</strong>, and repeats on the residual evidence up to four times. All observations constrain each actual revision. Each import can be used at any eligible interval, then revised internally. The editor starts empty, charges expanded syntax cost and has six passes. There is no explicit route, question-type flag, retrieval or vote at inference. One executable handles both kinds of inputs.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Learned graph</th>
+<th style="text-align: right;">Stories / 1,728</th>
+<th style="text-align: right;">Symbolic / 1,728</th>
+<th style="text-align: right;">Combined / 3,456</th>
+<th style="text-align: right;">Environments perfect on both</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bank</td>
+<td style="text-align: right;">1,553</td>
+<td style="text-align: right;">1,539</td>
+<td style="text-align: right;"><strong>3,092</strong></td>
+<td style="text-align: right;">7/24</td>
+</tr>
+<tr>
+<td>Shuffled word proposals</td>
+<td style="text-align: right;">1,459</td>
+<td style="text-align: right;">1,542</td>
+<td style="text-align: right;">3,001</td>
+<td style="text-align: right;">6/24</td>
+</tr>
+<tr>
+<td>Empty</td>
+<td style="text-align: right;">768</td>
+<td style="text-align: right;">1,215</td>
+<td style="text-align: right;">1,983</td>
+<td style="text-align: right;">0/24</td>
+</tr>
+</tbody>
+</table></div>
+<p>The bank won against empty in all 24 environments. The mean gain was 32.09 points, with descriptive interval +24.71 to +39.46. It fitted 1,092/1,152 training values in 77 edits, compared with 812 in 144 edits from empty. Target fit took 3.93 s versus 4.85 s and the final total expanded sizes were 1,749 versus 949 units. The shuffling control is close, with a difference of +2.63 points and interval −2.83 to +8.10. It disturbs lexical proposals only. It retains useful symbolic structure. The gain cannot be attributed entirely to the lexical tracing algorithm.</p>
+<p><strong>Causal removal.</strong> The first <a href="examples/07-fuse.json">mixed program</a> tested whether the root carried opaque value 4711. It then used one of two earlier computations. The <a href="examples/07-import-1.txt">first import</a> alone solved 24/48 training labels and the <a href="examples/07-import-2.txt">second</a> solved the remaining 24. The table shows the effect of deleting exact imported syntax from the final program and substituting identity.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>First environment</th>
+<th style="text-align: right;">Story references / 72</th>
+<th style="text-align: right;">Symbolic references / 72</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Intact</td>
+<td style="text-align: right;">72</td>
+<td style="text-align: right;">71</td>
+</tr>
+<tr>
+<td>Remove first import</td>
+<td style="text-align: right;">72</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Remove second import</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">71</td>
+</tr>
+</tbody>
+</table></div>
+<figure><figcaption><b>One graph in the first mixed environment</b><span>FUSE · seed 16250000 · exact logged root predicate</span></figcaption><div class="gate"><b>Read current value</b><em>Equals 4711?</em></div><div class="fork"><div><small>Yes · second import</small><b>Story branch</b><span>72 / 72 correct</span><span>0 after removal</span></div><div><small>No · first import</small><b>Symbolic branch</b><span>71 / 72 correct</span><span>0 after removal</span></div></div><small>Labels describe the branches after evaluation. The counts are family totals. The learner sees anonymous values. Only 2 of 24 environments show selective removals in both directions.</small></figure><p>This striking example is atypical. In a post-hoc check, both source families appeared in the candidate lists for all 24 environments. Both were still removable by exact syntax in only nine. A deletion that reduced correct references in its own family while leaving <strong>every</strong> other-family prediction unchanged occurred for a language import in eight, for a symbolic import in nine, and for both in <strong>only two</strong>. These are existence counts across possible removals. Edited imports can escape this test and chance syntax matches can enter it. No causal conclusion follows from a missing match.</p>
+<p>The original terminal boundary was also a shortcut. Appending one unrelated successor to the question root reduced story accuracy to 974/1,728. Adding that same node disconnected changed no prediction. The new edge could affect either the gate or the selected computation. <a href="FUSE.md">Protocol</a> · <a href="tables/fuse/scores.csv">scores</a> · <a href="tables/fuse/cuts.csv">all cuts</a> · <a href="analysis/removals.csv">selective effects</a></p>
+<h3 id="stress-does-training-variation-remove-the-shortcut">STRESS • does training variation remove the shortcut?</h3>
+<p>Repeat with fresh environments. For varied exposure, six training stories each have zero, one, two or three successors after the question. Keep the same intended answers. Independently damage the equally large control bank by changing every individual column use to a different column before rebinding. All the surface grammar and program sizes remain available. No target location or label about the nuisance is given to the learner. The decision to vary that particular nuisance is supplied.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Bank arm, 24 environments</th>
+<th style="text-align: right;">Plain</th>
+<th style="text-align: right;">One extra</th>
+<th style="text-align: right;">Seven extra</th>
+<th style="text-align: right;">Root renamed</th>
+<th style="text-align: right;">Seven and renamed</th>
+<th style="text-align: right;">Symbolic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fixed training</td>
+<td style="text-align: right;">1,650</td>
+<td style="text-align: right;">1,290</td>
+<td style="text-align: right;">1,290</td>
+<td style="text-align: right;">288</td>
+<td style="text-align: right;">72</td>
+<td style="text-align: right;">1,422</td>
+</tr>
+<tr>
+<td>Varied training</td>
+<td style="text-align: right;">1,602</td>
+<td style="text-align: right;">1,602</td>
+<td style="text-align: right;">1,602</td>
+<td style="text-align: right;"><strong>245</strong></td>
+<td style="text-align: right;">245</td>
+<td style="text-align: right;">1,412</td>
+</tr>
+</tbody>
+</table></div>
+<figure><figcaption><b>A learned invariance has a boundary</b><span>Varied training · 1,728 controlled story queries</span></figcaption><div class="bars"><span>Usual input</span><div><i style="width:92.7083%;background:#006b61"></i></div><strong>1,602</strong></div><div class="bars"><span>Seven extra nodes</span><div><i style="width:92.7083%;background:#006b61"></i></div><strong>1,602</strong></div><div class="bars"><span>Root token renamed</span><div><i style="width:14.1782%;background:#a24c25"></i></div><strong>245</strong></div><small>Changing the marker leaves the query at the same address and preserves all edges.</small></figure><p>Every denominator is 1,728. With varied training, <strong>all 1,728 predicted addresses</strong>, including mistaken ones, were stable under seven additional nodes. The change in the seven-node penalty was +20.83 points on average, driven by five of 24 environments. The plain score fell by 48. Renaming the root harmed 21 varied environments. The acquisition policy learned to work around one nuisance and retained a different shortcut. Fixed-exposure damaged history scored only 651 story and 1,061 symbolic references, close to 629 and 1,069 starting empty. The utility of intact executable relationships survives a stronger control than lexical shuffling.</p>
+<p><a href="STRESS.md">Protocol</a> · <a href="tables/stress/scores.csv">scores</a> · <a href="analysis/stability.csv">prediction stability</a> · <a href="examples/08-stress.json">first environment</a></p>
+<h2 id="7-is-earlier-experience-buying-more-than-extra-compute">7. Is earlier experience buying more than extra compute?</h2>
+<p>These two additional qualifications used the unchanged executable from STRESS with new inputs and independent seed ranges. The questions, budgets and scoring rules were recorded before scoring their populations. No new operation was fitted to any preceding evaluation.</p>
+<h3 id="budget-challenge-the-comparison-with-longer-searches">BUDGET • challenge the comparison with longer searches</h3>
+<p>The same source programs and 48 mixed demonstrations per environment were used in each comparison. Before scoring the held tests, vary the revision allowance and maximum number of residual proposals. A maximum of four does not require all four to be proposed or used. Each of 24 environments has 72 new cases per family. Target time is measured for the entire arm, including binding if used, across the 24 environments. It excludes the cost of creating the source histories.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th style="text-align: right;">Passes</th>
+<th style="text-align: right;">Imports allowed</th>
+<th style="text-align: right;">Train / 1,152</th>
+<th style="text-align: right;">Stories / 1,728</th>
+<th style="text-align: right;">Symbolic / 1,728</th>
+<th style="text-align: right;">Both / 3,456</th>
+<th style="text-align: right;">Target time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">320</td>
+<td style="text-align: right;">151</td>
+<td style="text-align: right;">463</td>
+<td style="text-align: right;">614</td>
+<td style="text-align: right;">1.03 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">807</td>
+<td style="text-align: right;">1,070</td>
+<td style="text-align: right;">1,155</td>
+<td style="text-align: right;">2,225</td>
+<td style="text-align: right;">1.90 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">777</td>
+<td style="text-align: right;">959</td>
+<td style="text-align: right;">851</td>
+<td style="text-align: right;">1,810</td>
+<td style="text-align: right;">4.32 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1,049</td>
+<td style="text-align: right;">1,465</td>
+<td style="text-align: right;">1,364</td>
+<td style="text-align: right;"><strong>2,829</strong></td>
+<td style="text-align: right;">5.03 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">953</td>
+<td style="text-align: right;">984</td>
+<td style="text-align: right;">898</td>
+<td style="text-align: right;">1,882</td>
+<td style="text-align: right;">9.92 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1,058</td>
+<td style="text-align: right;">1,092</td>
+<td style="text-align: right;">1,316</td>
+<td style="text-align: right;">2,408</td>
+<td style="text-align: right;">9.75 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1,114</td>
+<td style="text-align: right;">1,434</td>
+<td style="text-align: right;">1,378</td>
+<td style="text-align: right;">2,812</td>
+<td style="text-align: right;">7.88 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1,115</td>
+<td style="text-align: right;">1,464</td>
+<td style="text-align: right;">1,360</td>
+<td style="text-align: right;">2,824</td>
+<td style="text-align: right;">8.07 s</td>
+</tr>
+</tbody>
+</table></div>
+<p>History at six passes beat empty at twelve in <strong>23 of 24</strong> environments. The mean gain was 27.40 points, with descriptive interval +18.98 to +35.85. The two treatments examined 8.79 million versus 19.46 million candidate replacements and 1.48 million versus 10.57 million guard checks. The source bank added 6.11 s of revision work to the six-pass arm. Charging these times once gives 11.15 s before assessment, above 9.92 s. At equal six-pass limits history took longer on this population. A speed advantage depends on reuse and on the competing search policy.</p>
+<p>The extra passes with history increased training hits from 1,049 to 1,115 and reduced held references from 2,829 to 2,824. There is little evidence for four imports over two in this setup. At twelve passes with one import, five scans hit the check cap. The number of imported programs and the opportunity to reuse them matter separately from how long search continues. <a href="BUDGET.md">Protocol</a> · <a href="tables/budget/scores.csv">cost and accuracy</a> · <a href="tables/budget/seeds.csv">all seeds</a></p>
+<h3 id="dose-compare-different-target-sample-counts-on-the-same-cases">DOSE • compare different target sample counts on the same cases</h3>
+<p>For 16 new environments, take nested training prefixes of two fixed 120-scene streams and shuffle the pooled observations. There are six revision passes. At every prefix score only the same final 72 scenes per family. The saved evaluation files include all observations after the prefix. The aggregation verifies the Rust totals and then counts correct references on this fixed tail. Substantial variation in the bank result across replications, even at the same exposure, makes same-seed contrasts important.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th style="text-align: right;">Labels per family</th>
+<th style="text-align: right;">Bank / 2,304</th>
+<th style="text-align: right;">Empty / 2,304</th>
+<th style="text-align: right;">Bank on boundary probe / 1,152</th>
+<th style="text-align: right;">Fits all training labels, bank / 16</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">897</td>
+<td style="text-align: right;">174</td>
+<td style="text-align: right;">295</td>
+<td style="text-align: right;">16</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1,701</td>
+<td style="text-align: right;">266</td>
+<td style="text-align: right;">714</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;"><strong>1,885</strong></td>
+<td style="text-align: right;">1,038</td>
+<td style="text-align: right;">803</td>
+<td style="text-align: right;">14</td>
+</tr>
+<tr>
+<td style="text-align: right;">16</td>
+<td style="text-align: right;">2,012</td>
+<td style="text-align: right;">1,199</td>
+<td style="text-align: right;">819</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">2,028</td>
+<td style="text-align: right;">1,331</td>
+<td style="text-align: right;">586</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">2,007</td>
+<td style="text-align: right;"><strong>1,360</strong></td>
+<td style="text-align: right;">429</td>
+<td style="text-align: right;">11</td>
+</tr>
+</tbody>
+</table></div>
+<figure><figcaption><b>Do prior programs reduce target supervision?</b><span>Intended reference accuracy · same 2,304 held cases at each exposure</span></figcaption><svg role="img" aria-label="Accuracy curves with six revision passes. With sixteen target labels prior programs score 81.8 percent. The empty learner at ninety-six scores 59 percent." viewBox="0 0 740 340" xmlns="http://www.w3.org/2000/svg"><line x1="62" y1="275.0" x2="613" y2="275.0" stroke="#d8e2df"/><text x="49" y="280.0" text-anchor="end">0%</text><line x1="62" y1="213.75" x2="613" y2="213.75" stroke="#d8e2df"/><text x="49" y="218.75" text-anchor="end">25%</text><line x1="62" y1="152.5" x2="613" y2="152.5" stroke="#d8e2df"/><text x="49" y="157.5" text-anchor="end">50%</text><line x1="62" y1="91.25" x2="613" y2="91.25" stroke="#d8e2df"/><text x="49" y="96.25" text-anchor="end">75%</text><line x1="62" y1="30.0" x2="613" y2="30.0" stroke="#d8e2df"/><text x="49" y="35.0" text-anchor="end">100%</text><text x="64.0" y="300" text-anchor="middle">4</text><text x="180.6857962122594" y="300" text-anchor="middle">8</text><text x="297.3715924245188" y="300" text-anchor="middle">16</text><text x="414.0573886367781" y="300" text-anchor="middle">32</text><text x="482.3142037877406" y="300" text-anchor="middle">48</text><text x="599.0" y="300" text-anchor="middle">96</text><text x="340" y="330" text-anchor="middle">Target examples across both families · log scale</text><polyline fill="none" stroke="#006b61" stroke-width="3" points="64.0,179.6 180.7,94.1 297.4,74.6 414.1,61.1 482.3,59.3 599.0,61.6"/><circle cx="64.0" cy="179.61588541666666" r="5" fill="#006b61"/><text x="64.0" y="167.61588541666666" text-anchor="middle" style="fill:#006b61">38.9</text><circle cx="180.6857962122594" cy="94.12109375" r="5" fill="#006b61"/><text x="180.6857962122594" y="82.12109375" text-anchor="middle" style="fill:#006b61">73.8</text><circle cx="297.3715924245188" cy="74.55512152777777" r="5" fill="#006b61"/><text x="297.3715924245188" y="62.55512152777777" text-anchor="middle" style="fill:#006b61">81.8</text><circle cx="414.0573886367781" cy="61.05034722222223" r="5" fill="#006b61"/><text x="414.0573886367781" y="49.05034722222223" text-anchor="middle" style="fill:#006b61">87.3</text><circle cx="482.3142037877406" cy="59.348958333333314" r="5" fill="#006b61"/><text x="482.3142037877406" y="47.348958333333314" text-anchor="middle" style="fill:#006b61">88.0</text><circle cx="599.0" cy="61.58203125" r="5" fill="#006b61"/><text x="599.0" y="49.58203125" text-anchor="middle" style="fill:#006b61">87.1</text><text x="618" y="63.58203125" style="fill:#006b61;font-weight:bold">With prior<tspan x="618" dy="18">programs</tspan></text><polyline fill="none" stroke="#97461f" stroke-width="3" points="64.0,256.5 180.7,246.7 297.4,164.6 414.1,147.5 482.3,133.5 599.0,130.4"/><rect x="60.0" y="252.49739583333331" width="8" height="8" fill="#97461f"/><text x="64.0" y="244.49739583333331" text-anchor="middle" style="fill:#97461f">7.6</text><rect x="176.6857962122594" y="242.71440972222223" width="8" height="8" fill="#97461f"/><text x="180.6857962122594" y="234.71440972222223" text-anchor="middle" style="fill:#97461f">11.5</text><rect x="293.3715924245188" y="160.62239583333334" width="8" height="8" fill="#97461f"/><text x="297.3715924245188" y="152.62239583333334" text-anchor="middle" style="fill:#97461f">45.1</text><rect x="410.0573886367781" y="143.50217013888889" width="8" height="8" fill="#97461f"/><text x="414.0573886367781" y="135.50217013888889" text-anchor="middle" style="fill:#97461f">52.0</text><rect x="478.3142037877406" y="129.46571180555557" width="8" height="8" fill="#97461f"/><text x="482.3142037877406" y="121.46571180555557" text-anchor="middle" style="fill:#97461f">57.8</text><rect x="595.0" y="126.38194444444443" width="8" height="8" fill="#97461f"/><text x="599.0" y="118.38194444444443" text-anchor="middle" style="fill:#97461f">59.0</text><text x="618" y="132.38194444444443" style="fill:#97461f;font-weight:bold">From empty<tspan x="618" dy="18"></tspan></text></svg><small>Each prior bank costs 240 source demonstrations. The advantage is local to the new population.</small></figure><p>At eight labels per family with history, accuracy was <strong>81.8%</strong>, versus <strong>59.0%</strong> starting empty with 48 per family. Fifteen environments improved and one tied. The paired gain of 22.79 points has a descriptive interval of +15.04 to +30.53. The bank used 16 target demonstrations against 96, but had already consumed 240 source demonstrations per environment. Counting them once yields 256 versus 96 examples. This is sample efficiency in the new situation. It does not show better lifetime data efficiency.</p>
+<p>Two observations per family gave perfect training fits with history but only <strong>38.9%</strong> on the common tail. More examples did not reliably improve the boundary probe. The probe fell from 819 correct at 16 examples per family to 429 at 48. More same-convention data can select a brittle rule with high support. There is no evidence here that simply extending training will eliminate incidental cues. <a href="DOSE.md">Protocol</a> · <a href="tables/dose/scores.csv">curves</a> · <a href="tables/dose/paired.csv">paired outcomes</a></p>
+<h2 id="8-what-survived-ordinary-english">8. What survived ordinary English?</h2>
+<p>Two experiments used unfiltered next words from the supplied local Gutenberg editions, one with lexical outputs and one with the recursive editor. Tokens are lowercase alphabetic runs without the Gutenberg wrappers. A window contains the preceding 24 tokens, including already observed words at preceding evaluation positions. No future token or prediction from another system is an input. A repeated surface occurrence is available only through the fixed stream adapter. Earlier researchers used these books. Training spans can overlap older training data. Evaluation uses other documented offsets. These are contiguous text samples from three books, not a general language benchmark.</p>
+<h3 id="prose-conditional-read-lists-with-learned-vocabulary-outputs">PROSE • conditional read lists with learned vocabulary outputs</h3>
+<p>Train on 32,768 consecutive Austen targets beginning at offset 2,400. Permit 24 clauses and 48 frequent training labels as candidate constants. The fitted list got 2,541 training hits. Only one output clause read a local position, using previous equal followed by right. Conditions can themselves use the occurrence graph. Other clauses could emit learned word constants. The table records correct next words on every target.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Text and offset</th>
+<th style="text-align: right;">Model</th>
+<th style="text-align: right;">Erase equal links</th>
+<th style="text-align: right;">Unigram</th>
+<th style="text-align: right;">Backed-off trigram</th>
+<th style="text-align: right;">Local emissions correct / made</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Austen 80,000 · 4,096 words</td>
+<td style="text-align: right;">307</td>
+<td style="text-align: right;">297</td>
+<td style="text-align: right;">196</td>
+<td style="text-align: right;"><strong>445</strong></td>
+<td style="text-align: right;">25 / 499</td>
+</tr>
+<tr>
+<td>Melville 206,000 · 8,192</td>
+<td style="text-align: right;"><strong>641</strong></td>
+<td style="text-align: right;">610</td>
+<td style="text-align: right;">595</td>
+<td style="text-align: right;">529</td>
+<td style="text-align: right;">83 / 1,238</td>
+</tr>
+<tr>
+<td>Shelley 72,600 · 2,048</td>
+<td style="text-align: right;"><strong>150</strong></td>
+<td style="text-align: right;">150</td>
+<td style="text-align: right;">87</td>
+<td style="text-align: right;">144</td>
+<td style="text-align: right;">10 / 224</td>
+</tr>
+</tbody>
+</table></div>
+<p>Austen fell well short of the trigram. On that same section, removing equality from training gave 303, restricting outputs to references gave 97 and shuffling training labels gave 186. In Melville the smallest 8,192-position fit actually got 667, more than the larger fit. Removing equal edges changed 1,197 Melville predictions but only 31 net hits. A net improvement on a book can come largely from frequent words. It does not demonstrate role induction or consistent scaling. <a href="PROSE.md">Protocol</a> · <a href="tables/prose/clauses.csv">clauses</a> · <a href="tables/prose/scores.csv">scores</a></p>
+<h3 id="read-the-same-recursive-editor-with-no-lexical-output">READ • the same recursive editor with no lexical output</h3>
+<p>This is the stricter cross-domain test. Fit on each of four Austen stretches, 16 packets of 120 consecutive positions each. Up to six revisions per packet use exactly the mixed study's engine. A model may reuse programs acquired on earlier packets. A separate 512-word development section chooses one graph for deployment. Shuffled training targets also get that legitimate selection signal. No n-gram or other conventional fallback participates in generation. The following are <strong>mean correct counts</strong> across the four fits against the same held positions. Fractional counts reflect this averaging.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Held words and offset</th>
+<th style="text-align: right;">Empty</th>
+<th style="text-align: right;">Earlier programs</th>
+<th style="text-align: right;">Shuffled</th>
+<th style="text-align: right;">Local mode</th>
+<th style="text-align: right;">Unigram</th>
+<th style="text-align: right;">Trigram</th>
+<th style="text-align: right;">Reachable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Austen 67,900 · 2,944</td>
+<td style="text-align: right;">69.5</td>
+<td style="text-align: right;">75.75</td>
+<td style="text-align: right;">59.25</td>
+<td style="text-align: right;">73.5</td>
+<td style="text-align: right;">108.5</td>
+<td style="text-align: right;">181.75</td>
+<td style="text-align: right;">590</td>
+</tr>
+<tr>
+<td>Melville 111,200 · 4,096</td>
+<td style="text-align: right;">176.5</td>
+<td style="text-align: right;">175.25</td>
+<td style="text-align: right;">150.75</td>
+<td style="text-align: right;">242.75</td>
+<td style="text-align: right;">290</td>
+<td style="text-align: right;">277.75</td>
+<td style="text-align: right;">818</td>
+</tr>
+<tr>
+<td>Shelley 18,800 · 4,096</td>
+<td style="text-align: right;">121.25</td>
+<td style="text-align: right;">126.75</td>
+<td style="text-align: right;">106.5</td>
+<td style="text-align: right;">162</td>
+<td style="text-align: right;">205.75</td>
+<td style="text-align: right;">255.75</td>
+<td style="text-align: right;">859</td>
+</tr>
+</tbody>
+</table></div>
+<p>The best possible pure address read here is limited to roughly 20% of targets. Even within that ceiling the recursive editor captures only a small fraction. On Melville, the history model averaged 14 hits on the 77 reachable targets unseen during training and validation. Erasing equality links reduced all-word hits from 175.25 to 91.5. It really uses occurrence structure and is still behind unigram on all three texts. Gains from earlier programs over independent fits are small and inconsistent. The supplied repeated-word relation is doing substantial work. This is negative evidence for the present learner as a general mechanism for ordinary word prediction.</p>
+<p><a href="READ.md">Protocol</a> · <a href="tables/read/blocks.csv">per-block results</a> · <a href="tables/read/scores.csv">reference outcomes</a> · <a href="tables/read/base.csv">baselines</a></p>
+<h2 id="9-cost-scaling-and-independent-verification">9. Cost, scaling and independent verification</h2>
+<h3 id="what-was-measured">What was measured</h3>
+<p>The host was Apple silicon running Darwin 27.0.0, Rust 1.98.0 and Python 3.12.2. Each fit and assessment is a bounded, single-process Rust invocation. Some independent processes overlapped on a shared machine. The following numbers are measured process wall time, not a promise of throughput. Fit includes all baselines, interventions and acquisition controls in that study. Assessment includes constructing test graphs and any assessment-only controls. MiB is the greater peak resident set of the first two processes, measured with Darwin wait4. Fit files are JSON experiment records, including statistics, training trajectories, multiple arms and evidence. These file sizes are <strong>not</strong> compressed model sizes. The program-size and graph-node columns in the linked tables are more informative about the executable.</p>
+<p>Across the first fit and assessment of all qualifications, the 21 jobs in each stage used 702.16 and 147.86 summed wall seconds respectively, 552.70 and 117.28 user CPU seconds, and wrote 45,448,719 and 38,988,969 bytes. Peak first-fit memory was 407.3 MiB in JOINT-002. Replaying the sealed models and repeating their original fits took another 155.03 and 640.38 summed wall seconds. Repeated study arms and source reacquisitions count in these totals. They exclude compilation, development, reporting and the additional clean rebuild. Job overlap means the sum is not elapsed research time.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Study and protocol</th>
+<th style="text-align: right;">Input rows</th>
+<th style="text-align: right;">Fit s</th>
+<th style="text-align: right;">Test s</th>
+<th style="text-align: right;">Peak MiB</th>
+<th style="text-align: right;">Fit KiB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="LOCATE.md">LOCATE + EDIT</a></td>
+<td style="text-align: right;"><a href="runs/locate/repairs.spec">336</a></td>
+<td style="text-align: right;">6.72</td>
+<td style="text-align: right;">0.96</td>
+<td style="text-align: right;">11.8</td>
+<td style="text-align: right;">1,227</td>
+</tr>
+<tr>
+<td><a href="META.md">META</a></td>
+<td style="text-align: right;"><a href="runs/meta/patterns.spec">32</a></td>
+<td style="text-align: right;">61.29</td>
+<td style="text-align: right;">3.48</td>
+<td style="text-align: right;">246.5</td>
+<td style="text-align: right;">11,726</td>
+</tr>
+<tr>
+<td><a href="SCALE.md">JOINT-002</a></td>
+<td style="text-align: right;"><a href="runs/scale/joint.spec">414</a></td>
+<td style="text-align: right;">6.79</td>
+<td style="text-align: right;">1.07</td>
+<td style="text-align: right;">407.3</td>
+<td style="text-align: right;">797</td>
+</tr>
+<tr>
+<td><a href="BIND.md">BIND</a></td>
+<td style="text-align: right;"><a href="runs/bind/incidence.spec">72</a></td>
+<td style="text-align: right;">5.42</td>
+<td style="text-align: right;">11.87</td>
+<td style="text-align: right;">34.1</td>
+<td style="text-align: right;">1,374</td>
+</tr>
+<tr>
+<td><a href="WEAVE.md">WEAVE</a></td>
+<td style="text-align: right;"><a href="runs/weave/unlabelled.spec">60</a></td>
+<td style="text-align: right;">8.91</td>
+<td style="text-align: right;">9.56</td>
+<td style="text-align: right;">134.6</td>
+<td style="text-align: right;">654</td>
+</tr>
+<tr>
+<td><a href="REIFY.md">REIFY</a></td>
+<td style="text-align: right;"><a href="runs/reify/return.spec">48</a></td>
+<td style="text-align: right;">5.94</td>
+<td style="text-align: right;">1.79</td>
+<td style="text-align: right;">29.7</td>
+<td style="text-align: right;">2,059</td>
+</tr>
+<tr>
+<td><a href="GROW.md">GROW-002</a></td>
+<td style="text-align: right;"><a href="runs/grow/academy.spec">24</a></td>
+<td style="text-align: right;">13.22</td>
+<td style="text-align: right;">5.04</td>
+<td style="text-align: right;">30.2</td>
+<td style="text-align: right;">9,924</td>
+</tr>
+<tr>
+<td><a href="SPLICE.md">SPLICE</a></td>
+<td style="text-align: right;"><a href="runs/splice/interval.spec">16</a></td>
+<td style="text-align: right;">124.62</td>
+<td style="text-align: right;">0.94</td>
+<td style="text-align: right;">25.9</td>
+<td style="text-align: right;">1,011</td>
+</tr>
+<tr>
+<td><a href="TRANSFER.md">TRANSFER-002</a></td>
+<td style="text-align: right;"><a href="runs/transfer/twins.spec">40</a></td>
+<td style="text-align: right;">22.85</td>
+<td style="text-align: right;">6.20</td>
+<td style="text-align: right;">17.4</td>
+<td style="text-align: right;">5,371</td>
+</tr>
+<tr>
+<td><a href="LANG.md">LANG-002</a></td>
+<td style="text-align: right;"><a href="runs/lang/stories.spec">48</a></td>
+<td style="text-align: right;">0.91</td>
+<td style="text-align: right;">6.33</td>
+<td style="text-align: right;">17.3</td>
+<td style="text-align: right;">201</td>
+</tr>
+<tr>
+<td><a href="HINGE.md">HINGE</a></td>
+<td style="text-align: right;"><a href="runs/hinge/wires.spec">48</a></td>
+<td style="text-align: right;">60.70</td>
+<td style="text-align: right;">2.36</td>
+<td style="text-align: right;">83.6</td>
+<td style="text-align: right;">97</td>
+</tr>
+<tr>
+<td><a href="ITERATE.md">ITERATE</a></td>
+<td style="text-align: right;"><a href="runs/iterate/length.spec">20</a></td>
+<td style="text-align: right;">8.78</td>
+<td style="text-align: right;">5.03</td>
+<td style="text-align: right;">209.0</td>
+<td style="text-align: right;">104</td>
+</tr>
+<tr>
+<td><a href="EVOLVE.md">EVOLVE</a></td>
+<td style="text-align: right;"><a href="runs/evolve/tape.spec">40</a></td>
+<td style="text-align: right;">93.69</td>
+<td style="text-align: right;">25.23</td>
+<td style="text-align: right;">162.9</td>
+<td style="text-align: right;">833</td>
+</tr>
+<tr>
+<td><a href="REMAP.md">REMAP</a></td>
+<td style="text-align: right;"><a href="runs/remap/recode.spec">24</a></td>
+<td style="text-align: right;">11.01</td>
+<td style="text-align: right;">4.85</td>
+<td style="text-align: right;">157.4</td>
+<td style="text-align: right;">580</td>
+</tr>
+<tr>
+<td><a href="ADAPT.md">ADAPT</a></td>
+<td style="text-align: right;"><a href="runs/adapt/adapt.spec">24</a></td>
+<td style="text-align: right;">25.67</td>
+<td style="text-align: right;">2.35</td>
+<td style="text-align: right;">145.5</td>
+<td style="text-align: right;">633</td>
+</tr>
+<tr>
+<td><a href="FUSE.md">FUSE</a></td>
+<td style="text-align: right;"><a href="runs/fuse/fuse.spec">24</a></td>
+<td style="text-align: right;">21.56</td>
+<td style="text-align: right;">4.83</td>
+<td style="text-align: right;">139.3</td>
+<td style="text-align: right;">492</td>
+</tr>
+<tr>
+<td><a href="STRESS.md">STRESS</a></td>
+<td style="text-align: right;"><a href="runs/stress/challenge.spec">24</a></td>
+<td style="text-align: right;">33.00</td>
+<td style="text-align: right;">2.44</td>
+<td style="text-align: right;">142.1</td>
+<td style="text-align: right;">808</td>
+</tr>
+<tr>
+<td><a href="BUDGET.md">BUDGET</a></td>
+<td style="text-align: right;"><a href="runs/budget/allowance.spec">120</a></td>
+<td style="text-align: right;">78.96</td>
+<td style="text-align: right;">9.61</td>
+<td style="text-align: right;">157.6</td>
+<td style="text-align: right;">1,812</td>
+</tr>
+<tr>
+<td><a href="DOSE.md">DOSE</a></td>
+<td style="text-align: right;"><a href="runs/dose/labels.spec">96</a></td>
+<td style="text-align: right;">81.45</td>
+<td style="text-align: right;">28.75</td>
+<td style="text-align: right;">348.1</td>
+<td style="text-align: right;">1,371</td>
+</tr>
+<tr>
+<td><a href="PROSE.md">PROSE</a></td>
+<td style="text-align: right;"><a href="runs/prose/words.spec">7</a></td>
+<td style="text-align: right;">5.58</td>
+<td style="text-align: right;">4.07</td>
+<td style="text-align: right;">139.2</td>
+<td style="text-align: right;">2,647</td>
+</tr>
+<tr>
+<td><a href="READ.md">READ</a></td>
+<td style="text-align: right;"><a href="runs/read/read.spec">4</a></td>
+<td style="text-align: right;">25.08</td>
+<td style="text-align: right;">11.08</td>
+<td style="text-align: right;">44.8</td>
+<td style="text-align: right;">663</td>
+</tr>
+</tbody>
+</table></div>
+<p>The dominant bottleneck changes with the task. With many programs sharing exactly the same effect, distinguishing later histories costs more than storing a compressed frontier. With many distinct effects, enumerating the frontier dominates. With a nested editor, each candidate prefix, interval, guard and possible continuation multiplies the work. The recursive experiments are limited to 128 simultaneous rows and the incidence join to bounded address masks. Repeating 120-word packets does not demonstrate a scalable optimizer over an entire corpus. The measurements are strongest for locating wasted work. They cannot predict costs at foundation-model scale.</p>
+<h3 id="verification-trail">Verification trail</h3>
+<ol>
+<li>Each snapshot contains its own Rust sources, configuration, archived executable, plan, protocol and SHA-256 digests. Every qualification has separate original fit, held assessment, replay and retraining receipts. No held response is used in the fit invocation. The fixtures and held outcomes are reproducible from the published seeds.</li>
+<li>The <a href="receipts/cold-build.log">cold build</a> used a fresh extraction of a compressed source snapshot with a new Cargo home and target directory, offline vendored dependencies, formatting, lint with warnings as errors and 14 tests. It includes property checks against flat enumeration, failure domains, loop termination, aliasing, control-flow replay and exact small-dictionary binding.</li>
+<li>All 40 active source files, 389 Knotrail files and 1,136 dependency files matched the first extracted snapshot. All 1,845 files in its 42 run directories also matched. The two later budget and sample controls and their development runs reused that frozen executable source. Each has its own input and execution record. <a href="receipts/snapshot-identity.txt">Identity check</a> · <a href="prior/pins.txt">source pins</a></li>
+<li>The newly built executable refitted and reassessed all <strong>1,521 configuration rows</strong>, including repeated configurations and baselines. Both normalized records matched in every case. Only fields named <code>us</code> or ending in <code>_us</code> are excluded. The clean repeat took 550.406 summed process seconds. The original 19 studies ran from the extracted snapshot. The two supplements ran against the sealed additional input files with the same clean executable. This is independent rebuilding and rerunning on the same machine, not an independent implementation of the learner. <a href="receipts/confirmation.txt">Receipt</a> · <a href="receipts/refit.jsonl">original set</a> · <a href="receipts/refit-extra.jsonl">budget</a> · <a href="receipts/refit-dose.jsonl">sample sizes</a></li>
+<li>All 46 configuration planners regenerated the sealed inputs, and all 67 qualification CSV files were regenerated byte-for-byte. The extra analyses in <code>analysis/</code> are post-hoc descriptive checks. The final bundle includes its own manifest. <a href="receipts/plans.txt">Plans</a> · <a href="receipts/tables.txt">tables</a> · <a href="receipts/costs.csv">process costs</a></li>
+</ol>
+<h3 id="reproduction">Reproduction</h3>
+<p>Extract the archive, enter its root and use Python 3.12 with modern Rust and Cargo. Full details and one-row alternatives are in the <a href="README.md">offline runbook</a>. The following runs are local. No model registry, network or production checkout is required.</p>
+<pre><code class="language-sh">python3 verify_bundle.py
+python3 check_plans.py
+python3 check_tables.py
+python3 check_refits.py
+build_log=$(mktemp)
+sh cold_build.sh &gt; &quot;$build_log&quot;
+exe=$(tail -1 &quot;$build_log&quot;)
+python3 reproduce.py --exe &quot;$exe&quot; locate/repairs:1 evolve/tape:1 fuse/fuse:1
+proof=$(mktemp)
+python3 confirm_all.py --exe &quot;$exe&quot; &gt; &quot;$proof&quot;
+python3 check_refits.py &quot;$proof&quot;
+</code></pre>
+<p>The report's hyperlinks resolve relative to the extracted root. The HTML includes the analysis, tables and visual summaries directly and works without an internet connection. The machine-readable evidence is alongside it. Browser scripts and a web server are unnecessary.</p>
+<h2 id="10-decisions-for-qlm-and-knotrail">10. Decisions for QLM and Knotrail</h2>
+<h3 id="thirteen-questions-answered">Thirteen questions answered</h3>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Assessment from this run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Can it locate the problem?</td>
+<td><strong>Sometimes.</strong> Feasibility improves ranking and preserves all 217 observable single sites. Only 77 were unique. Multiple faults can defeat the screen.</td>
+</tr>
+<tr>
+<td>2. Can it discover how to edit?</td>
+<td><strong>Within a supplied grammar.</strong> It can independently replace a source, branch, compose a path or install an iteration. No evidence of inventing the grammar.</td>
+</tr>
+<tr>
+<td>3. Can it ignore physical representation?</td>
+<td><strong>Conditionally.</strong> Reordering, relocation and global recoding are tractable with variation and invariant structure. Erased cues, triangles and new lexical markers defeat it.</td>
+</tr>
+<tr>
+<td>4. Can it select relevant prior experience?</td>
+<td><strong>Yes when distinguishable.</strong> Unknown source and alignment can be recovered. Identical evidence limits identification. A poor bank can cause abstention or wrong commitments.</td>
+</tr>
+<tr>
+<td>5. Can it create reusable operations?</td>
+<td><strong>Yes as executable compositions.</strong> Earlier learned graphs become actions or predicates. Conversion to an action or predicate is supplied. There is no expansion of the underlying computable operation set.</td>
+</tr>
+<tr>
+<td>6. Does knowledge accelerate learning?</td>
+<td><strong>On related problems.</strong> It reduced target observations and work in some regimes and hurt unrelated search. Prior acquisition and lookups cost real time.</td>
+</tr>
+<tr>
+<td>7. Can it learn an editing strategy?</td>
+<td><strong>Narrowly.</strong> It acquired contextual frequencies over captured substitutions, generalizing to deeper trees. The estimator and context coordinates are fixed. Rotation reversed the advantage.</td>
+</tr>
+<tr>
+<td>8. Can one mechanism span domains?</td>
+<td><strong>Yes within this substrate.</strong> One editor handles anonymous graphs and surface tokens. One learned graph handled a mixed stream, with frequent dependence on incidental cues. Arithmetic was not independently qualified.</td>
+</tr>
+<tr>
+<td>9. Does it learn from language?</td>
+<td><strong>Controlled extraction, yes.</strong> Ordinary text supplied some usable reference evidence. The recursive method lost to unigram on each book. No competitive language result.</td>
+</tr>
+<tr>
+<td>10. What remains supplied?</td>
+<td>The observation adapter, primitive maps, equality, root, episode boundaries, responses, grammar, conditional and loop machinery, exposure schedule, costs, caps, branch search, replay rule and the assumption of stable populations.</td>
+</tr>
+<tr>
+<td>11. What dominates?</td>
+<td>Discovering and checking alternatives. Frontiers grow combinatorially. Materializing candidate maps and revisiting all interval contexts can cost more than scoring or deploying the winner.</td>
+</tr>
+<tr>
+<td>12. Smallest credible architecture?</td>
+<td>An occurrence graph, executable partial reference operations, conditional composition and bounded traversal, a revision record with replayable witnesses, and an independent policy for proposing and retaining alternatives. This is a supported design hypothesis, without a minimality proof.</td>
+</tr>
+<tr>
+<td>13. Implement and train?</td>
+<td><strong>Proceed with an isolated shared-contract prototype and small diagnostic runs. Defer production integration and large training.</strong> No checkpoint, release or promotion is proposed.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="engineering-recommendations">Engineering recommendations</h3>
+<p><strong>QLM should own learning.</strong> Use one immutable, addressable expression graph for learned operations, with per-use occurrence IDs, separate revisions of working state and reproducible provenance. Begin with reference composition, definedness, comparison, selection and a bounded traversal with unresolved results. Reuse the existing common Address, program execution and selection contracts. Preserve dependencies of actual and alternative reads. Store edits as references to the prior expression, operand captures, new expression, witness set and rollback target. Retain evidence separately for value correctness and identity correctness. Never turn an exact training tie into permanent referential equivalence.</p>
+<p>The initial prototype should run the archived examples through QLM's shared executor and reproduce outputs, pending results, branch isolation and counterfactual effects. Require deterministic replay and lossless rollback before accepting any performance optimization. Carry the usual architecture, information loss, causal, hidden dependency and resource reviews through integration. Retire the experimental lowering and scalar proposal interpreter once shared execution and traced interventions achieve parity. This research adds no alternate production path. A fitted program library should be a bounded part of model data with provenance and version references. Begin by measuring the cost of an import before expanding every historical program at every site.</p>
+<p><strong>Knotrail should remain domain neutral.</strong> Existing ordered graphs, compute sessions and interventions were sufficient for the trials. No production defect or urgent missing primitive was established. First map the following demands to existing APIs. Where gaps are demonstrated, prioritize batched, occurrence-scoped speculative edits with exact restoration of values and dependency provenance, reusable demand and inverse-image indexes invalidated by revision, and a way to retain distinct witnesses while sharing equivalent execution results. Include unresolved loop exits, cancellation and counters for invalidation, live bytes and nodes rerun. The evidence supports incremental interventions. It does not justify moving search policy or semantic templates into Knotrail.</p>
+<p><strong>LARQL remains an independent comparator.</strong> Share paired tasks and protocols for outcome-preserving implementation changes, intervening on the weakest cue and selective subgraph removals. Keep all extracted neural features and target distributions outside QLM training. The graph research can borrow the falsification method without importing the answer.</p>
+<h3 id="next-research-programme-in-order">Next research programme, in order</h3>
+<ol>
+<li><strong>Learn which distinctions to reopen.</strong> Keep several equally fitting programs whose predictions diverge under candidate continuations. Compare delayed commitment to the first minimum and to random retention under identical peak bytes. Feed ordinary subsequent observations without requesting teacher answers. Require both changed and original stories in random alternation, including cases where the old and new conventions are distinguishable and identical-input contradictions where they are not. Measure time to recover and regressions on all prior regimes.</li>
+<li><strong>Learn where to spend search.</strong> Learn a conditional ranking from error traces, surviving demands and past repairs, deliberately withholding the true context coordinates. Test novel grammars and multiple simultaneous faults. Compare at matched wall time and peak memory with direct cost search, feasibility alone, marginal counts and a same-size irrelevant library. The goal is to reduce full-table construction as well as candidate checks.</li>
+<li><strong>Make sharing reversible.</strong> Test equivalences that remain valid for different delays before a distinguishing read. Charge the complete witness index, including parent edges, and measure the cost to split after delayed evidence. Require exact replay against unshared evaluation. Compare the cost of demand repair with reconstruction from scratch.</li>
+<li><strong>Attack the routing shortcut.</strong> Train without perfectly aligned lexical marks or graph boundaries. Hold out joint shifts in vocabulary, width, topology and source conventions. Require both domains to retain useful accuracy when any one cheap cue is removed. Score selectivity of edited descendants with provenance, including cases where exact syntax no longer survives. This addresses the gap between 24 source proposals and two clean double removals.</li>
+<li><strong>Join structural and lexical learning on ordinary text.</strong> Give one graph the same opportunity to address a local occurrence or a vocabulary reference. Learn their selection under common scoring and measure held-out probability, calibration, exact identity where knowable, rare words, nonrepeating targets and causal dependence on links. Use new books, a genuine held-out corpus, a competitive smoothed n-gram comparator and a frozen cost budget. Reject a language claim based solely on synthetic QA or a small difference on one book.</li>
+</ol>
+<h3 id="decision">Decision</h3>
+<p>The measurements support a useful optimization, a bounded acquisition method and reusable executable compositions. They also disprove the stronger claim that exact fit, efficient sharing or repeated success is enough to select a stable explanation. The closest result to the requested full cycle is FUSE together with BUDGET and DOSE. A previously empty graph learned programs, used their effects to propose new branches on mixed data, revised a single executable and often needed fewer target demonstrations. The policy that organized this process was still supplied. Autonomous discovery of a general learning mechanism, stable open-ended self-modification and production language readiness remain unproved.</p><footer><a href="#top">Back to the summary ↑</a><span>QLM · Universal Graph · Run 3</span></footer></main></div></body></html>

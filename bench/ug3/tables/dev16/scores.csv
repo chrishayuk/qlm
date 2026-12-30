@@ -1,0 +1,6 @@
+labels,arm,book,base_continuation,base_last,base_local,base_memorize,base_order1,base_order2,base_order3,base_order4,base_order5,base_reachable,changed,default,edges,gained_by_equal,hits,local,local_hits,lost_by_equal,n,nodes,null,us,without
+8192,full,frankenstein,12,2,82,0,124,208,204,202,202,476,0,124,180,0,213,0,0,0,2048,126,0,28836,213
+8192,order,frankenstein,12,2,82,0,124,208,204,202,202,476,0,124,180,0,213,0,0,0,2048,126,0,31197,213
+8192,presence,frankenstein,12,2,82,0,124,208,204,202,202,476,393,124,14,41,149,0,0,16,2048,15,0,6985,124
+8192,reference,frankenstein,12,2,82,0,124,208,204,202,202,476,304,26,84,10,50,2048,50,0,2048,55,0,23033,40
+8192,shuffled,frankenstein,12,2,82,0,124,208,204,202,202,476,140,124,94,0,105,0,0,15,2048,69,0,18830,120

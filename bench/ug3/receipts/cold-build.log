@@ -1,0 +1,86 @@
+/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T//ug3cold.TjtOlQhB
+    Checking typenum v1.20.1
+   Compiling proc-macro2 v1.0.112
+    Checking hybrid-array v0.4.16
+   Compiling libc v0.2.192
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cpufeatures v0.3.2
+   Compiling serde_core v1.0.230
+    Checking block-buffer v0.12.3
+    Checking crypto-common v0.2.2
+   Compiling zmij v1.0.23
+    Checking digest v0.11.3
+   Compiling syn v3.0.10
+   Compiling serde_json v1.0.157
+   Compiling serde v1.0.230
+    Checking cfg-if v1.0.5
+    Checking sha2 v0.11.3
+   Compiling serde_derive v1.0.230
+    Checking itoa v1.0.19
+    Checking memchr v2.8.4
+    Checking knotrail v0.7.7 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB/vendor)
+    Checking ug v0.1.0 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.91s
+   Compiling typenum v1.20.1
+   Compiling hybrid-array v0.4.16
+   Compiling libc v0.2.192
+   Compiling block-buffer v0.12.3
+   Compiling crypto-common v0.2.2
+   Compiling digest v0.11.3
+   Compiling cpufeatures v0.3.2
+   Compiling serde_core v1.0.230
+   Compiling cfg-if v1.0.5
+   Compiling sha2 v0.11.3
+   Compiling zmij v1.0.23
+   Compiling memchr v2.8.4
+   Compiling itoa v1.0.19
+   Compiling serde_json v1.0.157
+   Compiling serde v1.0.230
+   Compiling knotrail v0.7.7 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB/vendor)
+   Compiling ug v0.1.0 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.69s
+     Running unittests src/main.rs (/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T//ug3cold.TjtOlQhB/target/debug/deps/ug-77057180845c20c4)
+
+running 14 tests
+test fuse::tests::erase_only_complete_matches ... ok
+test validation::loops_stop_or_wait ... ok
+test stress::tests::extension_preserves_root_and_address ... ok
+test adapt::tests::align_checks_budget_and_uses_traces ... ok
+test validation::reject_outside_world - should panic ... ok
+test validation::occurrence_not_value ... ok
+test validation::join_never_claims_unfinished_layer ... ok
+test tests::interval_refuses_bad_domains_and_bounds ... ok
+test validation::cover_runs_both_graph_branches ... ok
+test validation::incidence_equivalence ... ok
+test validation::composition_count_vs_full_grammar ... ok
+test tests::interval_counts_and_replay ... ok
+test validation::unrestricted_revision_replay ... ok
+test validation::late_binding_vs_complete_small_dictionary ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+
+   Compiling proc-macro2 v1.0.112
+   Compiling typenum v1.20.1
+   Compiling hybrid-array v0.4.16
+   Compiling libc v0.2.192
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.230
+   Compiling cpufeatures v0.3.2
+   Compiling block-buffer v0.12.3
+   Compiling crypto-common v0.2.2
+   Compiling zmij v1.0.23
+   Compiling digest v0.11.3
+   Compiling syn v3.0.10
+   Compiling serde_json v1.0.157
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.230
+   Compiling sha2 v0.11.3
+   Compiling serde_derive v1.0.230
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling knotrail v0.7.7 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB/vendor)
+   Compiling ug v0.1.0 (/private/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T/ug3cold.TjtOlQhB)
+    Finished `release` profile [optimized] target(s) in 57.98s
+/var/folders/s0/jr8xqb3j4knghlz30kw3pfyc0000gn/T//ug3cold.TjtOlQhB/target/release/ug

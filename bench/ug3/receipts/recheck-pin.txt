@@ -1,0 +1,7 @@
+4e4709dd84454ffc7b2739efc40e960ba3ecd48e 2026-12-27 Merge pull request #420 from chrishayuk/engine/python-native-story-features
+48b4537ee1825a1fa9531697b785ea0726e22099 2026-12-27 Merge pull request #56 from chrishayuk/release/v0.7.7
+AGENTS.md 5816ffd39f350ac1338a1ab50bb8fcfd89ad804c3ff8362d6dfa9c0840793270
+docs/architecture/README.md 6f5ee07ddf56e1728518231193dcff29422a6d9144836685eb4f95aaf6068e90
+docs/architecture/principles.md 3eadfd0c48f5c56f39641855ca217d40a77b272641514611499829fa453ab0bd
+Knotrail archived files verified 389
+tree manifest 95c0df5eb43fb145ff40aa080dc525b40476add4c574f228b9efd998b4774ff8

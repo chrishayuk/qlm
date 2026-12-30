@@ -1,0 +1,9 @@
+arm,formula,uses
+all,(D&((U!(D&(D.D))).U)),133
+all,(D&(D.D)),107
+negative,(D&((U!(D&(D.D))).U)),133
+negative,(D&(D.D)),107
+none,(D&(D.D)),16
+positive,(D&(D.D)),41
+positive,(U&((D?(D&(D.D))).D)),21
+positive,U,21

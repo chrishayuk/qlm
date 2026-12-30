@@ -1,0 +1,8 @@
+3
+3
+3
+if value(1 1) = 4512 then [stay] else [2]
+if value(3) = 4332 then [2] else [repeat 2 until no exists(2)]
+1
+if value(here) = 6891 then [stay] else [repeat 1 until value(here) = 5812]
+if value(here) = 5812 then [if value(here) = 5812 then [stay] else [2]  1] else [3  3  3  3  3]

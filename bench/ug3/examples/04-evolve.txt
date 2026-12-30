@@ -1,0 +1,8 @@
+0
+0
+0
+if value(1 1) = 'last' then [stay] else [2]
+if value(0) = 'did' then [2] else [repeat 2 until no exists(2)]
+1
+if value(here) = '.' then [stay] else [repeat 1 until value(here) = 'chose']
+if value(here) = 'chose' then [if value(here) = 'chose' then [stay] else [2]  1] else [0  0  0  0  0]

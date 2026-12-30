@@ -1,0 +1,17 @@
+seed,arm,patch,iterations,before,after,labels
+12364,finite0,null,[],116,116,128
+12364,finite1,null,[],130,130,160
+12364,joint0,"[5, 1, 1, [4]]","[{""check"": {""Is"": [[], 2]}, ""positive"": true, ""step"": 1}]",130,148,160
+12364,joint1,"[1, 5, 5, [5]]","[{""check"": {""Is"": [[], 2]}, ""positive"": true, ""step"": 1}, {""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",148,160,160
+12364,progress0,"[1, 5, 5, [4]]","[{""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",116,128,128
+12364,progress1,"[5, 1, 1, [5]]","[{""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}, {""check"": {""Is"": [[], 2]}, ""positive"": true, ""step"": 1}]",142,160,160
+12364,reverse0,"[5, 1, 1, [4]]","[{""check"": {""Is"": [[], 2]}, ""positive"": true, ""step"": 1}]",110,128,128
+12364,reverse1,"[1, 5, 5, [5]]","[{""check"": {""Is"": [[], 2]}, ""positive"": true, ""step"": 1}, {""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",148,160,160
+12365,finite0,null,[],118,118,128
+12365,finite1,null,[],137,137,160
+12365,joint0,"[5, 1, 1, [4]]","[{""check"": {""Is"": [[], 10]}, ""positive"": true, ""step"": 1}]",137,150,160
+12365,joint1,"[1, 5, 5, [5]]","[{""check"": {""Is"": [[], 10]}, ""positive"": true, ""step"": 1}, {""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",150,160,160
+12365,progress0,"[1, 5, 5, [4]]","[{""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",118,128,128
+12365,progress1,"[5, 1, 1, [5]]","[{""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}, {""check"": {""Is"": [[], 10]}, ""positive"": true, ""step"": 1}]",147,160,160
+12365,reverse0,"[5, 1, 1, [4]]","[{""check"": {""Is"": [[], 10]}, ""positive"": true, ""step"": 1}]",115,128,128
+12365,reverse1,"[1, 5, 5, [5]]","[{""check"": {""Is"": [[], 10]}, ""positive"": true, ""step"": 1}, {""check"": {""Present"": [2]}, ""positive"": false, ""step"": 2}]",150,160,160
