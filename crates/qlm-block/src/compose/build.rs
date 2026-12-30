@@ -72,13 +72,11 @@ impl Composition {
     ) -> Result<ComposedSession<M>, NumericConfigError> {
         let max_tokens = if let Some(graph) = &self.graph_calls {
             if graph.declaration.origin() != Some(model.id.as_str())
-                || self.checkpoint.as_deref() != Some(model.id.as_str())
+                || self.saved_as.as_deref() != Some(model.id.as_str())
                 || model.id.is_empty()
                 || model.derivation.is_some()
             {
-                return Err("graph calls require the declared model checkpoint"
-                    .to_string()
-                    .into());
+                return Err("graph calls require the declared model".to_string().into());
             }
             max_tokens.min(graph.limit)
         } else {
@@ -143,7 +141,7 @@ impl Composition {
             return Err("a derivation policy for a composition without a numeric read".into());
         }
         let sources = session::Sources {
-            composition: self.checkpoint.clone(),
+            composition: self.saved_as.clone(),
             own_policy,
             acquired_execution: self.acquired_execution(),
             contracts: (self.top.iter())
@@ -185,7 +183,7 @@ impl Composition {
         // a pushed id writes at most one forward and one reverse slot version
         const SLOT_WRITES_PER_TOKEN: usize = 2;
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
-        // Result stays as a node). The checkpoint's declared budget, or one read per pushed id over the widest frame.
+        // Result stays as a node). The model's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
         for c in &self.top {
             let widest = (self.data.numeric.as_ref()).map_or(0, |n| n.lexicon.frame_window);

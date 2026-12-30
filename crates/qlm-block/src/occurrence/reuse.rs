@@ -11,7 +11,7 @@
 //!
 //! **Every value is a declared feature.** A path type and a gate input are names for supplied declarations
 //! ([`Path::declaration`], [`Input::declaration`]); a policy may add declarations of its own
-//! ([`Reuse::declared`]), which travel in the checkpoint. One evaluator reads them all
+//! ([`Reuse::declared`]), which travel in the model. One evaluator reads them all
 //! ([`crate::declared::Frame`]). The one exception is the pair of shifted controls ([`Path::control`]): the same
 //! declaration read at a neighbouring candidate (DB-62: they stay until the owner decides the pinned refits).
 use super::gate::Input;
@@ -87,7 +87,7 @@ pub struct Reuse {
     /// the runs, and absent otherwise (so a policy without them is spelled, and hashed, as before).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_limit: Option<usize>,
-    /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
+    /// Each outcome's surprise in nats in the statistics text (an array of the model).
     #[serde(skip)]
     pub rarity: Vec<f64>,
     /// The outcome each form names: a cache of the frozen model, built through the resolver when the sections are
@@ -194,7 +194,7 @@ fn planned(added: &[Weighted<Named>]) -> impl Iterator<Item = Planned<'_>> {
     })
 }
 
-/// What evidence calls one type of evidence, as in checkpoints and requests.
+/// What evidence calls one type of evidence, as in models and requests.
 pub fn name(evidence: impl Serialize) -> String {
     let v = serde_json::to_value(evidence).expect("a unit variant serialises");
     v.as_str().unwrap_or_default().into()
@@ -257,12 +257,6 @@ fn added(
 }
 
 impl Reuse {
-    pub(crate) fn header(value: &Value) -> Option<Self> {
-        let read: Self = serde_json::from_value(value.clone()).ok()?;
-        // one spelling of each policy: a hashed manifest has no second form
-        (serde_json::to_value(&read).ok()? == *value && read.check_policy().is_ok()).then_some(read)
-    }
-
     fn check_policy(&self) -> Result<(), ReadError> {
         let version = match &self.declared {
             None => VERSION,

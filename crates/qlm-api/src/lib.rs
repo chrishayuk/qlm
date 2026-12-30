@@ -82,8 +82,7 @@ impl Loaded {
         let text = TextLayer::for_sections(words, &sections)?;
         let occurrences = sections.occurrences.clone();
         let clauses = sections.clauses.clone();
-        let composition =
-            Composition::from_sections(sections, text.vocab())?.of_checkpoint(&model.id);
+        let composition = Composition::from_sections(sections, text.vocab())?.of_model(&model.id);
         let exposed = |r: &saved::provenance::Record| r.detail.get("exposure").cloned();
         let exposure: Map<String, Value> = (provenance.records.iter())
             .filter(|(part, _)| *part != saved::provenance::BASE)
@@ -91,7 +90,7 @@ impl Loaded {
             .collect();
         let header = json!({
             "checkpoint_id": model.id,
-            "engine_revision": qlm_format::ENGINE_REVISION,
+            "engine_revision": qlm_block::ENGINE_REVISION,
             "label": provenance.label,
             "exposure": exposure,
         });

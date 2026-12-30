@@ -1,13 +1,12 @@
-//! **The execution contracts a checkpoint carries** (section `execution_contracts`, feature
-//! `execution-contracts/1`): for the acquired programs of its capability library, the contract each is held to
+//! **The execution contracts a model carries**: for the acquired programs of its capability library, the contract each is held to
 //! when called at the top level, every contract those name for nested calls, and the evidence that the contracts
-//! hold. Model-graph data beside the capability library; being in the manifest, the checkpoint id covers it, so
-//! changing a bound changes the checkpoint id and no program id.
+//! hold. They are part of the saved model beside its programs, so changing a bound changes
+//! the name of the model's revision and no program id.
 //!
 //! ```text
 //! {"version": 1,
 //!  "policy": NAME,                          the qualification policy the evidence was gathered under
-//!  "top": {PROGRAM_ID: CONTRACT_ID, ...},   who chooses the contract of a top-level call: the checkpoint
+//!  "top": {PROGRAM_ID: CONTRACT_ID, ...},   who chooses the contract of a top-level call: the model
 //!  "contracts": {CONTRACT_ID: CONTRACT, ...},   `qlm_program::contract`, format `execution-contract/1`
 //!  "evidence": {EVIDENCE_ID: EVIDENCE, ...}}
 //! ```
@@ -50,7 +49,7 @@ use std::sync::Arc;
 /// The format of an evidence record.
 pub const EVIDENCE_FORMAT: &str = "execution-evidence/1";
 
-/// The longest decimal text of a number read from a checkpoint: in a contract, the numeric read's configuration or
+/// The longest decimal text of a number read from a saved model: in a contract, the numeric read's configuration or
 /// its lexicon (the reader's bound: a contract's own bounds have no size limit).
 pub const MAX_DIGITS: usize = 4096;
 
@@ -73,7 +72,7 @@ const EVIDENCE_FIELDS: [&str; 16] = [
     "right",
 ];
 
-/// A checkpoint's execution contracts, checked against its capability library (see the module documentation).
+/// A saved model's execution contracts, checked against its capability library (see the module documentation).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExecutionContracts {
     policy: String,
@@ -85,7 +84,7 @@ pub struct ExecutionContracts {
 }
 
 fn sha256(text: &str) -> String {
-    qlm_format::sha256_hex(text.as_bytes())
+    crate::canonical::sha256_hex(text.as_bytes())
 }
 
 fn decimal(v: &Value) -> Option<u64> {
@@ -128,7 +127,7 @@ fn check_evidence(id: &str, v: &Value) -> Result<ContractId, String> {
     if let Some(k) = texts.iter().find(|k| !o[**k].is_string()) {
         return Err(e(&format!("{k} must be a string")));
     }
-    let canonical = qlm_format::canonical(v).map_err(|x| e(&format!("{x:?}")))?;
+    let canonical = crate::canonical::canonical(v).map_err(|x| e(&format!("{x:?}")))?;
     if sha256(&canonical) != id {
         return Err(e("is not stored under its id"));
     }

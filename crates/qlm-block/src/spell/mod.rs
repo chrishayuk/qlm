@@ -20,6 +20,7 @@ pub mod kernel;
 mod ngram;
 pub mod remembered;
 mod text;
+mod tokenize;
 
 pub use ngram::CharNgram;
 /// The spelling read's parameters.
@@ -36,6 +37,7 @@ pub struct SpellParams {
 }
 pub(crate) use text::unknown_row;
 pub use text::{TextLayer, TextWord, SENTENCES_1, TEXT_LAYERS};
+pub use tokenize::{check_unique_vocabulary, tokenize};
 
 /// An input the vocabulary cannot represent. The rejected character is
 /// preserved even when two inputs used to map to the same symbol.
@@ -76,7 +78,7 @@ pub struct SpellVocab {
     pub unk: u32,
     /// Character symbols, in id order.
     pub symbols: Vec<char>,
-    /// Checkpoint metadata. The designated symbol represents only itself.
+    /// Which symbol stands for an unknown one. The designated symbol represents only itself.
     pub fallback: usize,
 }
 

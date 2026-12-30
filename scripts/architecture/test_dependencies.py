@@ -10,7 +10,7 @@ class DependencyLog(unittest.TestCase):
         self.rows = [s for s in self.text.splitlines() if s.startswith("DEPENDENCY")]
 
     def test_population(self):
-        self.assertEqual(len(self.expected), 189)
+        self.assertEqual(len(self.expected), 188)
         self.assertEqual(len(audit.IDS), 34)
         with self.assertRaises(ValueError):
             audit.checked(self.text)

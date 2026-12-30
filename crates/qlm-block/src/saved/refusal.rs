@@ -68,10 +68,9 @@ macro_rules! content {
         fn from(e: $e) -> Self { Self::Content(e.to_string()) }
     })*};
 }
-content!(
-    String,
-    &str,
-    qlm_format::Error,
-    serde_json::Error,
-    std::num::TryFromIntError
-);
+content!(String, &str, serde_json::Error);
+
+/// `n` as the kind of number that `what` holds, or a refusal that names both.
+pub fn narrowed<N: Copy + std::fmt::Display, T: TryFrom<N>>(what: &str, n: N) -> Result<T> {
+    T::try_from(n).map_err(|_| Refusal::Content(format!("{what} cannot be {n}")))
+}

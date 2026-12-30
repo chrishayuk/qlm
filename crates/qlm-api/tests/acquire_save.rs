@@ -200,7 +200,7 @@ fn an_acquisition_refusal_is_typed() {
 #[test]
 fn the_example_names_no_engine_crate_but_qlm_api() {
     let src = include_str!("../examples/acquire_save.rs");
-    for other in ["qlm_block", "qlm_format", "qlm_program"] {
+    for other in ["qlm_block", "qlm_program"] {
         assert!(!src.contains(other), "the example names {other}");
     }
     assert!(src.contains("qlm_api::acquisition"));

@@ -6,6 +6,7 @@ use crate::saved::{
     Result,
 };
 use knotrail::{ordered2::Value, pin, Id, Pin};
+use std::collections::HashSet;
 
 /// Names the words in their order, so a table can say which order its rows follow.
 pub fn digest(words: &[String]) -> Pin {
@@ -17,8 +18,18 @@ pub fn digest(words: &[String]) -> Pin {
     pin(&all)
 }
 
+/// A text finds its word by its form, so a form has one row.
+fn each_once(words: &[String]) -> Result<()> {
+    let mut forms = HashSet::with_capacity(words.len());
+    match words.iter().find(|w| !forms.insert(w.as_str())) {
+        None => Ok(()),
+        Some(w) => Err(format!("the vocabulary has {w:?} twice").into()),
+    }
+}
+
 /// The vocabulary, and each word's node.
 pub fn write(draft: &mut Draft, words: &[String]) -> Result<(Id, Vec<Id>)> {
+    each_once(words)?;
     let mut nodes = Vec::with_capacity(words.len());
     let vocabulary = draft.node(label::VOCABULARY, &[])?;
     for w in words {
@@ -37,6 +48,7 @@ pub fn read(saved: &Revision<'_>, vocabulary: Id) -> Result<(Vec<String>, Vec<Id
         let node = saved.node(id, label::WORD)?;
         Ok(field(&node, name::TEXT, text)?.to_string())
     };
-    let words = nodes.iter().map(word).collect::<Result<_>>()?;
+    let words = nodes.iter().map(word).collect::<Result<Vec<_>>>()?;
+    each_once(&words)?;
     Ok((words, nodes))
 }

@@ -26,8 +26,7 @@
 //!   `COPY` with `b` = `a` = `src`, like `LOAD`.
 //!
 //! This is the one implementation of these forms. `qlm-synth`'s request, result, export and import forms are
-//! built on it (and re-export its functions as `qlm_synth::json::*`); a checkpoint's `capabilities/1` section
-//! is the store form (`qlm_block::sections`).
+//! built on it (and re-export its functions as `qlm_synth::json::*`).
 
 pub mod fields;
 mod nodes;

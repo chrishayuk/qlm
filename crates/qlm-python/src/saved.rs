@@ -90,7 +90,7 @@ impl PySavedModel {
             .detach(|| b::Composition::from_sections(sections, self.text.vocab()))
             .map_err(err)?;
         Ok(PyComposition {
-            inner: Arc::new(whole.of_checkpoint(&self.model.id)),
+            inner: Arc::new(whole.of_model(&self.model.id)),
         })
     }
 }

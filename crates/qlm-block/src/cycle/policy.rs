@@ -4,7 +4,7 @@
 //! records first). The hook is a [`super::Scorer`] (S2.2e-1): the one scorer contract, scoring after execution.
 //!
 //! A policy must say which policy it is ([`DerivationPolicy::identity`], no default): the engine's own scorer names its
-//! checkpoint's `read_policy` section by content id; a caller's policy (a Python callable, a test) says it is one, and
+//! model's `read_policy` section by content id; a caller's policy (a Python callable, a test) says it is one, and
 //! a read under it is untracked ([`PolicyIdentity`]).
 
 use super::scorer::{Scored, Scorer, ScorerError};
@@ -38,7 +38,7 @@ pub trait DerivationPolicy {
 /// Which policy scored a read, stated, never defaulted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyIdentity {
-    /// Model data, by its own content id: the checkpoint's `read_policy` section, or a fitted capability address table
+    /// Model data, by its own content id: the model's `read_policy` section, or a fitted capability address table
     /// (`CapabilityAddress::content_id`).
     Section(Id),
     /// A caller's policy (a Python callable, a test policy, parameters given directly): not model data, so a read

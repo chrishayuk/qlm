@@ -1,5 +1,6 @@
 //! The count-and-recency read from fit to saved model: what is saved is what was fitted, and the live session, the
 //! saved row and the arithmetic on the frozen parent agree.
+use qlm_block::canonical::sha256_hex;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as Edit};
 use qlm_block::compose::form_edit::FormEditError;
 use qlm_block::compose::{Composition, StepAllowance};
@@ -11,7 +12,6 @@ use qlm_block::occurrence::reuse::Path as Use;
 use qlm_block::saved::{self, name_of, EntryPoint, Maker};
 use qlm_block::state::Mode;
 use qlm_block::{lexical, Model, Policy};
-use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 

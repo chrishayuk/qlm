@@ -41,13 +41,13 @@ fn lex_from(v: &serde_json::Value) -> QuantityLexicon {
 }
 
 #[test]
-#[ignore = "needs a checkpoint manifest with a numeric read, and numeric texts"]
+#[ignore = "needs the manifest of an archived model with a numeric read, and numeric texts"]
 fn frame_records_from_segments_equal_the_frame_parse() {
     let (Ok(man), Ok(texts)) = (
         std::env::var("QLM_T3_MANIFEST"),
         std::env::var("QLM_T3_TEXTS"),
     ) else {
-        panic!("set QLM_T3_MANIFEST (a checkpoint manifest with a numeric read) and QLM_T3_TEXTS (jsonl paths)");
+        panic!("set QLM_T3_MANIFEST (the manifest of an archived model with a numeric read) and QLM_T3_TEXTS (jsonl paths)");
     };
     let m: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(man).unwrap()).unwrap();
@@ -74,7 +74,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             let j: serde_json::Value = serde_json::from_str(line).unwrap();
             let text = j["prompt"].as_str().or(j["text"].as_str()).unwrap_or("");
-            let words: Vec<String> = qlm_format::text::tokenize(text);
+            let words: Vec<String> = qlm_block::spell::tokenize(text);
             // the document's tokens, each with its word; segment starts (token indices)
             let mut toks: Vec<String> = Vec::new();
             let mut first_tok: Vec<usize> = Vec::new(); // first token of each word

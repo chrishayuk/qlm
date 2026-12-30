@@ -11,9 +11,9 @@
 //! - [`commit`] and [`expire`] are what a read that chose a Result leaves on the graph, as [`GraphWrite`] data
 //!   written by [`super::apply_writes`].
 //!
-//! The two senses of the floor and the three arithmetic forms are each what its checkpoints were qualified with
+//! The two senses of the floor and the three arithmetic forms are each what its models were qualified with
 //! (see [`crate::mix`]): they are declared data, never a branch on the family. Folding them into one sense and one
-//! form changes the last bits of every checkpoint qualified on them: a qualification change, not this contract's.
+//! form changes the last bits of every model qualified on them: a qualification change, not this contract's.
 //!
 //! **Policies kept for parity.** One implementation is not yet one policy. A family's selection has four parts:
 //! - its open test's SENSE: `Above` (strict), `AtLeast` (inclusive) or `Always`;
@@ -38,21 +38,20 @@
 //!
 //! All proposals reduce through the same ordered contributions. Log scores (exact, mask, evidence),
 //! alternative log masses (spelling), linear probability additions and pairwise softmax
-//! (derivations) keep the arithmetic of their checkpoints. Gated proposals use the same
+//! (derivations) keep the arithmetic of their models. Gated proposals use the same
 //! reduction after opening. A policy says how weights combine, never which family called it.
 //!
-//! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its checkpoint section, read into a
+//! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its section, read into a
 //! [`Selection`] and its proposal's `Scale` (T8, model-defined parameters).
-//! **Deletion condition:** a family's code constants are deleted in the commit that reads those fields, once every
-//! delivered checkpoint carries them (written by an identity migration) and the zero-difference gate passes on them.
+//! **Deletion condition:** a family's code constants are deleted in the commit that reads those fields, once the
+//! models in use carry them and the zero-difference gate passes on them.
 //!
 //! Dead parameters kept for identity (hashed, never deciding):
 //! - the counted gate section's `min_lam` (`GateParams::min_lam`);
 //! - the address table's `AddressEstimator::min_lam`.
 //!
-//! **Migration:** a section format version without them, with an identity migration mapping old step ids to new.
-//! **Deletion condition:** that format version is the one written, and every delivered checkpoint has been migrated
-//! and passes the zero-difference gate.
+//! **Migration:** settings without them, under new step ids.
+//! **Deletion condition:** the models in use are saved without them and pass the zero-difference gate.
 
 mod lifetime;
 pub(crate) use lifetime::committed_dependant;
@@ -263,7 +262,7 @@ impl std::fmt::Display for SelectionError {
     }
 }
 
-/// What an open proposal with no weights does (model data, as its checkpoints were qualified).
+/// What an open proposal with no weights does (model data, as its models were qualified).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Empty {
     /// Leave the row as it is.

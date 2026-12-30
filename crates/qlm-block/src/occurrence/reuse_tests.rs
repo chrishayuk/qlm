@@ -2,6 +2,7 @@ use super::*;
 use crate::compose::form_edit::link_form;
 use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
+use crate::saved::content::settings::taken;
 use crate::state::StateBudgets;
 
 pub(super) const UNKNOWN_ID: u32 = 4;
@@ -211,12 +212,13 @@ fn limits_and_malformed_policies_are_refused() {
     assert!(r.predict(&document(&[9]).graph(), &base()).is_err());
     assert!(r.predict(&document(&[1]).graph(), &base()[1..]).is_err());
     let good = serde_json::to_value(&r).unwrap();
-    let back = Reuse::header(&good).unwrap();
+    let sound = |v: &Value| taken::<Reuse>(v).ok().filter(|r| r.check_policy().is_ok());
+    let back = sound(&good).unwrap();
     assert_eq!((back.paths, back.gate), (r.paths.clone(), r.gate.clone()));
     let with = |k: &str, v: Value| {
         let mut x = good.clone();
         x[k] = v;
-        Reuse::header(&x)
+        sound(&x)
     };
     assert!(with("max_tokens", json!(0)).is_none());
     assert!(with("version", json!(2)).is_none());

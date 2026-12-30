@@ -8,7 +8,6 @@ license.workspace = true
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 qlm-block.workspace = true
-qlm-format.workspace = true
 
 [dev-dependencies]
 qlm-program.workspace = true

@@ -21,7 +21,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   - the computation crates (`qlm-alu` → `qlm-synth`).
 
   Since then the convergence has connected them: a composed session's document state is one working graph (Token,
-  Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a checkpoint section,
+  Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a part of the saved model,
   and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects, dense maps and the composed session's
   distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
   remains transitional is in `architecture/status.md`.
@@ -47,7 +47,7 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
   `qlm-block`, see the status above).
 - **Limit computation, not context.** Stored context has no architectural limit. The caller supplies every budget.
 - **Two graphs with different lifecycles.**
-  - The *model* (a checkpoint) is immutable and shared
+  - The *model* is immutable and shared
     across stories and threads.
   - The *working graph* (`Graph`) is per story and mutable.
 - **Compatible at the boundaries, independent at the core.** Python bindings, a portable
@@ -60,9 +60,8 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `SavedModel` | implemented |
 | `qlm-alu` | exact values (including `Value::Ref(NodeId)`) and operations | implemented, parity-tested |
 | `qlm-program` | bounded memory (`store`) and steps (`step`), program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
@@ -70,7 +69,6 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 | `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
 | `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`) | implemented |
 | `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
-| `qlm-format` (further) | capabilities as sections | implemented (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
 ## Observability
@@ -109,7 +107,7 @@ See [`architecture/status.md`](architecture/status.md) for the current list. Fro
 
 ## The embedding-native block (`qlm-block`)
 
-The FBLOCK architecture (research: `q-lm/v6/fblock.py`), run natively from a checkpoint. The
+The FBLOCK architecture (research: `q-lm/v6/fblock.py`), run natively from a saved model. The
 code is laid out as the architecture: each stage is a module with its own type, and
 `Model` is their composition.
 
@@ -152,35 +150,9 @@ position that sees the token.
 embedding-intervention policies and every other learning rule. The engine supplies their raw
 material: `slot_sweep` (every slot × every alternative occupant) and `replay`.
 
-## Checkpoints (`qlm-format`)
+## Saved models
 
-An FBLOCK checkpoint is a directory, written once:
-- `manifest.json`: the format and version, the configuration (arm, sizes, bands, budgets,
-  the embedding file's hash), the data identifiers (training-sentence count; sha256 of the
-  train, dev and vocabulary files), provenance (producer, arguments, the producer's hash, the
-  research commit and whether it was dirty), and a sha256 per file;
-- `vocab.txt`;
-- `arrays/*.npy`: float64, C order (version 2 adds integer arrays, `docs/SECTIONS.md`).
-
-**The checkpoint id** is the sha256 of the manifest's canonical JSON (keys sorted, no
-whitespace, ASCII escapes; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`),
-excluding `checkpoint_id` and `created`. Floats are not allowed in the hashed content
-(their text form is not portable), so continuous values live only in arrays.
-
-**Immutability.**
-- The writers (Rust `qlm_format::write`, Python `q-lm/v6/ckpt.py`) refuse an existing
-  directory, write through a temporary directory and a rename, and mark files read-only.
-- `Checkpoint::open` verifies the format, every file's hash and the id.
-
-Experiments load one checkpoint instead of refitting the base in every arm, so arms differ
-only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
-
-**Sections and format version 2.** The ported research mechanisms (exact memory, mixture, slots,
-span copy, spell, the numeric read and its policy), the composition, the capability library and a
-fitted capability address are optional, versioned checkpoint sections; those with integer arrays
-make the checkpoint format version 2. The model sections (readout refit, story read, interaction,
-story parameters) are float64 only. A checkpoint without sections is version 1 and unchanged. See
-`docs/SECTIONS.md`.
+A model is one revision of a Knotrail graph. See [persistence](architecture/persistence.md).
 
 ## The linear-softmax readout (`qlm_block::readout::linear`)
 
@@ -266,17 +238,17 @@ is small against the candidates: a memory lookup of 4 keys from about 1,000. The
 score, ties by index) is total, so the result equals the full sort exactly. That is checked
 against `top_k_full_sort` on random, heavily tied and filtered inputs.
 
-**Parity of these changes with the published engine:** bit-identical on qualified checkpoints
+**Parity of these changes with the published engine:** bit-identical on the models qualified then
 (F1, F2 v2 and F3 v2 at 10k, 300 select sentences): log-probabilities, routes, memory keys,
 evaluation sums and slot sweeps.
 
 **Composition, a design for later (not implemented).** *Partly superseded:* further heads exist (`heads`,
-checkpoint feature `heads/1`, with contextual values `context-value/1`); blocks of heads do not. The interfaces still
+with contextual values); blocks of heads do not. The interfaces still
 assume one addressing operation and one transformation. Multiple heads and blocks need:
 - a `Head` as (addressing vectors, relevance, routing rule, budget);
 - a block as a list of heads, a read combiner (concatenation or a sum, its own block of the
   state) and a transformation;
-- a checkpoint section per head and block, versioned like the memory.
+- a part of the saved model per head and block, versioned like the memory.
 
 The per-position path (`position`) is the seam:
 - heads become a loop over route-and-read;
@@ -290,8 +262,7 @@ None of this is built until an experiment asks for heads or depth.
 
 ## Representations as first-class, replaceable tables (a design; not implemented)
 
-*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`, checkpoint feature
-`values/1`), as do the further heads' own value tables; the general named-table binding below does not.
+*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`), as do the further heads' own value tables; the general named-table binding below does not.
 
 **The motivation:**
 - the block reads the same static embedding for addressing, reading and transforming;
@@ -317,8 +288,8 @@ intervenable. It does not choose how they are learned.
 
 | kind | example | where it lives |
 |---|---|---|
-| static | the token embedding | a checkpoint table, indexed by token |
-| learned, operation-specific | query, key or value tables | checkpoint tables, indexed by token |
+| static | the token embedding | a table of the model, indexed by token |
+| learned, operation-specific | query, key or value tables | tables of the model, indexed by token |
 | computed | a read result, the memory's input and output | produced per position, recorded in the trace |
 | contextual | the representation of one token occurrence | produced per position; an operation reading it depends on that position's computation |
 | persistent | a state kept for later computation (depth) | the session's cache, with dependency-aware invalidation |
@@ -327,10 +298,10 @@ Only static and operation-specific tables are swapped by the table contract belo
 contextual representations are intervened on through the trace, as reads and memory are today.
 
 **The contract:**
-1. **A representation table** is an immutable, hashed array in the checkpoint, (V + 2) × d_rep. The
+1. **A representation table** is an immutable, array in the saved model, (V + 2) × d_rep. The
    manifest names which table each operation uses, so today's single `ein` is just every name
    bound to the same table.
-2. **Versioned binding.** A checkpoint without bindings is today's model, bit for bit, as memory
+2. **Versioned binding.** A model without bindings is today's model, bit for bit, as memory
    v1 and v2 are versioned now.
 3. **Shapes are per operation.** The value width can differ from the base width; the readout's
    read block then has the value width.
@@ -343,7 +314,7 @@ contextual representations are intervened on through the trace, as reads and mem
 5. **Attribution:** per table, the change in loss when the table is replaced by a control
    (shuffled rows, or the base table). It is measured with Fast-mode evaluation, and it
    measures predictive contribution without retraining.
-6. **Independent replacement:** a checkpoint can be derived by replacing only the value table,
+6. **Independent replacement:** a model can be derived by replacing only the value table,
    with addressing, routes and memory fixed. That lets an experiment isolate READ from FIND,
    without reopening routing credit.
 
@@ -373,14 +344,9 @@ at 10k with matched readout refits:
 - dense softmax over every candidate gains 0.120;
 - uniform weighting over every earlier word matches the best softmax.
 
-**Checkpoint form.** `config.attention` holds
-`{"selection", "k", "weighting", "temp", "self", "start", "window"}`. The temperature is a
-string, because checkpoint ids hash canonical JSON with no floats. It is validated on load: for
-example, damped and unit-sum weighting need positive selection.
-- A checkpoint without the section keeps the fitted rule (`AttentionConfig::legacy(top)`), bit
-  for bit. A test checks this against `threshold_route`.
-- `v6/ckpt.py derive` writes a derived checkpoint with an attention section and its matched
-  readout. `ckpt/fblock-F1-10k-att-soft2t` reloads to reproduce its recorded scores to 6.9e-13.
+**In a saved model** the attention settings are one Settings node: `selection`, `k`, `weighting`, `temp`, `self`,
+`start` and `window`. They are checked at opening. For example, damped and unit-sum weighting need positive selection.
+`AttentionConfig::damped_top(top)` is the rule of the first models. A test compares it with `threshold_route`.
 
 **Inspection.** `Model::explain(words)` (Python: `Model.attention(text)`) gives each candidate's score and its terms, and
 the weights of the route the engine used.

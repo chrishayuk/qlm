@@ -42,7 +42,7 @@ fn configs() -> Vec<AttentionConfig> {
         window,
     };
     vec![
-        AttentionConfig::legacy(4),
+        AttentionConfig::damped_top(4),
         AttentionConfig {
             candidates: c(false, false, None),
             selection: Selection::PositiveTopK(4),
@@ -170,9 +170,9 @@ fn interventions_need_a_full_mode_provenance() {
 }
 
 #[test]
-fn the_legacy_configuration_is_the_fitted_rule() {
+fn the_damped_top_of_the_positive_scores_is_the_fitted_route() {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    assert_eq!(m.attention, AttentionConfig::legacy(m.top));
+    assert_eq!(m.attention, AttentionConfig::damped_top(m.top));
     let seq = bench_data::sentence(40, m.v, 7);
     for (t, route) in routes(&m, &seq).into_iter().enumerate() {
         let s = scores(&m, &seq, t, &m.relevance);

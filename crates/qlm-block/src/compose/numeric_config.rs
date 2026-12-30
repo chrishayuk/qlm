@@ -3,9 +3,8 @@
 //! The derivations may offer acquired capabilities after the ALU operations: an optional
 //! `"capabilities": [{"id": ID, "name": str, "domain": "non_negative_integers" | "any", "work": n,
 //! "store_bits": n}, ...]` names them by content id, in enumeration order. The ids resolve against the
-//! checkpoint's capability library (section `capabilities/1`, [`crate::ModelLibrary`]); an id the library
-//! does not hold, and any id when there is no library, is refused. Without the field (every checkpoint
-//! written before it) the derivations use the ALU only, as before; an empty list is written as no field.
+//! model's library ([`crate::ModelLibrary`]); an id the library does not hold, and any id when there is no
+//! library, is refused. Without the field the derivations use the ALU only; an empty list is written as no field.
 
 use super::numeric::{NumericReadConfig, QuestionKey};
 use super::question::QuestionSpan;
@@ -109,7 +108,7 @@ fn capability_json(c: &Invocable) -> Json {
            "store_bits": c.store_bits})
 }
 
-/// Resolution fails before writing a checkpoint if any graph reference is dangling.
+/// Why a configuration is refused: among others, a program that it names and the model does not have.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NumericConfigError {
     MissingCapability(qlm_program::capability::Id),
@@ -122,14 +121,14 @@ impl std::fmt::Display for NumericConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingCapability(id) => {
-                write!(f, "capability {id} is not in the checkpoint's library")
+                write!(f, "capability {id} is not in the model's library")
             }
             Self::MissingDerivationPolicy => {
                 f.write_str("the numeric read needs a derivation policy")
             }
-            Self::NoLibrary => f.write_str(
-                "numeric_read names capabilities, but the checkpoint has no capabilities section",
-            ),
+            Self::NoLibrary => {
+                f.write_str("numeric_read names capabilities, but the model has no library")
+            }
             Self::Invalid(reason) => f.write_str(reason),
         }
     }
@@ -213,7 +212,7 @@ impl NumericReadConfig {
         if !d.capabilities.is_empty() {
             v["capabilities"] = d.capabilities.iter().map(capability_json).collect();
         }
-        // written only when declared: a checkpoint without the key keeps its bytes
+        // written only when declared
         if let Some(m) = self.max_offered {
             v["max_offered"] = json!(m);
         }
@@ -225,14 +224,13 @@ impl NumericReadConfig {
         Self::from_json_with(v, None).map_err(|e| e.to_string())
     }
 
-    /// The configuration of `v`, its capabilities resolved in `library` (the checkpoint's).
+    /// The configuration of `v`, its capabilities resolved in `library` (the model's).
     pub fn from_json_with(
         v: &Json,
         library: Option<&ModelLibrary>,
     ) -> Result<Self, NumericConfigError> {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
         // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
-        // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
         if let Some(k) = o.keys().find(|k| !NUMERIC_READ_KEYS.contains(&k.as_str())) {
             return Err(format!("numeric_read: unknown field {k:?}").into());
         }

@@ -14,7 +14,7 @@ the least code that it needs until a release has it. CI runs
 [knotrail_boundary.py](../../scripts/architecture/knotrail_boundary.py), which refuses other sources, a range of
 versions, a redirected source, a direct SQLite dependency and an included Knotrail file.
 
-Apply the proposed [model, working state and execution-history contract](execution-history.md) to edits, checkpoints and replay.
+Apply the proposed [model, working state and execution-history contract](execution-history.md) to edits, saved models and replay.
 
 ## What a review must establish
 
@@ -80,7 +80,7 @@ Engine owns each QLM exception below. These are migration questions for existing
 | [Occurrence relation](../../crates/qlm-block/src/state/runs.rs), [reuse](../../crates/qlm-block/src/occurrence/reuse.rs), B3.1–5 and B5.10 | Define form matching, lexical and structural depths, source competition and output eligibility | A shared occurrence index retains each directed witness. Vary an output-ineligible occurrence and measure effects on eligible outputs. Preserve separately editable equal values and refusal on stale support. |
 | [Node storage](../../crates/qlm-block/src/state/node.rs), [identity](../../crates/qlm-block/src/compose/reconstruct/identity.rs), B5.7 | Map model, token, mention and derivation identities to semantic references | Resolve epoch-stamped uses across renumbering, reject stale derived references, and preserve independently inspectable versions for two deferred consumers. |
 | [Mutation journal](../../crates/qlm-block/src/state/journal.rs), [regions](../../crates/qlm-block/src/state/region.rs), [session log](../../crates/qlm-block/src/compose/session/log.rs), DB-75 | Decide what is valid, pending, retained or committed and what inputs reproduce it | A single structural transaction covers graph and index changes. Test every cancellation and budget cut, including rollback work. QLM must still reconstruct semantic state from observations and logged decisions. |
-| [Persistence](../../crates/qlm-format/src/native.rs), [program graph](../../crates/qlm-program/src/graph.rs), B5.9 | Interpret versioned model declarations, acquired programs, numerical contracts and historical provenance | Cold reconstruction preserves identities, ordered dependencies, typed values, source revisions and refusal of unsupported declarations. Physical indexing alone cannot resolve ambiguous legacy semantics. |
+| [Persistence](../../crates/qlm-block/src/saved/mod.rs), [program graph](../../crates/qlm-program/src/graph.rs), B5.9 | Interpret versioned model declarations, acquired programs, numerical contracts and historical provenance | Cold reconstruction preserves identities, ordered dependencies, typed values, source revisions and refusal of unsupported declarations. Physical indexing alone cannot resolve ambiguous legacy semantics. |
 
 These rows overlap. Moving a loop, replacing an allocation or wrapping a second producer does not retire a policy. The 37 historical obligations still include nine necessary operations and 28 shareable or transitional semantics.
 
@@ -169,7 +169,7 @@ appearance, occurrence positions and bitwise keys within the existing memory
 envelope, including the returned vectors.
 
 Knotrail [walk](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/src/walk.rs) finds the
-contracts that the programs of a checkpoint use. Of the modules that QLM uses,
+contracts that the programs of a model use. Of the modules that QLM uses,
 `chain`, `compact`, `incident`, `outgoing` and `postings` changed between 0.7.3
 and 0.7.7. QLM needed no change for them. Run `cargo test --locked -p qlm-block --test state policies`
 and `cargo test --locked -p qlm-block --test execution_contracts`.

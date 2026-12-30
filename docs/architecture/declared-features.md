@@ -30,8 +30,6 @@ back". "Where code goes" puts such knowledge in model data.
   `Candidates` and a `Kernel`.
 - **One selection.** `cycle::selection` applies a gated proposal with a declared `Reduction`.
 - **A counted gate.** `CountedGate` maps a key of binned values to a weight with back-off.
-- **Seven policy groups in format 3**, all required and all null today. The engine refuses any non-null group as
-  unread (`del4-native-format.md`).
 - **Declared wiring of programs.** `graph_calls` names, per use, a program, ordered sources and a view.
 
 ## Proposal
@@ -141,9 +139,9 @@ membership from tokens and ignores the Sentence nodes (LI-3), which is a reader'
 - **Programs over typed references.** A program's operands are chosen by the same vocabulary: an anchor and a path
   yield ordered node references. The `views` of `graph_calls` (index, link, payload, value) become paths, and a
   program's outputs become proposed triples.
-- **A generic section.** One section, admitted by format 3, holds features, inputs, scorers, gates, and what each
-  feeds. The existing null policy groups are where a read's use of search, versions, identity, commit, wake and
-  retention is declared. A read is admitted when the engine reads every group it uses.
+- **A generic part of a saved model.** One part holds features, inputs, scorers, gates, and what each feeds. A read
+  says there how it uses search, versions, identity, commit, wake and retention, and the engine refuses a use that it
+  does not read.
 
 ## What is implemented
 

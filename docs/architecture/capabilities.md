@@ -16,10 +16,10 @@ language and executed over the working graph's state. They are not an attached s
 | merging | libraries merge losslessly by identity; merged libraries solve tasks neither solves alone | `qlm_program::capability::Library` | M3: scale 5/5, far 4/5 against 0/5 alone |
 | verification | exact replay; formal proofs | `qlm_program::step` replay; Lean (research layer) | 9 programs proved |
 | execution modes | every call labelled supplied / acquired / verified / unverified-native, or refused and counted; one vocabulary with the working graph's provenance (`qlm_block::labelled::provenance`) | `qlm_program::modes`; Python `qlm.capabilities.ModeExecutor`, `EXECUTION_MODES` | MID exec-limits fixture: 495 calls under five orders, every mode, value and report identical (Rust and through the binding) |
-| in the model | the library is part of the checkpoint: section `capabilities/1`, the canonical store form, every content id verified on load (a tampered capability is refused). The numeric read names capabilities by id; they resolve against it. A composed session writes one Capability node per capability into its document graph, `ModelRef` = the content id, and `ModelLibrary::resolve` turns a `ModelRef` back into the operation. Python: `qlm.load(path).capabilities`, `qlm.block.write_sections(..., capabilities=)` | `qlm_block::sections` (`capabilities`), `qlm_block::ModelLibrary` | `crates/qlm-block/tests/checkpoint_capabilities.rs`: a checkpoint-loaded session derives 7 = arithmetic.add(3, 4) with only SUB in the ALU, its Result node Acquired with the capability's id |
+| in the model | the library is part of the saved model: a node for each program, which uses the programs it calls, every content id verified when the model is opened (a tampered program is refused). The numeric read names capabilities by id; they resolve against it. A composed session writes one Capability node per capability into its document graph, `ModelRef` = the content id, and `ModelLibrary::resolve` turns a `ModelRef` back into the operation. Python: `qlm.load(path).capabilities` | `qlm_block::saved`, `qlm_block::ModelLibrary` | `crates/qlm-block/tests/saved_capabilities.rs`: a reopened session derives 7 = arithmetic.add(3, 4) with only SUB in the ALU, its Result node Acquired with the capability's id |
 | import | an exported library inserted unchanged into the content-addressed store; names, types and provenance kept beside it | `qlm_synth::import` | MID-CURRICULUM-001: 42 capabilities; 1,320 calls identical from store and export, 1,279 of them values (the 41 refusals are out-of-domain inputs, refused identically) |
 | use over the working graph | addressed, filtered, bound, executed and written as Result nodes | `qlm_block::invoke` | engine tests; G3 |
-| use in inference | `invoke::Invocable` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired; a checkpoint's `numeric_read` names them by id | `qlm_block::quantity`, `qlm_block::compose` | the acquired add derives what the ALU add derives, item for item |
+| use in inference | `invoke::Invocable` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired; a model's numeric read names them by id | `qlm_block::quantity`, `qlm_block::compose` | the acquired add derives what the ALU add derives, item for item |
 
 **Lifecycle: acquire → compose → verify (functional) → promote → reuse** ([cycle.md](cycle.md#promotion-from-a-template-to-a-capability-r12)).
 A capability is acquired from examples or imported; the cycle composes capabilities into a derivation; the
@@ -35,20 +35,21 @@ the caller's, from its own reference; the engine never derives them from evaluat
 **Provenance of promoted capabilities** is kept beside the content-addressed store (as an import's names and sources
 are): never part of an identity, so an identical program reached by two routes is one capability. It records the
 template id AND the hash of the constant values (`constants`): a template id is relative to its constants, so
-`add(x, c0)` over `[1]` and over `[2]` share it. A checkpoint persists it in the `capabilities/1` section's optional
-`provenance` map, outside the content ids ([SECTIONS.md](../SECTIONS.md)); a fitted capability address persists as
-the `capability-address/1` section.
+`add(x, c0)` over `[1]` and over `[2]` share it. A saved model
+keeps it with each Program node, outside the content ids ([persistence](persistence.md)), and a fitted capability address
+as an AddressTable node.
 
 **Rules**
 - A capability's identity is its content hash. Names are for people.
 - The canonical library format is `qlm_program::capability::Library`; its JSON store form
   (`{"capabilities": {ID: ...}, "ids": [...]}`), and the program and operation forms it is built on, are
-  `qlm_program::capability::json` (one implementation). The checkpoint section `capabilities/1` is that store form.
+  `qlm_program::capability::json` (one implementation). A saved model has a node for each
+  program instead, with uses of the programs it calls (`saved/reads/programs.rs`).
   The other formats (synth JSON for requests and results, curriculum exports, research pickles) are interchange
   formats, not stores; the synth and export forms read and write programs through it.
 - **Addressing over Capability nodes** (`qlm_block::capability_address`). Which capability the next step calls is a
   read of the working graph:
-  - *candidates*: the Capability nodes, each resolved to its operation through the checkpoint's library
+  - *candidates*: the Capability nodes, each resolved to its operation through the model's library
     (`capability_candidates`; a node the library does not hold is refused; a program the invoke step cannot call,
     such as one reading memory, is named in `not_callable`);
   - *features*: named families read from the graph and the partial derivation (inputs' count and relations,
@@ -69,8 +70,8 @@ the `capability-address/1` section.
     16, the fitted scorer reaches 4 of 16 held-out items, a uniform address none. These are engine tests, not research
     claims. Naive Bayes counts correlated families (depth, `state:results`, `prev:none`) as independent evidence; by
     mean rank the full family set is no better than the input families (4.8 against 4.6).
-  - *persisted* as the checkpoint section `capability-address/1` beside `capabilities/1` (its JSON form, content id
-    verified on load; [SECTIONS.md](../SECTIONS.md)). *Not yet*: the composed session does not use it; the numeric
+  - *persisted* as an AddressTable node of the saved model beside its Library (its JSON form, content id
+    verified on load; [persistence](persistence.md)). *Not yet*: the composed session does not use it; the numeric
     read still offers its configured list.
 - A capability is applied only inside its validated domain and within caller-stated bounds. **The domain half is not
   enforced everywhere yet** (below).
@@ -85,7 +86,7 @@ and returns 0 for -3 x 4, with no error (measured by mid-training, 12 December 2
 
 | call | check |
 |---|---|
-| the numeric read of a composition whose checkpoint has an `execution_contracts` section | each capability it offers runs under its contract (`execution-contract/1`, #110 to #114): argument and result boxes and limits, nested calls included, in the one executor (`qlm_program::exec` with a guard). A capability the section gives no contract is refused when the composition is built; it never runs on a declared domain instead. The session record says "checked" with the contract ids |
+| the numeric read of a composition whose model has `execution_contracts` | each capability it offers runs under its contract (`execution-contract/1`, #110 to #114): argument and result boxes and limits, nested calls included, in the one executor (`qlm_program::exec` with a guard). A capability the section gives no contract is refused when the composition is built; it never runs on a declared domain instead. The session record says "checked" with the contract ids |
 | the numeric read of a composition without that section | the coarse caller-declared `qlm_block::Domain` (`non_negative_integers` or `any`); the record says "unchecked" |
 | the cycle driver and `invoke` | the coarse `qlm_block::Domain` only: **not under contracts** |
 | the supplied arithmetic operations | not under contracts (there is no acquired-only mode yet) |
@@ -94,7 +95,7 @@ and returns 0 for -3 x 4, with no error (measured by mid-training, 12 December 2
 A call's outcome is one of: success, no contract, malformed, outside domain, undefined (reserved), exhausted (the limit
 named), failed. Logical cost (what a call is charged) and executed cost (steps run) are kept apart; only successes are
 remembered, and a remembered result is used only if the call would also pass every limit in force. Contracts and
-evidence are a checkpoint section (`execution_contracts/1`); a contract present is not thereby qualified. Shared
+evidence are a part of the saved model; a contract present is not thereby qualified. Shared
 conformance cases, part A (52 records, 22 calls, generated independently in Python) are checked by the engine's tests
 and are for LARQL/VINDEX too; part B (limits, nested refusals, remembered results) is not written. The evidence
 record (`execution-evidence/1`) is proposed, not agreed.

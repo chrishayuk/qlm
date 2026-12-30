@@ -1,8 +1,9 @@
 //! Bind one explicit program graph section to its model.
 use super::*;
+use crate::canonical::{canonical, sha256_hex};
 use crate::saved::{digest_of, name_of, Made, Opened};
 use crate::{ModelLibrary, TextLayer};
-use qlm_format::Checkpoint;
+use qlm_program::capability::json::capabilities_json;
 use serde_json::{json, Value as Json};
 
 const WRITER: &str = "graph composition/1";
@@ -16,80 +17,28 @@ pub struct Declaration {
     origin: Option<String>,
     library: String,
 }
+/// Names a library by its programs and the records of how they were promoted.
+fn library_identity(library: &ModelLibrary) -> Result<String, String> {
+    let programs = capabilities_json(library.library())?;
+    let mut all = json!({"version": 1, "capabilities": programs});
+    if !library.provenances().is_empty() {
+        let records = library.provenances().iter();
+        all["provenance"] = records.map(|(id, r)| (id.to_string(), r.clone())).collect();
+    }
+    Ok(sha256_hex(canonical(&all)?.as_bytes()))
+}
 impl Declaration {
-    pub(crate) fn loaded(payload: &Json, ck: &Checkpoint) -> qlm_format::Result<Self> {
-        // The source is a declaration about provenance, not a signature.
-        // Require the same recorded source for the base, library and wiring.
-        let required = ck.requires()?;
-        if required.len() != 2
-            || !required.iter().any(|r| r == "capabilities/1")
-            || !required.iter().any(|r| r == "graph-calls/1")
-        {
-            return Err(qlm_format::Error::Format(
-                "unexpected graph feature set".into(),
-            ));
-        }
-        let p = ck.provenance();
-        let model = &p["model"];
-        let graph = &p["sections"]["graph_calls"];
-        let source = &model["sources"][0];
-        let digest = |s: &str| {
-            s.len() == 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        };
-        let writer = WRITER;
-        if p["entry_point"] != writer
-            || model["writer"] != writer
-            || graph["writer"] != writer
-            || !p["sections_base"].as_str().is_some_and(digest)
-            || p["sections"]["capabilities"] != *graph
-            || model["sources"] != graph["sources"]
-            || !model["sources"].as_array().is_some_and(|s| s.len() == 1)
-            || !source["sha256"].as_str().is_some_and(digest)
-            || !source["path"]
-                .as_str()
-                .and_then(|s| s.strip_suffix("/manifest.json"))
-                .is_some_and(digest)
-            || source["path"]
-                .as_str()
-                .and_then(|s| s.strip_suffix("/manifest.json"))
-                != p["sections_base"].as_str()
-            || !p["engine_revision"].as_str().is_some_and(|s| !s.is_empty())
-            || graph["engine_revision"] != p["engine_revision"]
-        {
-            return Err(qlm_format::Error::Format(
-                "incomplete or inconsistent graph provenance".into(),
-            ));
-        }
-        Self::from_parent(payload, ck, Some(ck.id.clone()))
-    }
-    fn from_parent(
-        payload: &Json,
-        ck: &Checkpoint,
-        origin: Option<String>,
-    ) -> qlm_format::Result<Self> {
-        let library = ck
-            .config("capabilities")
-            .ok_or_else(|| qlm_format::Error::Format("missing graph library".into()))?;
-        let identity = qlm_format::sha256_hex(qlm_format::canonical(library)?.as_bytes());
-        Ok(Self {
-            payload: payload.clone(),
-            origin,
-            library: identity,
-        })
-    }
     /// The declaration as a saved model holds it: what it says, the library it is wired over, and the saved model
     /// (`origin`) it came from. A declaration that is not saved yet has none.
     pub(crate) fn over(
         payload: Json,
         library: &ModelLibrary,
         origin: Option<String>,
-    ) -> qlm_format::Result<Self> {
+    ) -> Result<Self, String> {
         Ok(Self {
             payload,
             origin,
-            library: crate::sections::library_identity(library)?,
+            library: library_identity(library)?,
         })
     }
     pub(crate) fn payload(&self) -> &Json {
@@ -140,8 +89,7 @@ pub(crate) fn bind(
 ) -> Result<(GraphCalls, Vec<Entry>), String> {
     let library = library.ok_or("missing graph library")?;
     let body = declaration.payload();
-    if crate::sections::library_identity(library).map_err(|e| e.to_string())? != declaration.library
-    {
+    if library_identity(library)? != declaration.library {
         return Err("graph library differs from its source".into());
     }
     if library.execution_contracts().is_some()
@@ -200,7 +148,7 @@ pub fn compose(parent: &Opened, declaration: &Json) -> crate::saved::Result<Made
     sections.check()?;
     let text = TextLayer::for_sections(made.words.clone(), sections)?;
     crate::compose::Composition::from_sections(sections.clone(), text.vocab())?;
-    let sha256 = name_of(&digest_of(qlm_format::canonical(declaration)?.as_bytes()));
+    let sha256 = sha256_hex(canonical(declaration)?.as_bytes());
     let record = json!({"writer": WRITER, "sources": [{"path": "declaration", "sha256": sha256}]});
     made.learned(crate::saved::schema::role::GRAPH_CALLS, &record)?;
     made.population = digest_of(

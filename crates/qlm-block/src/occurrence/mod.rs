@@ -293,30 +293,10 @@ impl Observation {
         .map_err(ReadError::Selection)
     }
 }
-pub(crate) fn invalid_policy() -> qlm_format::Error {
-    qlm_format::Error::Native(qlm_format::NativeRefusal::Unadmitted(
-        "config.occurrence_read: invalid or non-native policy",
-    ))
-}
+/// What a policy that does not check is refused with.
+pub(crate) const INVALID_POLICY: &str = "invalid occurrence read policy";
 
 impl Read {
-    pub(crate) fn admitted(
-        value: &serde_json::Value,
-        version: u64,
-        width: Option<usize>,
-    ) -> qlm_format::Result<Self> {
-        if version != qlm_format::VERSION_NATIVE {
-            return Err(invalid_policy());
-        }
-        let read: Self = serde_json::from_value(value.clone()).map_err(|_| invalid_policy())?;
-        read.check(width.unwrap_or(read.width))
-            .map_err(|_| invalid_policy())?;
-        if serde_json::to_value(&read).map_err(|_| invalid_policy())? != *value {
-            return Err(invalid_policy());
-        }
-        Ok(read)
-    }
-
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         let p = &self.policy;
         let symbols =
@@ -452,8 +432,8 @@ impl Operator for Read {
     }
 }
 
-// Format 3 stores scalar probabilities as canonical decimal strings.
-// The wire representation must round-trip each bit and rejects alternate spellings.
+// A policy as plain data has its probabilities as canonical decimal strings.
+// They round-trip each bit, and other spellings are refused.
 mod weight_values {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(values: &[f64; 4], s: S) -> Result<S::Ok, S::Error> {

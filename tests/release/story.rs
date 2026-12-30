@@ -12,7 +12,7 @@ fn main() {
     let text = TextLayer::for_sections(vocabulary.clone(), &sections).unwrap();
     let comp = Composition::from_sections(sections, &vocabulary)
         .unwrap()
-        .of_checkpoint(&model.id);
+        .of_model(&model.id);
     let data = std::fs::read_to_string(&a[2]).unwrap();
     let inputs: Vec<_> = data.lines().collect();
     assert_eq!(inputs.len(), 320);

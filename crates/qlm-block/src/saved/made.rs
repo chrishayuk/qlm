@@ -18,7 +18,6 @@ pub enum EntryPoint {
     /// The fit command over a finished model.
     RecountCommand,
     AcquireCommand,
-    PythonBinding,
     /// `qlm_api::acquisition::save`, the supported library route: it passes the running program's digest itself.
     AcquisitionApi,
     /// The declaration of graph calls over a model with programs.
@@ -34,7 +33,6 @@ impl EntryPoint {
             Self::FitCommand => "qlm fit",
             Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",
-            Self::PythonBinding => "qlm.block.write_sections",
             Self::AcquisitionApi => "qlm_api::acquisition::save",
             Self::GraphCalls => "graph composition/1",
         }
@@ -109,7 +107,7 @@ impl Made {
 
     fn provenance(&self, by: Maker<'_>) -> Provenance {
         Provenance {
-            engine_revision: qlm_format::ENGINE_REVISION.into(),
+            engine_revision: crate::ENGINE_REVISION.into(),
             engine: by.engine,
             entry_point: by.by.name().into(),
             created: by.created.into(),

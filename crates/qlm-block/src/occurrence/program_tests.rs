@@ -1,6 +1,7 @@
 use super::*;
 use crate::compose::Document;
 use crate::lexical::{form_of, write_occurrence, FormLimits, LexicalIdentity, FORM};
+use crate::saved::content::settings::taken;
 use crate::state::StateBudgets;
 use qlm_program::capability::Library;
 use qlm_program::lower::{lower, Exit, Frame};
@@ -263,7 +264,12 @@ fn undeclared_policies_and_programs_are_refused() {
 fn a_policy_reads_back_from_its_one_spelling() {
     let read = follower();
     let value = serde_json::to_value(&read).unwrap();
-    let mut back = Program::header(&value).unwrap();
+    let sound = |v: &Value| {
+        taken::<Program>(v)
+            .ok()
+            .filter(|p| p.check_policy().is_ok())
+    };
+    let mut back = sound(&value).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), value);
     let (_, library) = library(&operation(FOLLOWER, STEPS));
     back.bind(read.bound.as_ref().unwrap().rows.clone(), Some(&library))
@@ -273,11 +279,11 @@ fn a_policy_reads_back_from_its_one_spelling() {
         ("weight", json!("0.750")),
         ("capability", json!(read.capability.to_uppercase())),
         ("version", json!(25)),
-        ("bound", json!(null)),
+        ("bound", json!(true)),
     ] {
         let mut other = value.clone();
         other[k] = v;
-        assert!(Program::header(&other).is_none(), "{k}");
+        assert!(sound(&other).is_none(), "{k}");
     }
 }
 

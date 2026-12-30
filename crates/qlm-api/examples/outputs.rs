@@ -1,4 +1,4 @@
-//! What a checkpoint answers, one JSON line per stage of each request, for `scripts/qualify/compare_outputs.py`.
+//! What a saved model answers, one JSON line per stage of each request, for `scripts/qualify/compare_outputs.py`.
 //!
 //! Compiles against the comparison's base revision as well: copy this file into that tree.
 //!
@@ -75,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = TextLayer::for_sections(opened.words.clone(), &opened.sections)?;
     let model = Arc::new(opened.model);
     let composition =
-        Composition::from_sections(opened.sections, &opened.words)?.of_checkpoint(&model.id);
+        Composition::from_sections(opened.sections, &opened.words)?.of_model(&model.id);
     for (i, line) in std::io::stdin().lock().lines().enumerate() {
         let mut request: Value = serde_json::from_str(&line?)?;
         let edits: Vec<(usize, u32)> =

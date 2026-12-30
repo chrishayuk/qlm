@@ -8,6 +8,7 @@ use qlm_block::compose::edit_route::EditRouteError;
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, PROVENANCE, RECORD_KEY};
 use qlm_block::compose::slot_edit::{SlotEditError, SlotWord, NEW_NODE_IN_REGION};
 use qlm_block::slots::Fact;
+use std::collections::BTreeMap;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -1048,7 +1049,7 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
 }
 
 #[test]
-fn span_versions_survive_checkpoint_and_keep_prior_edges() {
+fn span_versions_survive_saving_and_keep_prior_edges() {
     use qlm_block::slots::SlotView;
     let m = model();
     let mut cfg = config(&m);
@@ -1058,27 +1059,11 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
     stage.rules.max_versions = 2;
     assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
-    let (_dir, path) = write(&c, &m, "span-history");
-    let ck = Checkpoint::open(&path).unwrap();
-    for limit in [json!(0), json!(null), json!(4294967296u64)] {
-        let mut bad = ck.clone();
-        bad.manifest["config"]["composition"]["slot_rules"]["max_versions"] = limit;
-        assert!(Sections::from_checkpoint(&bad).is_err());
-    }
-    // a checkpoint whose slot rules do not declare the version budget is refused, naming the declaration
-    let mut undeclared = ck.clone();
-    (undeclared.manifest["config"]["composition"]["slot_rules"].as_object_mut())
-        .unwrap()
-        .remove("max_versions");
-    let e = Sections::from_checkpoint(&undeclared)
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains(qlm_block::compose::MISSING_MAX_VERSIONS), "{e}");
-    let mut bad = Sections::from_checkpoint(&ck).unwrap();
+    let saved = reopen(&c, &m);
+    let mut bad = saved.sections.clone();
     bad.slot_rules.as_mut().unwrap().max_versions = 0;
     assert!(bad.check().is_err());
-    let loaded =
-        Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let loaded = Composition::from_sections(saved.sections, &saved.words).unwrap();
     assert_eq!(c.config(), loaded.config());
     // the control keeps more versions: the reads see only each slot's current version, so they are equal
     let wider = Composition::new(config(&m), data(&m), m.v1()).unwrap();

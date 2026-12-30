@@ -7,7 +7,7 @@
 //! - reading a position twice changes nothing; no region stays open; a refused push changes nothing;
 //! - inside a spelled word the step is silent and writes nothing; the word is settled once, when it ends, as the
 //!   unknown word, with the read made at its start;
-//! - the step round-trips through a checkpoint with its content id.
+//! - the step round-trips through a saved model with its content id.
 
 #[path = "flat_copy.rs"]
 mod flat_copy;
@@ -242,14 +242,14 @@ fn a_refused_push_leaves_the_graph_and_the_prediction_as_they_were() {
 }
 
 #[test]
-fn a_copy_step_round_trips_through_a_checkpoint() {
+fn a_copy_step_comes_back_from_a_saved_model() {
     use qlm_block::sections::{StepPlace, StepRead};
     let m = model();
     let p = params(&m, 6.0);
     let c = composition(&m, p.clone());
-    let (_t, path) = write(&c, &m, "copy-step");
-    let ck = Checkpoint::open(&path).unwrap();
-    let s = Sections::from_checkpoint(&ck).unwrap();
+    let Opened {
+        sections: s, words, ..
+    } = reopen(&c, &m);
     assert_eq!(s.steps[0].after, StepPlace::End);
     assert_eq!(
         s.steps[0].reads,
@@ -264,7 +264,7 @@ fn a_copy_step_round_trips_through_a_checkpoint() {
     let mut bad = s.clone();
     bad.steps[0].reads[0].0 = StepPlace::End;
     assert!(bad.check().is_err());
-    let r = Composition::from_sections(s, &ck.vocab).unwrap();
+    let r = Composition::from_sections(s, &words).unwrap();
     let back = qlm_block::compose::steps_of(&r.data().order)
         .next()
         .unwrap();

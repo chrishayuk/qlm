@@ -65,7 +65,7 @@ fn spelling() -> SpellSection {
 fn words_and_end() -> usize {
     words().len() + 1
 }
-fn sections(offer: bool, address: bool) -> Sections {
+pub fn sections(offer: bool, address: bool) -> Sections {
     let (library, add) = library();
     let mut config = json!({
         "kind": "numeric_read", "ops": ["ADD", "SUB"], "depth": 2, "beam": 20,
@@ -105,7 +105,7 @@ fn sections(offer: bool, address: bool) -> Sections {
     let config = NumericReadConfig::from_json_with(&config, Some(&library)).unwrap();
     Sections {
         numeric: Some(NumericSection { config, data }),
-        capabilities: Some(library),
+        capabilities: offer.then_some(library),
         composition: vec![CompositionStage::Spell, CompositionStage::NumericRead],
         spell: Some(spelling()),
         ..Sections::default()
@@ -141,5 +141,5 @@ fn an_offer_of_a_program_that_the_model_does_not_have_is_refused() {
         provenance: &provenance(&without),
     };
     let said = saved::commit(parts).err().unwrap().to_string();
-    assert!(said.contains("capabilities"), "{said}");
+    assert!(said.contains("which the model does not have"), "{said}");
 }

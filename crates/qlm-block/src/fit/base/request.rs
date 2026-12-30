@@ -41,7 +41,7 @@ pub struct Relevance {
     pub bands: [usize; 3],
 }
 
-/// How the fitted relevance selects and weighs earlier occurrences, as the checkpoint's config states it.
+/// How the fitted relevance selects and weighs earlier occurrences, as the model's config states it.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Read {

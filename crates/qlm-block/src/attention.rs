@@ -13,9 +13,7 @@
 //! is what let QLM-ATTENTION-GAP-001 find that the damping and the positivity filter cost about
 //! 0.12 bits at 10k, and that uniform weighting over every earlier word matches the best softmax.
 //!
-//! A checkpoint without an `attention` section keeps the original rule bit for bit
-//! ([`AttentionConfig::legacy`]). Floats in the checkpoint are stored as strings: checkpoint ids
-//! hash canonical JSON with no floats.
+//! [`AttentionConfig::damped_top`] is that rule. In JSON the temperature is a decimal string.
 
 use crate::address::top_k;
 use crate::route::{Route, Slot};
@@ -62,8 +60,8 @@ pub struct AttentionConfig {
 }
 
 impl AttentionConfig {
-    /// The fitted model's rule: positive top `top`, damped, earlier words only.
-    pub fn legacy(top: usize) -> Self {
+    /// The best `top` of the earlier words that score above zero, with damped weights.
+    pub fn damped_top(top: usize) -> Self {
         AttentionConfig {
             candidates: Candidates::default(),
             selection: Selection::PositiveTopK(top),
@@ -138,7 +136,7 @@ impl AttentionConfig {
         js.into_iter().zip(w).collect()
     }
 
-    /// The checkpoint form (floats as strings).
+    /// The form as plain data (floats as strings).
     pub fn to_json(&self) -> Value {
         let (sel, k) = match self.selection {
             Selection::All => ("all", None),

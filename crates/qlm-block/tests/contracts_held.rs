@@ -1,4 +1,4 @@
-//! A checkpoint's capabilities are held to its execution contracts wherever they are offered: the composition's
+//! A saved model's capabilities are held to its execution contracts wherever they are offered: the composition's
 //! numeric read, the library ([`ModelLibrary::invocable`]) and the Capability nodes the cycle and `invoke` address
 //! ([`capability_candidates`]). One rule ([`ExecutionContracts::hold`]): a capability with a contract runs in the
 //! checked executor; one without is refused by name, never run on its declared domain. Without contracts nothing
@@ -6,6 +6,7 @@
 mod cycle_support;
 use cycle_support::*;
 use qlm_alu::{Alu, Value};
+use qlm_block::canonical::{canonical, sha256_hex};
 use qlm_block::capability_address::capability_candidates;
 use qlm_block::execution_contracts::{ExecutionContracts, EVIDENCE_FORMAT};
 use qlm_block::{Domain, ModelLibrary};
@@ -50,7 +51,7 @@ fn contracts(lib: &ModelLibrary, ids: &[Id]) -> ExecutionContracts {
             "drawn": "all inputs of the box", "most_steps": "1", "most_steps_at": ["0", "1"], "nested": "none",
             "engine": "test", "enforcement": "checked"})
     };
-    let id = |v: &Json| qlm_format::sha256_hex(qlm_format::canonical(v).unwrap().as_bytes());
+    let id = |v: &Json| sha256_hex(canonical(v).unwrap().as_bytes());
     let (eq, em) = (ev(&q.0), ev(&m.0));
     let v = json!({"version": 1, "policy": "execution-qualification/1",
         "top": {ids[0].to_string(): q.0, ids[1].to_string(): m.0},
@@ -172,9 +173,9 @@ fn capability_nodes_are_held_to_their_contracts() {
     assert_eq!(cands.caps.len(), 2);
 }
 
-/// `Sections::library` is the library as executed: held to the checkpoint's contracts when it has them.
+/// `Sections::library` is the library as executed: held to the model's contracts when it has them.
 #[test]
-fn the_checkpoint_library_as_executed_is_held() {
+fn the_library_as_executed_is_held() {
     let (lib, ids) = library(&["arithmetic.quotient", "arithmetic.multiply"]);
     let c = contracts(&lib, &ids);
     let s = qlm_block::Sections {

@@ -110,6 +110,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     promote::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (recorded in saved models).
-    m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
+    m.add("ENGINE_REVISION", qlm_block::ENGINE_REVISION)?;
     Ok(())
 }

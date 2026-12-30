@@ -1,8 +1,6 @@
-//! Canonical JSON: Python's `json.dumps(o, sort_keys=True, separators=(",", ":"))`, the form a
-//! checkpoint id hashes.
-
-use crate::{bad, Result};
-use serde_json::{Map, Value};
+//! One spelling of a JSON value, for content that is named by its digest: Python's
+//! `json.dumps(o, sort_keys=True, separators=(",", ":"))`.
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn canon_str(s: &str, out: &mut String) {
@@ -30,16 +28,16 @@ fn canon_str(s: &str, out: &mut String) {
 }
 
 /// Canonical JSON matching Python's `json.dumps(o, sort_keys=True, separators=(",", ":"))`.
-/// Floats are not supported in hashed content (their text form is not portable); manifests
-/// hold only strings, integers, booleans, null, lists and objects there.
-pub fn canonical(v: &Value) -> Result<String> {
-    fn go(v: &Value, out: &mut String) -> Result<()> {
+/// Floats are not supported in hashed content (their text form is not portable); what is
+/// named by it holds only strings, integers, booleans, null, lists and objects.
+pub fn canonical(v: &Value) -> Result<String, String> {
+    fn go(v: &Value, out: &mut String) -> Result<(), String> {
         match v {
             Value::Null => out.push_str("null"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Number(n) => {
                 if n.is_f64() {
-                    return bad("floats are not allowed in a checkpoint's hashed manifest");
+                    return Err("canonical JSON holds no real numbers".into());
                 }
                 out.push_str(&n.to_string())
             }
@@ -75,11 +73,26 @@ pub fn canonical(v: &Value) -> Result<String> {
     Ok(s)
 }
 
-pub(crate) fn body_of(man: &Map<String, Value>) -> Value {
-    Value::Object(
-        man.iter()
-            .filter(|(k, _)| k.as_str() != "checkpoint_id" && k.as_str() != "created")
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    )
+/// The SHA-256 of some bytes, in lowercase hexadecimal digits.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    crate::saved::name_of(&crate::saved::digest_of(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_matches_python() {
+        let v = serde_json::json!({"b": [1, true, null], "a": {"z": "é\n", "y": -3}});
+        assert_eq!(
+            canonical(&v).unwrap(),
+            concat!(
+                r#"{"a":{"y":-3,"z":""#,
+                "\\u00e9\\n",
+                r#""},"b":[1,true,null]}"#
+            )
+        );
+        assert!(canonical(&serde_json::json!({"x": 0.5})).is_err());
+    }
 }

@@ -1,6 +1,6 @@
 //! A capability as the occurrence read's policy: the third form.
 //!
-//! The policy names one operation of the checkpoint's capability library by content id. The operation reads the
+//! The policy names one operation of the model's capability library by content id. The operation reads the
 //! document's Tokens in the order the graph's links give them and decides the next word, or that the document ends.
 //! What it computes is model data: another program is another id, and nothing here changes.
 //!
@@ -119,7 +119,7 @@ pub struct Program {
     pub(super) text: String,
     pub(super) width: usize,
     pub(super) max_tokens: usize,
-    /// The content id of the operation, in the checkpoint's `capabilities` section.
+    /// The content id of the operation, in the model's `capabilities` section.
     capability: String,
     /// The words the program names, in the order of its symbols.
     symbols: Vec<String>,
@@ -184,12 +184,6 @@ impl Program {
             weight: self.weight,
             limits: self.limits,
         })
-    }
-
-    pub(crate) fn header(value: &Value) -> Option<Self> {
-        let read: Self = serde_json::from_value(value.clone()).ok()?;
-        // one spelling of each policy: a hashed manifest has no second form
-        (serde_json::to_value(&read).ok()? == *value && read.check_policy().is_ok()).then_some(read)
     }
 
     fn check_policy(&self) -> Result<(), ReadError> {
@@ -280,7 +274,7 @@ impl Program {
 
     fn bound(&self) -> Result<(&Bound, &Operation), ReadError> {
         let bound = self.bound.as_deref();
-        let bound = bound.ok_or("the program read is not bound to its checkpoint")?;
+        let bound = bound.ok_or("the program read is not bound to its model")?;
         Ok((bound, self.operation(Some(&bound.library))?))
     }
 

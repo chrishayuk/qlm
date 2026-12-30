@@ -3,10 +3,10 @@
 //! The support file is used only for the subsequent controlled graph edits.
 use qlm_block::clause_read::{MEMBER, SELECTS};
 use qlm_block::compose::{ComposedSession, Composition};
+use qlm_block::saved::{self, Opened};
 use qlm_block::sections::CompositionStage;
 use qlm_block::state::{Mode, NodeKind};
 use qlm_block::{Model, Policy, Sections};
-use qlm_format::Checkpoint;
 use serde_json::json;
 
 struct Arm {
@@ -15,10 +15,10 @@ struct Arm {
 }
 
 impl Arm {
-    fn new(ck: &Checkpoint, sections: Sections) -> Arm {
+    fn new(opened: &Opened, sections: Sections) -> Arm {
         Arm {
-            model: Model::from_checkpoint_base_only(ck).unwrap(),
-            composition: Composition::from_sections(sections, &ck.vocab).unwrap(),
+            model: opened.model.clone(),
+            composition: Composition::from_sections(sections, &opened.words).unwrap(),
         }
     }
     fn session(&self, tokens: usize) -> ComposedSession<&Model> {
@@ -39,8 +39,8 @@ fn without_clauses(s: &Sections) -> Sections {
     p
 }
 
-fn documents(ck: &Checkpoint, text: &str, lines: usize, docs: usize) -> Vec<Vec<u32>> {
-    let layer = qlm_block::TextLayer::closed(ck.vocab.clone()).unwrap();
+fn documents(opened: &Opened, text: &str, lines: usize, docs: usize) -> Vec<Vec<u32>> {
+    let layer = qlm_block::TextLayer::closed(opened.words.clone()).unwrap();
     let input = std::fs::read_to_string(text).unwrap();
     let all: Vec<_> = input.lines().collect();
     (all.chunks(lines).take(docs))
@@ -48,18 +48,18 @@ fn documents(ck: &Checkpoint, text: &str, lines: usize, docs: usize) -> Vec<Vec<
         .collect()
 }
 
-fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
-    let sections = Sections::from_checkpoint(ck).unwrap();
+fn parity(opened: &Opened, text: &str, lines: usize, docs: usize) {
+    let sections = opened.sections.clone();
     assert!(
         sections.clauses.is_some(),
-        "a checkpoint with the clause read"
+        "a saved model with the clause read"
     );
     let (with, parent) = (
-        Arm::new(ck, sections.clone()),
-        Arm::new(ck, without_clauses(&sections)),
+        Arm::new(opened, sections.clone()),
+        Arm::new(opened, without_clauses(&sections)),
     );
     let (mut positions, mut differ, mut clauses, mut edges, mut replays) = (0, 0, 0, 0, 0);
-    for ids in documents(ck, text, lines, docs) {
+    for ids in documents(opened, text, lines, docs) {
         let (mut a, mut b) = (with.session(ids.len() + 1), parent.session(ids.len() + 1));
         for &t in &ids {
             // A refused write fails the read. Never count that position as a successful comparison.
@@ -107,9 +107,9 @@ fn rows(path: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// The passages' questions by the checkpoint's own text policy (as clause_report reads them).
-fn questions(ck: &Checkpoint, text: &str, key: &str) -> Vec<Question> {
-    let layer = qlm_block::TextLayer::closed(ck.vocab.clone()).unwrap();
+/// The passages' questions by the model's own text policy (as clause_report reads them).
+fn questions(opened: &Opened, text: &str, key: &str) -> Vec<Question> {
+    let layer = qlm_block::TextLayer::closed(opened.words.clone()).unwrap();
     let keys: std::collections::BTreeMap<String, serde_json::Value> = (rows(key).into_iter())
         .map(|k| (k["id"].as_str().unwrap().to_string(), k))
         .collect();
@@ -150,14 +150,14 @@ fn without_selected(s: &Sections) -> Sections {
     p
 }
 
-fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
+fn arms(opened: &Opened, text: &str, key: &str, labels: &str, verify: bool) {
     let mut directional = [0usize; 3];
     use qlm_block::compose::edit_request::GraphEditRequest;
-    let sections = Sections::from_checkpoint(ck).unwrap();
-    let parent = Arm::new(ck, without_clauses(&sections));
-    let writing = Arm::new(ck, without_selected(&sections));
+    let sections = opened.sections.clone();
+    let parent = Arm::new(opened, without_clauses(&sections));
+    let writing = Arm::new(opened, without_selected(&sections));
     let beta = sections.selected.as_ref().unwrap().word.weight;
-    let composed = Arm::new(ck, sections.clone());
+    let composed = Arm::new(opened, sections.clone());
     let labels: std::collections::BTreeMap<String, usize> = rows(labels)
         .into_iter()
         .map(|k| {
@@ -174,7 +174,7 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
     let exact = |a: &[f64], b: &[f64]| {
         a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
     };
-    for q in &questions(ck, text, key) {
+    for q in &questions(opened, text, key) {
         let Some(&stating) = labels.get(&q.id) else {
             continue;
         };
@@ -380,9 +380,9 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
 }
 
 /// Compare two real sessions, not a projection of saved scores.
-/// Report-only: each story document's observed bits under the whole checkpoint, whatever its reads, so checkpoints
+/// Report-only: each story document's observed bits under the whole model, whatever its reads, so models
 /// with different sections (the language base, the reuse parent, a composed read) are compared on the same documents.
-fn bits(ck: &Checkpoint, args: &[String]) {
+fn bits(opened: &Opened, args: &[String]) {
     use rayon::prelude::*;
     let [manifest, hash, role, skip, take, longest, threads] = args else {
         panic!("bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
@@ -390,11 +390,11 @@ fn bits(ck: &Checkpoint, args: &[String]) {
     let size = |x: &str| x.parse::<usize>().unwrap();
     let (skip, take) = (size(skip), size(take));
     assert!(take > 0 && size(threads) > 0);
-    let sections = Sections::from_checkpoint(ck).unwrap();
-    let whole = Arm::new(ck, sections.clone());
+    let sections = opened.sections.clone();
+    let whole = Arm::new(opened, sections.clone());
     let source = (manifest.into(), hash.clone(), role.clone());
-    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
-    let end = ck.vocab.len() as u32;
+    let all = qlm_block::fit::corpus::documents(&source, &opened.words, &|| false).unwrap();
+    let end = opened.words.len() as u32;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(size(threads))
         .build()
@@ -418,7 +418,7 @@ fn bits(ck: &Checkpoint, args: &[String]) {
     println!("{}", json!(measured));
 }
 
-fn stories(ck: &Checkpoint, args: &[String]) {
+fn stories(opened: &Opened, args: &[String]) {
     use rayon::prelude::*;
     let [manifest, hash, role, skip, take, longest, threads] = args else {
         panic!("stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
@@ -426,12 +426,12 @@ fn stories(ck: &Checkpoint, args: &[String]) {
     let size = |x: &str| x.parse::<usize>().unwrap();
     let (skip, take) = (size(skip), size(take));
     assert!(take > 0 && size(threads) > 0);
-    let sections = Sections::from_checkpoint(ck).unwrap();
-    let parent = Arm::new(ck, without_clauses(&sections));
-    let composed = Arm::new(ck, sections.clone());
+    let sections = opened.sections.clone();
+    let parent = Arm::new(opened, without_clauses(&sections));
+    let composed = Arm::new(opened, sections.clone());
     let source = (manifest.into(), hash.clone(), role.clone());
-    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
-    let end = ck.vocab.len() as u32;
+    let all = qlm_block::fit::corpus::documents(&source, &opened.words, &|| false).unwrap();
+    let end = opened.words.len() as u32;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(size(threads))
         .build()
@@ -463,17 +463,17 @@ fn stories(ck: &Checkpoint, args: &[String]) {
 /// choice is an eligible word), and the slot fit (from the model's own
 /// embedding) of the answer and of the strongest eligible word, on the row the selected read's conditions see. With
 /// the read's own predicates, the cell and its strength. Nothing here feeds a fit or a prediction.
-fn report(ck: &Checkpoint, text: &str, key: &str) {
+fn report(opened: &Opened, text: &str, key: &str) {
     use qlm_block::selected_read::SlotTable;
-    let sections = Sections::from_checkpoint(ck).unwrap();
+    let sections = opened.sections.clone();
     let mut read = sections.selected.clone().unwrap();
-    let embed = Model::from_checkpoint_base_only(ck).unwrap().embed;
+    let embed = opened.model.clone().embed;
     read.slots = Some(std::sync::Arc::new(
         SlotTable::of(&embed, read.width).unwrap(),
     ));
-    let writing = Arm::new(ck, without_selected(&sections));
-    let composed = Arm::new(ck, sections.clone());
-    for q in &questions(ck, text, key) {
+    let writing = Arm::new(opened, without_selected(&sections));
+    let composed = Arm::new(opened, sections.clone());
+    for q in &questions(opened, text, key) {
         let mut w = writing.session(q.before.len() + 1);
         let mut c = composed.session(q.before.len() + 1);
         for &t in &q.before {
@@ -511,22 +511,22 @@ fn report(ck: &Checkpoint, text: &str, key: &str) {
 /// Report-only, over story documents: at every position where the read's resolved strength exceeds `above`, the
 /// probability left on words that are not eligible and on END, before and after the contribution, and whether the
 /// observed word was eligible. Summaries only.
-fn force(ck: &Checkpoint, args: &[String]) {
+fn force(opened: &Opened, args: &[String]) {
     let [manifest, hash, role, skip, take, above] = args else {
         panic!("force CK MANIFEST HASH ROLE SKIP TAKE ABOVE")
     };
     let size = |x: &str| x.parse::<usize>().unwrap();
     let above: f64 = above.parse().unwrap();
-    let sections = Sections::from_checkpoint(ck).unwrap();
+    let sections = opened.sections.clone();
     let read = sections.selected.clone().unwrap();
     let contribution = read
         .contribution
         .clone()
         .expect("a read with a contribution");
-    let writing = Arm::new(ck, without_selected(&sections));
+    let writing = Arm::new(opened, without_selected(&sections));
     let source = (manifest.into(), hash.clone(), role.clone());
-    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
-    let end = ck.vocab.len();
+    let all = qlm_block::fit::corpus::documents(&source, &opened.words, &|| false).unwrap();
+    let end = opened.words.len();
     let (mut n, mut positions, mut not_eligible) = (0usize, 0usize, 0usize);
     let (mut rest_before, mut rest_after, mut end_before, mut end_after) = (0., 0., 0., 0.);
     for doc in &all[size(skip)..size(skip) + size(take)] {
@@ -571,16 +571,16 @@ fn force(ck: &Checkpoint, args: &[String]) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [cmd, path, rest @ ..] = args.as_slice() else {
-        panic!("expected command and checkpoint")
+        panic!("expected command and model")
     };
-    let ck = Checkpoint::open(path).unwrap();
+    let opened = saved::find(path).unwrap();
     match (cmd.as_str(),rest){
-        ("parity",[text,lines,docs])=>parity(&ck,text,lines.parse().unwrap(),docs.parse().unwrap()),
-        ("arms"|"verify-arms",[text,key,labels])=>arms(&ck,text,key,labels,cmd=="verify-arms"),
-        ("stories",_)=>stories(&ck,rest),
-        ("report",[text,key])=>report(&ck,text,key),
-        ("force",_)=>force(&ck,rest),
-        ("bits",_)=>bits(&ck,rest),
+        ("parity",[text,lines,docs])=>parity(&opened,text,lines.parse().unwrap(),docs.parse().unwrap()),
+        ("arms"|"verify-arms",[text,key,labels])=>arms(&opened,text,key,labels,cmd=="verify-arms"),
+        ("stories",_)=>stories(&opened,rest),
+        ("report",[text,key])=>report(&opened,text,key),
+        ("force",_)=>force(&opened,rest),
+        ("bits",_)=>bits(&opened,rest),
         _=>panic!("arms|verify-arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE | bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
     }
 }

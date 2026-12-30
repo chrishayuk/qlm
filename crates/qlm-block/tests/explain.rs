@@ -4,7 +4,7 @@ use qlm_block::attention::{AttentionConfig, Candidates, Selection, Weighting};
 use qlm_block::{bench_data, Embeddings, Model, Policy, Session, Slot};
 
 /// A synthetic F1 with query-dependent band offsets, under the fitted (damped) rule or dense
-/// softmax over every earlier word (the learned BC checkpoint's configuration).
+/// softmax over every earlier word (the learned BC model's configuration).
 fn model(softmax: bool, seed: u64) -> Model {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, seed);
     let q1 = m.address.q1;

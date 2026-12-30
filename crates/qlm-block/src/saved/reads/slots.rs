@@ -5,6 +5,7 @@ use crate::saved::{
     content::settings,
     content::table::{self, Shape, Words},
     draft::Draft,
+    refusal::narrowed,
     revision::{field, flag, real, text, uint, Revision},
     schema::{axis, label, name},
     Refusal, Result,
@@ -41,6 +42,7 @@ const CONTEXT: &str = "context words, oldest first";
 const CONTEXT_CLASS: &str = "context words, oldest first; condition word; slot class";
 const CONTEXT_NEXT: &str = "context words, oldest first; next word";
 const ABSENT: i64 = -1;
+const MAX_VERSIONS: &str = "max_versions";
 
 const PER_WORD: Shape = Shape {
     row_is: axis::OUTCOMES,
@@ -182,7 +184,7 @@ impl Identity {
 fn write_rules(draft: &mut Draft, words: Words<'_>, r: &SlotRulesConfig) -> Result<Id> {
     let fields = [
         ("topic", Value::Bool(r.topic)),
-        ("max_versions", Value::Uint(r.max_versions.into())),
+        (MAX_VERSIONS, Value::Uint(r.max_versions.into())),
     ];
     let node = draft.node(label::SLOT_RULES, &fields)?;
     let pronouns = r.pronouns.iter().map(|w| (PRONOUN, w));
@@ -207,7 +209,7 @@ fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRule
     let at_most_one =
         |role| -> Result<Option<u32>> { saved.maybe(id, role)?.map(|w| words.row(w)).transpose() };
     Ok(SlotRulesConfig {
-        max_versions: field(&node, "max_versions", uint)?.try_into()?,
+        max_versions: narrowed(MAX_VERSIONS, field(&node, MAX_VERSIONS, uint)?)?,
         identity: settings::read::<Identity>(saved, saved.one(id, IDENTITY)?)?.policy(),
         topic: field(&node, "topic", flag)?,
         pronouns: all(PRONOUN)?,
@@ -238,7 +240,7 @@ pub fn read(
     Ok((
         SlotSection {
             config,
-            end: words.words.len().try_into()?,
+            end: narrowed("the row of END", words.words.len())?,
             read,
         },
         rules,
@@ -274,18 +276,18 @@ fn read_read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SlotRead>
     let mut classes: HashMap<_, BTreeMap<u32, f64>> = HashMap::new();
     for (k, v) in rows(CLASSES, CONTEXT_CLASS, 2)?.iter() {
         let condition = (k[context] != ABSENT)
-            .then(|| k[context].try_into())
+            .then(|| narrowed("a condition word", k[context]))
             .transpose()?;
         classes
             .entry((k[..context].to_vec(), condition))
             .or_default()
-            .insert(k[context + 1].try_into()?, v[0]);
+            .insert(narrowed("a slot class", k[context + 1])?, v[0]);
     }
     let mut post: HashMap<_, BTreeMap<u32, f64>> = HashMap::new();
     for (k, v) in rows(AFTER, CONTEXT_NEXT, 1)?.iter() {
         post.entry(k[..context].to_vec())
             .or_default()
-            .insert(k[context].try_into()?, v[0]);
+            .insert(narrowed("a next word", k[context])?, v[0]);
     }
     let tables = Tables {
         context,

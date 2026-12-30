@@ -1,9 +1,9 @@
 //! `qlm fit` end to end on a small corpus without an unknown marker: fit, save, exit, then load in a new process.
 use qlm_api::base::{fit as fit_model, request::Unbuildable, Prepared, Refusal, Stage};
+use qlm_block::canonical::sha256_hex;
 use qlm_block::fit::corpus;
 use qlm_block::mix::ExactMix;
 use qlm_block::saved;
-use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -324,7 +324,7 @@ fn an_undeclared_choice_or_changed_source_is_refused_before_a_fit() {
     let mut r = request.clone();
     r["memory_budget"] = json!(1);
     refused(&r, "unknown-key", "memory_budget");
-    // format 3 admits only null policies, so there is none to declare
+    // the fit has one identity and one rule for END, and a request cannot name another
     let mut r = request.clone();
     r["policies"] = json!({"identity": {}});
     refused(&r, "policy", "policies");

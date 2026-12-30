@@ -1,4 +1,4 @@
-//! `qlm block ...`: the embedding-native block (FBLOCK) from an immutable checkpoint.
+//! `qlm block ...`: the embedding-native block (FBLOCK) of a saved model.
 //!
 //! ```text
 //! qlm block inspect  CKPT
@@ -11,7 +11,7 @@
 //! qlm block bench    CKPT [--sentences 500] [--seed 1]
 //! ```
 //!
-//! A checkpoint with composition sections (exact memory, slots, spell, numeric read, ...) is
+//! A saved model with composition sections (exact memory, slots, spell, numeric read, ...) is
 //! refused: this command runs the base model only, never a composed session. `--base-only`
 //! runs its base model alone and says so on stderr.
 //!
@@ -19,7 +19,7 @@
 //! runs of letters, runs of digits, or single other characters; words outside the vocabulary
 //! become `<unk>`. The model is sentence-level: a prefix is the start of one sentence.
 //!
-//! Layout: this module loads the checkpoint and dispatches the subcommands; `text` (the training
+//! Layout: this module loads the model and dispatches the subcommands; `text` (the training
 //! data's tokenisation and the vocabulary), `report` (the explain and probe reports).
 
 mod report;
@@ -38,7 +38,7 @@ const BASE_ONLY: &str = "--base-only";
 const SUBCOMMANDS: &str =
     "subcommands: inspect, predict, explain, probe, trace, score, generate, bench";
 
-/// What a subcommand takes after its name: the checkpoint, and at most one text or file.
+/// What a subcommand takes after its name: the model, and at most one text or file.
 fn declared(sub: &str) -> Option<Declared> {
     let (places, valued, switches): (_, &[_], &[_]) = match sub {
         "inspect" => (1, &[], &[BASE_ONLY]),
@@ -115,13 +115,13 @@ pub fn main(args: &[String]) {
     let declared = declared(sub).unwrap_or_else(|| fail(SUBCOMMANDS));
     let args = declared.read(rest).unwrap_or_else(|e| fail(&e));
     let Some(path) = args.place(0) else {
-        fail("give a checkpoint directory: qlm block inspect CKPT")
+        fail("give a model folder: qlm block inspect CKPT")
     };
     let l = load(path, &args);
     let num = |f: &str, d: usize| args.number(f).unwrap_or_else(|e| fail(&e)).unwrap_or(d);
     match sub.as_str() {
         "inspect" => {
-            println!("checkpoint  {}", l.m.id);
+            println!("model       {}", l.m.id);
             println!(
                 "arm         {} (attention {}, memory {})",
                 l.m.arm.name(),

@@ -8,9 +8,8 @@ use crate::saved::{
     schema::{axis, label, name},
     Result,
 };
-use crate::sections::ReadPolicySection;
+use crate::sections::{Parameter, ReadPolicySection};
 use knotrail::{ordered2::Value, Id};
-use qlm_format::Array;
 
 const PARAMETER: &str = "parameter";
 const DESCRIPTION: &str = "description";
@@ -54,7 +53,7 @@ pub fn write(
 }
 pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<ReadPolicySection> {
     let node = saved.node(id, label::READ_POLICY)?;
-    let parameter = |p: Id| -> Result<(String, Array)> {
+    let parameter = |p: Id| -> Result<(String, Parameter)> {
         let node = saved.node(p, label::PARAMETER)?;
         let width = maybe_field(&node, WIDTH, uint)?;
         let values = saved.one(p, VALUES)?;
@@ -65,7 +64,7 @@ pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<ReadPolicy
         let shape = [rows].into_iter().chain(width).collect();
         Ok((
             field(&node, name::TEXT, text)?.into(),
-            Array::new(shape, data),
+            Parameter { shape, data },
         ))
     };
     Ok(ReadPolicySection {

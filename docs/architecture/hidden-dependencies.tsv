@@ -29,7 +29,7 @@ DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.counts	same	same	same	c285ac3d1a73247d417
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.depth	both	same	same	e27d06cd22fae27ddf23a97638bd726fe41a86316cea8ed2ada657b9f9bb38a3
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.key.question_words	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.min_lam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
-DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.offer_limit	refused(numeric read refused: the checkpoint's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the checkpoint's budget of 1 offered nodes is spent)	dbe051edf50522c8c70a93d59ae095b9d20b313b940b5e4924cc4de7fbd0fd91
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.offer_limit	refused(numeric read refused: the model's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the model's budget of 1 offered nodes is spent)	3d20979fc950ed6605c9bca535c77e9d7f949cc281e5efa8edb83c3c63aa3ce3
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.operations	both	downstream	both	9ef390960e41524caa7d1f32e48d59d23e80c9d1b3e2bb490164db5a21927fb9
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.post_n	downstream	downstream	downstream	7a2fafba3abeed123aa22ec55b941471930ac645b91b625d2f7d227fc09b01cd
 DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.read_min_lam	downstream	same	both	4f5c23919e1b0c6a78f002f95c7059781ff93c0d9e29263003a2f7736c0795a2
@@ -53,7 +53,7 @@ DEPENDENCY	B1.1,B1.10,B5.1	word.post2.counts	both	both	both	5d5b5599c84826685524
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.depth	both	same	same	e27d06cd22fae27ddf23a97638bd726fe41a86316cea8ed2ada657b9f9bb38a3
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.key.question_words	same	refused(the distribution steps ending at prediction/numeric_read did not finish (Exhausted): a key of 3 components for width 2)	refused(the distribution steps ending at prediction/numeric_read did not finish (Exhausted): a key of 4 components for width 2)	e5b29aa4d40c4aaa7c2c2232ac06f44babc2e0db088a6c7a6a8d35f82aa99d28
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.min_lam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
-DEPENDENCY	B1.1,B1.10,B5.1	word.post2.offer_limit	refused(numeric read refused: the checkpoint's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the checkpoint's budget of 1 offered nodes is spent)	dbe051edf50522c8c70a93d59ae095b9d20b313b940b5e4924cc4de7fbd0fd91
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.offer_limit	refused(numeric read refused: the model's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the model's budget of 1 offered nodes is spent)	3d20979fc950ed6605c9bca535c77e9d7f949cc281e5efa8edb83c3c63aa3ce3
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.operations	both	downstream	both	9ef390960e41524caa7d1f32e48d59d23e80c9d1b3e2bb490164db5a21927fb9
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.post_n	downstream	downstream	downstream	7a2fafba3abeed123aa22ec55b941471930ac645b91b625d2f7d227fc09b01cd
 DEPENDENCY	B1.1,B1.10,B5.1	word.post2.read_min_lam	downstream	same	both	4f5c23919e1b0c6a78f002f95c7059781ff93c0d9e29263003a2f7736c0795a2
@@ -188,4 +188,3 @@ DEPENDENCY	B5.3	word.post2.lexical_limit	both	same	same	031464936db1fcc053e4aef4
 DEPENDENCY	B5.7	distribution_stages	refused(data for stage exact_log_linear, which is not configured)	refused(data for stage mask_evidence, which is not configured)	both	96311ca454ce2ebd370f2ef6f844fd7919c06e1aecd306b4b217408f3182e262
 DEPENDENCY	B5.7	supplied.rare	both	both	both	7effede5df60d4995fae08600a2eecf2198a57adf3be55b42bce01d92f9d8f84
 DEPENDENCY	B5.9	fitted_under	refused(copy read: fitted_under "" is not a copy read's meaning)	same	refused(copy read: fitted_under "unsupported" is not a copy read's meaning)	5f72e3996490848adbfdc415d14d2b96abcb126912813094fe94295f9a80ed2d
-DEPENDENCY	B5.9	section.fitted_under	intermediate	refused(Format("copy.fitted_under must be text"))	intermediate	9f9ef43ab7b315670c8d3ef88f18cb4911e1eee44661beeefdee9f78ce0a572e

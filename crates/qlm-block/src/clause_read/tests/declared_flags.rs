@@ -4,9 +4,9 @@
 //! read does not use them, and still reads its tables itself.
 use super::declared_shared::{at, clause_nodes, holders, in_sentences, within, MOST, ORDER};
 use super::*;
+use crate::clause_read::write::{COMMON_ARRAY, LINKS_ARRAY};
 use crate::declared::{Feature, Frame, Origin, Outcome, Path, Quantity, Reach, Shape, Step, When};
 use crate::lexical::FORM;
-use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
 use crate::state::sequence::IN_SENTENCE;
 use crate::state::{Mode, NodeKind};
 use std::collections::BTreeSet;
@@ -110,7 +110,7 @@ fn each_word_table_is_one_supplied_node_with_an_edge_from_every_form_in_it() {
     r.write_selection(&mut d.graph_mut()).unwrap();
     {
         let g = d.graph();
-        // two nodes, each saying which checkpoint array it is
+        // two nodes, each saying which array of the model it is
         let sets = g.nodes_of(NodeKind::Collection);
         assert_eq!(sets.len(), 2);
         for (set, array) in sets.iter().zip([LINKS_ARRAY, COMMON_ARRAY]) {

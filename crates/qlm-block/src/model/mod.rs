@@ -2,17 +2,12 @@
 //! architecture and runs them in order; it adds no computation of its own beyond assembling
 //! the state x = [e_cur; r; f] (the arm's blocks).
 //!
-//! Layout: this module holds the model's parts and accessors; `load` (from a checkpoint),
-//! `routing` (addressing and routes), `execute` (the per-position code path, execution modes,
-//! evaluation), `intervene` (counterfactuals on a recorded provenance).
+//! Layout: this module holds the model's parts and accessors; `routing` (addressing and routes),
+//! `execute` (the per-position code path, execution modes, evaluation), `intervene` (counterfactuals on a recorded provenance).
 
 mod execute;
 mod identity;
 mod intervene;
-mod load;
-pub mod native_config;
-
-pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
 
 pub use identity::Derivation;
 
@@ -45,9 +40,9 @@ impl Arm {
 
 #[derive(Clone, Debug)]
 pub struct Model {
-    /// The checkpoint's id, or a changed model's own ([`Model::derived_from`]).
+    /// The saved model's id, or a changed model's own ([`Model::derived_from`]).
     pub id: String,
-    /// What was changed since the checkpoint; `None` for a model as its checkpoint gives it.
+    /// What was changed since the model was opened; `None` for a model as it was saved.
     pub derivation: Option<Derivation>,
     pub arm: Arm,
     /// Words; END = v (output only), START = v + 1 (input only).
@@ -58,10 +53,10 @@ pub struct Model {
     pub values: Option<Embeddings>,
     pub address: Addressing,
     pub relevance: Relevance,
-    /// Read budget of the fitted routing rule (the checkpoint's `top`).
+    /// Read budget of the fitted routing rule (the model's `top`).
     pub top: usize,
     /// How a position's read is formed: candidates, selection, weighting
-    /// ([`AttentionConfig`]). From the checkpoint's `attention` section, or the fitted rule.
+    /// ([`AttentionConfig`]). Saved with the model.
     pub attention: AttentionConfig,
     pub memory: Option<Memory>,
     pub readout: Readout,

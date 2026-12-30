@@ -1,4 +1,4 @@
-//! The cost of one long document on a checkpoint: nodes, edges, time per pushed token and per prediction.
+//! The cost of one long document on a saved model: nodes, edges, time per pushed token and per prediction.
 //!
 //! Compiles against a base revision as well: copy this file into that tree, and compare the two builds. Peak memory
 //! is the process's (`/usr/bin/time -l`).
@@ -33,14 +33,14 @@ fn absent(i: usize) -> String {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
-    let path = args.get(1).ok_or("no checkpoint")?;
+    let path = args.get(1).ok_or("no model")?;
     let tokens: usize = args.get(2).ok_or("no token count")?.parse()?;
     let every: usize = args.get(3).map_or(Ok(0), |s| s.parse())?;
     let opened = qlm_block::saved::find(path)?;
     let text = TextLayer::for_sections(opened.words.clone(), &opened.sections)?;
     let model = Arc::new(opened.model);
     let composition =
-        Composition::from_sections(opened.sections, &opened.words)?.of_checkpoint(&model.id);
+        Composition::from_sections(opened.sections, &opened.words)?.of_model(&model.id);
     let mut ids = vec![];
     for i in 0.. {
         if ids.len() >= tokens {

@@ -79,14 +79,14 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// What produced this session's results, for a run's record: the model's id and what was
-    /// changed since its checkpoint (`null`: nothing), this build of the engine, and where the
+    /// changed since the model was opened (`null`: nothing), this build of the engine, and where the
     /// attention's routes come from: `"model"`, or `"untracked"`
     /// for a policy the caller gave, which nothing here identifies.
     pub fn record(&self) -> serde_json::Value {
         serde_json::json!({
             "model_id": self.model.id,
             "derivation": self.model.derivation.as_ref().map(|d| d.to_json()),
-            "engine_revision": qlm_format::ENGINE_REVISION,
+            "engine_revision": crate::ENGINE_REVISION,
             "routes": match self.policy {
                 Policy::Threshold => "model",
                 Policy::Matched(_) | Policy::Explicit(_) => UNTRACKED,

@@ -1,5 +1,5 @@
 //! **Mask evidence.** A [`MaskTerm`] as the operator of a distribution step of the cycle (the one implementation of the term, shared
-//! with the checkpoint's mixture section): a log-linear term over a supplied token mask, split
+//! with the model's mixture section): a log-linear term over a supplied token mask, split
 //! by whether the token has occurred in the document,
 //!
 //! log q(x) = log p(x) + g_new · [mask(x) ∧ x unseen] + g_old · [mask(x) ∧ x seen] - log Z,

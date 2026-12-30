@@ -8,6 +8,7 @@ use super::*;
 use qlm_block::cycle::identity::{candidates, IdentityReason};
 use qlm_block::cycle::ENTITY_WORD;
 use qlm_block::state::NodeKind;
+use std::collections::BTreeMap;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -170,7 +171,7 @@ fn more_candidates_than_the_policy_allows_refuses_the_write() {
 
 // ---- S2b-1: reads marginalise over identity assignments; bindings wait on their mentions ----
 
-/// A fixture policy (test data, not a delivered checkpoint): a mention of a word with Entities also proposes a new one
+/// A fixture policy (test data, not a delivered model): a mention of a word with Entities also proposes a new one
 /// beside them (so the n-th mention of a word has n candidates), three at most, and a read may marginalise over up to
 /// nine assignments (two unresolved mentions of three).
 const BESIDE: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {

@@ -4,6 +4,7 @@ use qlm_block::compose::edit_request::GraphEditRequest as R;
 use qlm_block::cycle::identity::candidates;
 use qlm_block::slots::{SlotView, SLOT_PREFIX};
 use qlm_block::state::sequence::{IN_SENTENCE, PRECEDES};
+use std::collections::BTreeMap;
 mod permutation;
 mod score;
 use score::*;

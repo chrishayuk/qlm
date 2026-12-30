@@ -1,5 +1,5 @@
 //! Materialize the finite part of the spelling prior visible in one observed
-//! prefix. Never inspect continuations, append to the checkpoint or share a
+//! prefix. Never inspect continuations, append to the model or share a
 //! name table across documents. Training IDs stay fixed.
 use super::{Form, ReadError, ARM, RESIDUAL};
 use crate::{
@@ -33,7 +33,7 @@ pub struct Binding {
 
 /// The vocabulary of a form that binds each prompt's surfaces, under text policy `text`.
 pub(super) fn check_vocab(text: &str, vocab: &[String]) -> Result<(), ReadError> {
-    qlm_format::text::check_unique_vocabulary(vocab)
+    crate::spell::check_unique_vocabulary(vocab)
         .map_err(|_| ReadError::Invalid("duplicate vocabulary word"))?;
     if text == crate::spell::SENTENCES_1 {
         if vocab.iter().any(String::is_empty) {
@@ -156,7 +156,7 @@ impl Form {
         };
         (sections.attach_rows(&vocab)).map_err(|e| ReadError::Composition(e.to_string()))?;
         let read = (sections.occurrences.clone()).ok_or("no occurrence policy")?;
-        let composition = Composition::from_sections(sections, &vocab)?.of_checkpoint(&m.id);
+        let composition = Composition::from_sections(sections, &vocab)?.of_model(&m.id);
         Ok(Some(Binding {
             model,
             composition,

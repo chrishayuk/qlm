@@ -29,6 +29,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-16 | Python's `qlm.transitional`: a composition and slot tables put together by hand in Python, beside the ones a checkpoint describes | `qlm-python/src/slots.rs`, `compose.rs`, `python/qlm/transitional.py` | Early checkpoints were built from Python parts | A composition comes only from a checkpoint | none | The Python suite. The slot edits that one Python test made are tested in Rust (`tests/cases/slot_edit.rs`) | **Deleted** the constructors, the slot tables and the module. `Composition`, `ComposedSession` and `SpellVocab` are now named in `qlm.block`: relocated. The text layer's test, which CI left out and which had failed since 21 December, is repaired and runs there | none expected | in review |
 | K-17 | An open vocabulary made in Python, its second implementation there, and Python tests that only a model this engine refuses could run | `qlm-python/src/{spell,text,sections}.rs`, `python/tests/{text_reference,test_text_layer,test_del4_base_edits,test_graph_view,test_position_evidence}.py`; `address::top_k_full_sort` | The Python text layer was the reference for the port to Rust. The tests ran against DEL4-base-1's descendants | An open vocabulary comes only from a checkpoint | [Two bindings untested](#python-tests-that-no-model-could-run) | The open text layer equals the research code on 105 texts and 450 id sequences recorded without the engine (`tests/open_text.rs`). The closed layer still compares with the Python reference | **Deleted** the `SpellVocab` class, `CheckpointSections.spell_vocab`, `TextLayer`'s two optional arguments, the Python open vocabulary and the boundary pattern that guarded it. **Relocated** the full sort, a test reference, into the tests, with its test, which left `tests/execution.rs` | none: no production path ran it | in review |
 | K-18 | A second copy of the story beside its Token nodes: every word's count and last sentence, the order of first use, the open sentence and the token count, with the code that rebuilt it, compared it at each push in debug builds and after each replay (L04) | `qlm-block/src/story/{state.rs,session/index.rs}`, `ReplayDifference::Store`, Python `StorySession.{sentences,current,story_counts}`, `STORY_INDEX_STORES` | The story read of formats 1 and 2 used the counts. #432 deleted that read | none needed: the number of tokens comes from the token graph | none | Edited stories equal fresh ones at every later position (`tests/story_edits.rs`); refusals and limits (`tests/story_session.rs`) | **Deleted** the copy, its checks and their names | The rebuild at each push made debug runs quadratic in the story. Release builds lose two arrays as long as the vocabulary for each session | in review |
+| K-20 | QLM's own model files: formats 1, 2 and 3, their writers, readers, manifest, array files, download command and the crate that held them; and a Python route that saved a model from arrays (PY-07) | `crates/qlm-format`, `qlm-block/src/sections`, `model/load.rs`, `qlm-python/src/sections.rs`, `qlm pull` | QLM needed files before Knotrail could store a graph | One revision of a Knotrail graph, through `Repository` ([persistence](persistence.md)) | none for replacement. U-3 (a commit is held whole while it is published), U-4 and U-5 are open upstream | 1,000 recorded answers exact from saved revisions; nine registered fits repeated exactly from saved parents; six capabilities that no fit makes, each saved, answered by a new process, edited and undone | the crate, F01, DB-86, DB-95, PY-07 | see the page: opening 5.4 to 6.4 s against 8.7, equal peak memory, 1.2 MB for one changed number against a whole copy | retired |
 
 ### Python tests that no model could run
 
@@ -47,9 +48,9 @@ passed. K-17 deletes them. The engine's behaviour is tested in Rust where the ta
 | `test_position_evidence.py`, slots | The substage that a slot step reports | nothing |
 
 Three Python conversions have no test: an accepted slot edit, the fields of `HeldByOpenRead`, and
-`invoke_rows(evidence=...)`. **Owner:** Engine. **Exit test:** the first saved model that has slots and a numeric read
-runs one accepted edit of each kind, one held edit and one row evidence request from Python, and reads a slot step's
-evidence. DB-95 cannot close without it.
+`invoke_rows(evidence=...)`. This is DB-100.
+**Owner:** Engine. **Exit test:** a saved model that has slots and a numeric read runs one accepted edit of each kind, one held edit and one row evidence request from Python, and reads a slot step's
+evidence.
 
 ### Structural allowances
 
@@ -105,7 +106,7 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` had no production caller and are deleted (K-8) |
 | `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
 | `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
-| `qlm-format` | 1,431 | none | PENDING | Checkpoint files. The owner is to decide whether Knotrail's persistence replaces them |
+| `qlm-format` | 1,431 | none | DELETED (K-20) | A model is saved as a Knotrail graph |
 | `qlm-metrics` | 491 | none | DELETED (K-13) | Metrics, role statistics and run directories had no caller |
 | `qlm-api` | 606 | block, wgraph, format | RETAIN | The model-facing interface |
 | `qlm-server` | 380 | api | RETAIN | Transports |
@@ -158,20 +159,20 @@ What is left of the old crate is live code in three parts. Nothing in it lacks a
 
 ## Totals
 
-Production Rust lines are counted as above. They are for the branch that joins this stack with #432, which removes formats 1 and 2 with every mechanism that only they used.
+Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 76,839 at `24048be6`, before K-14 |
+| Production Rust lines | 89,949 | 75,121 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,197 remain as `qlm-block/src/state`) |
-| Crates | 13 | 9 |
-| Rust files over 800 lines | 23 | 19 |
+| Crates | 13 | 8 |
+| Rust files over 800 lines, tests included | 23 | 14, all of them tests (DB-98) |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Lines in the structural register | 115 | 91 |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
-| Dependencies removed | 0 | 0 (five crate-level declarations dropped) |
+| Packages in the lock file | 126 | 151: five of QLM's crates went, and saving in Knotrail brings SQLite and what builds it |
 
 ### Deleted, moved and merged
 

@@ -232,14 +232,14 @@ fn a_read_without_its_program_is_refused() {
         capabilities: None,
         ..whole.clone()
     };
-    let said = without.check().unwrap_err().to_string();
+    let said = without.check().unwrap_err();
     assert!(said.contains("not in the capabilities section"), "{said}");
     // a library that has another program only
     let other = Sections {
         capabilities: with_follower().sections.capabilities,
         ..whole
     };
-    let said = other.check().unwrap_err().to_string();
+    let said = other.check().unwrap_err();
     assert!(said.contains("not in the capabilities section"), "{said}");
     // a policy that names a program by no id, or one of another version, is no policy
     let data: Value = serde_json::from_str(&fixture("sentences.json")).unwrap();

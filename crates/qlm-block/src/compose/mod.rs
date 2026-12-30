@@ -32,8 +32,8 @@
 //!
 //! **Transitional.** Every stage is a step of the engine's cycle (`StepOperator`); the
 //! per-mechanism sessions are gone (docs/architecture/status.md, "Composed stages on the cycle").
-//! What remains transitional is the fixed list of stage kinds that a checkpoint's steps section
-//! names. Do not grow new stage kinds or Python wrapper layers on it; see DESIGN.md's status of
+//! What remains transitional is the fixed list of stage kinds that a model's stages
+//! name. Do not grow new stage kinds or Python wrapper layers on it; see DESIGN.md's status of
 //! the architecture (current, transitional, target).
 //!
 //! Reference: `q-lm-arch/v6/numread.py` (with `v6/boolread.py`) over `v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
@@ -178,14 +178,14 @@ pub struct Composition {
     slot_step: Option<Arc<SlotStep>>,
     /// The open vocabulary as a step's operator, built once.
     spell_step: Option<Arc<SpellStep>>,
-    /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
+    /// The model's capability library ([`Sections::capabilities`]): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
-    /// The execution contracts its capabilities are held to (a checkpoint's `execution_contracts` section).
+    /// The execution contracts its capabilities are held to ([`Sections::execution_contracts`]).
     /// `None`: the capabilities it offers run unchecked.
     contracts: Option<Arc<ExecutionContracts>>,
-    /// The checkpoint it was read from, for a session's record.
-    checkpoint: Option<String>,
+    /// The id of the saved model it was read from, for a session's record.
+    saved_as: Option<String>,
     /// How its sessions resolve a word's lexical identity.
     lexicon: Lexicon,
     /// The caller's bounds on a session's forms; `None`: what its token limit can need.
@@ -199,15 +199,15 @@ impl Composition {
         self
     }
 
-    /// Names the checkpoint this composition was read from, unchanged, for the record of its
-    /// sessions ([`ComposedSession::record`]). Whoever opened the checkpoint says so; nothing here
+    /// Names the saved model this composition was read from, unchanged, for the record of its
+    /// sessions ([`ComposedSession::record`]). Whoever opened the model says so; nothing here
     /// checks it.
-    pub fn of_checkpoint(mut self, id: &str) -> Self {
-        self.checkpoint = Some(id.to_string());
+    pub fn of_model(mut self, id: &str) -> Self {
+        self.saved_as = Some(id.to_string());
         self
     }
 
-    /// Holds every capability the numeric read offers to its execution contract in `contracts` (the checkpoint's
+    /// Holds every capability the numeric read offers to its execution contract in `contracts` (the model's
     /// section, already checked against the library). With contracts there is no unchecked capability: one the
     /// section gives no contract is refused here, never run on its declared domain instead.
     pub fn with_execution_contracts(
@@ -449,7 +449,7 @@ impl Composition {
             spell_step,
             capabilities,
             contracts: None,
-            checkpoint: None,
+            saved_as: None,
             lexicon,
             form_limits: None,
         };

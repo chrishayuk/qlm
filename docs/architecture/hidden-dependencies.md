@@ -59,6 +59,10 @@ shared by B2.4, B3.2 and B5.5 went with the story memory corrections.
 This is a supplied fixture audit. It cannot establish population coverage,
 capability acquisition, or the absence of other consumers.
 
+On 30 December 2026 it went to 188 probes. `section.fitted_under` of B5.9 set the field in a section of the deleted file
+format; `fitted_under` still probes the same input where the copy read is made. In both rows of `post2.offer_limit` the
+refusal now says "the model's budget" for "the checkpoint's budget", and nothing else differs.
+
 The [test helper](../../crates/qlm-block/tests/dependencies/panel.rs) rebuilds
 each arm twice and restores the baseline after each arm. It hashes length-framed
 intermediate and downstream observations in baseline and arm order, preserving

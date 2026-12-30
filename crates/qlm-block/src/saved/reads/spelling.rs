@@ -3,6 +3,7 @@ use crate::saved::{
     content::keyed::{self, Rows},
     content::table::Words,
     draft::Draft,
+    refusal::narrowed,
     revision::{field, maybe_field, real, text, uint, Revision},
     schema::label,
     Result,
@@ -66,8 +67,8 @@ pub fn read(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<SpellSecti
         let long = k.iter().position(|&x| x == NONE).unwrap_or(k.len());
         let run = k[..long]
             .iter()
-            .map(|&x| x.try_into())
-            .collect::<Result<Vec<u16>, _>>()?;
+            .map(|&x| narrowed("a letter of a run", x))
+            .collect::<Result<Vec<u16>>>()?;
         match k[long..].iter().all(|&x| x == NONE) {
             true => Ok((run, v.to_vec())),
             false => Err("a run of letters with a gap".into()),

@@ -1,4 +1,4 @@
-//! Interact checkpoint fields with their actual consumers. Preserve the
+//! Interact model fields with their actual consumers. Preserve the
 //! single-field reference register and also compare the operator identity.
 use super::*;
 

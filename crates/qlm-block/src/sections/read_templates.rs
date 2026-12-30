@@ -1,25 +1,9 @@
-//! `config.read_templates` (version 1): what the parameters of the `read_policy` section mean, as
-//! data the engine executes ([`crate::quantity::scorer`]). With it a numeric read needs no
-//! registered policy: the composition scores its derivations from the checkpoint alone. The
-//! `read_policy` section stays as it was written.
-//!
-//! ```text
-//! {"version": 1,
-//!  "params": {"theta": "theta", "dense": "w",             the read_policy parameters that hold
-//!             "word_classes": "word_classes",             the scorer's, by name
-//!             "word_vectors": "word_embedding"},
-//!  "templates": {"function_words": [...], "pair": [...], ...}}   its JSON form
-//! ```
-
-use super::fields::{bad, Sec};
-use super::ReadPolicySection;
+//! What the parameters of the read policy mean, as data that the engine executes ([`crate::quantity::scorer`]). With it a
+//! numeric read needs no registered policy.
+use super::{Parameter, ReadPolicySection};
 use crate::cycle::PolicyIdentity;
 use crate::quantity::scorer::{ScorerData, ScorerParams, Templates};
-use qlm_format::{Array, Error, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-
-pub(crate) const NAME: &str = "read_templates";
 
 /// The `read_policy` parameters that hold the scorer's, by name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,20 +23,7 @@ pub struct ReadTemplates {
 }
 
 impl ReadTemplates {
-    /// From the section's JSON, with or without its version.
-    pub fn from_json(v: &Value) -> Result<ReadTemplates> {
-        let mut v = v.clone();
-        if let Some(o) = v.as_object_mut() {
-            o.entry("version").or_insert(1.into());
-        }
-        from_section(&v)
-    }
-
-    pub fn to_json(&self) -> Result<Value> {
-        to_section(self)
-    }
-
-    /// The scorer of the policy's parameters, over a checkpoint vocabulary and the numeric read's
+    /// The scorer of the policy's parameters, over a vocabulary and the numeric read's
     /// number words.
     pub fn scorer<'a>(
         &self,
@@ -103,40 +74,11 @@ impl ReadTemplates {
     }
 }
 
-fn whole(name: &str, a: &Array) -> std::result::Result<Vec<i64>, String> {
+fn whole(name: &str, a: &Parameter) -> std::result::Result<Vec<i64>, String> {
     (a.data.iter())
         .map(|&x| match x as i64 {
             i if i as f64 == x && x.abs() < 9e15 => Ok(i),
             _ => Err(format!("parameter {name:?}: {x} is not a class")),
         })
         .collect()
-}
-
-pub(super) fn to_section(t: &ReadTemplates) -> Result<Value> {
-    let json = |r: serde_json::Result<Value>| r.map_err(|e| Error::Format(e.to_string()));
-    Ok(json!({
-        "version": 1,
-        "params": json(serde_json::to_value(&t.params))?,
-        "templates": json(serde_json::to_value(&t.templates))?,
-    }))
-}
-
-pub(super) fn from_section(v: &Value) -> Result<ReadTemplates> {
-    let s = Sec::versioned(
-        &format!("config.{NAME}"),
-        v,
-        &["version", "params", "templates"],
-    )?;
-    fn read<T: serde::de::DeserializeOwned>(s: &Sec, k: &str) -> Result<T> {
-        serde_json::from_value(s.get(k)?.clone())
-            .map_err(|e| Error::Format(format!("config.{NAME}.{k}: {e}")))
-    }
-    let t = ReadTemplates {
-        params: read(&s, "params")?,
-        templates: read(&s, "templates")?,
-    };
-    if let Err(e) = t.templates.check() {
-        return bad(format!("config.{NAME}: {e}"));
-    }
-    Ok(t)
 }

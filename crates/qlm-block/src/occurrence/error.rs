@@ -35,7 +35,7 @@ impl std::fmt::Display for ReadError {
     }
 }
 impl std::error::Error for ReadError {}
-// Only at the legacy Operator, evidence and CLI boundaries.
+/// For the operators and loaders whose refusals are plain text.
 impl From<ReadError> for String {
     fn from(reason: ReadError) -> Self {
         reason.to_string()
