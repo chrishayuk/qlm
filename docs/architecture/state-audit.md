@@ -115,9 +115,9 @@ DB-96 asks for.
 
 | # | Mechanism | What is wrong with it | A graph-native form now | Proposal |
 |---|---|---|---|---|
-| 1 | The numeric gate (DB-15, LI-5) | Keyed by the last two words and the question's words | In part: the address table keys on counts and the kind of word, but also on word classes | Replace: the address table is the only gate |
+| 1 | The numeric gate (DB-15, LI-5) | Keyed by the last two words and the question's words | Only an address table keyed on counts and the kind of word (R, Q, P, K). Its word classes (c1, c2) are a word key too, and no command fits its cells | Before DB-96: retire both word-keyed gates, value and Boolean, with their gating (contribution not measured), or wait for DB-96 |
 | 2 | The scorer's dense term and its role flags (DB-14, LI-3, LI-4) | A mean of word vectors pools the operands of one sentence. The flags compare strings | None: role paths need a writer of holders and units (LI-2) | Retire both, and record what is lost |
-| 3 | The comparison's class (DB-16, LI-6) | Works the class out again by cosine and drops the stored `slot/<class>` edge | Yes: the stored class | Replace |
+| 3 | The comparison's class (DB-16, LI-6) | Works the class out again by cosine and drops the stored `slot/<class>` edge | No. The stored class is itself written from a table by word (`slot_of`). Reading it removes the second classification only | Consolidate: compare on the stored class |
 | 4 | The slot read's continuation (DB-16, LI-7) | Counts keyed by context words, not by the node read | None without a new fit | Retire |
 | 5 | The exact memory | A count model over word contexts, beside the graph's reads, in every kept model | None in 1A | Measure its worth on held-out stories, then the owner decides |
 | 6 | The policies kept for parity (`cycle/selection.rs`) | Selection fixed in code | Stated in the saved model, under a new meaning name | Replace. With the numeric read's search limit and the unused `min_lam` |
@@ -127,4 +127,5 @@ DB-96 asks for.
 
 A retirement is its own change, with a new recorded baseline that replays exactly in a new process. DB-14 to DB-16
 close through learned navigation, so retiring them in 1A needs new exit conditions: the mechanism is deleted, its loss
-measured on a natively fitted model, and the capability recorded as lost.
+measured on a natively fitted model, and the capability recorded as lost. A removal before DB-96 says "contribution not
+measured", and the choice is the owner's.
