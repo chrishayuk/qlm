@@ -124,7 +124,7 @@ It is enabled so that a model can be [a revision of a Knotrail repository](persi
 | Unsafe code | Knotrail forbids it in its own source. SQLite and its binding are not Rust that this check can speak for |
 | Build cost | A small program with Knotrail took 3.5 s of processor time to build without the feature and 85 s with it |
 | Size | A program that does not open a repository is as large as before. The CLI is measured when it opens models |
-| Platforms | The wheel and release builds are macOS on Arm, Linux on x86-64 and Windows on x86-64. Only macOS was built here, so the other two rest on CI |
+| Platforms | The wheel and release builds are macOS on Arm, Linux on x86-64 and Windows on x86-64. Only macOS was built here. `wheels.yml` builds all three for every pull request that changes `Cargo.lock` |
 | Boundary | QLM names no SQLite type, table or file layout. A direct dependency on a storage crate is still refused by `knotrail_boundary.py` |
 | File format | Knotrail may change it between releases. [What QLM does then](persistence.md#when-the-pinned-knotrail-changes) |
 

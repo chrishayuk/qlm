@@ -11,7 +11,7 @@ use crate::saved::{
 };
 use crate::{
     clause_read::{ClauseRead, Data},
-    invoke::scoped::language::Declaration,
+    invoke::scoped::language::{self, Declaration},
     sections::{self, CompositionStage as Stage, Mixture},
     ExactConfig, ExactMemory, ExactMix, MaskTerm, Model, Sections,
 };
@@ -174,6 +174,7 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, s: &Sections) -> Re
     if let Some(d) = &s.graph_calls {
         let means = meaning::now(meaning::GRAPH_CALLS)?;
         let calls = draft.node(label::GRAPH_CALLS, &[(name::MEANING, Value::Text(&means))])?;
+        language::bind(d, words.words, s.capabilities.as_ref())?;
         let payload = settings::write_exactly(draft, d.payload())?;
         draft.link(calls, role::SETTINGS, payload)?;
         draft.link(model, role::GRAPH_CALLS, calls)?;
@@ -335,7 +336,10 @@ pub fn read(
         let node = saved.node(calls, label::GRAPH_CALLS)?;
         meaning::check(&node, &meaning::now(meaning::GRAPH_CALLS)?)?;
         let payload = settings::of(saved, calls)?;
-        s.graph_calls = Some(Declaration::saved(payload, library, base.id.clone())?);
+        let declared = Declaration::saved(payload, library, base.id.clone())?;
+        // a payload is read as it lies: only binding it asks for every field, and refuses one that it does not know
+        language::bind(&declared, words.words, Some(library))?;
+        s.graph_calls = Some(declared);
         at.push((meaning::GRAPH_CALLS, calls));
     }
     for id in saved.uses(model, role::STEP)? {

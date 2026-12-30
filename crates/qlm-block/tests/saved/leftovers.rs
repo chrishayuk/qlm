@@ -2,6 +2,7 @@
 use super::{
     composed::{stage, unsaved},
     occurrences::{frozen, the_read, PROGRAM, RULES},
+    programs::joined,
     small::{model, words},
     tools::{edited, open, plus, repoint, revision, stored, way, Whole},
 };
@@ -132,6 +133,18 @@ fn a_program_says_once_what_it_calls_and_nothing_unknown() {
     for (name, says) in [("dependencies", "in two places"), ("teacher", "teacher")] {
         refused(&was, says, |s| {
             vec![plus(s, body(s), name, Value::Text("a stale list"))]
+        });
+    }
+}
+#[test]
+fn a_graph_call_says_nothing_unknown() {
+    let was = joined();
+    let payload = |s: &Revision<'_>| way(s, MODEL_ID, &[role::GRAPH_CALLS, role::SETTINGS]);
+    let wiring = |s: &Revision<'_>| way(s, payload(s), &["wiring"]);
+    let call = |s: &Revision<'_>| way(s, wiring(s), &["calls", "at_000000"]);
+    for place in [&payload as &dyn Fn(&Revision<'_>) -> Id, &wiring, &call] {
+        refused(&was, "teacher", |s| {
+            vec![plus(s, place(s), "teacher", Value::Uint(3))]
         });
     }
 }
