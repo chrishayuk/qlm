@@ -1,60 +1,40 @@
-//! Invoking acquired capabilities over the working graph: address by counted keys, filter by
-//! arity/domain/definedness, bind, execute, write; a later step consumes an earlier result node.
+//! Invoking acquired capabilities over the working graph, one step of the cycle at a time: address by counted keys,
+//! filter by arity/domain/definedness, bind, execute, write; a later step consumes an earlier result node.
 //! Capabilities: MID-CURRICULUM-001's frozen library (qlm-synth fixture).
 
-use qlm_alu::{Alu, Limits, Value};
+mod cycle_support;
+use cycle_support::counted::{start, Counted};
+use cycle_support::{caps, observed};
+use qlm_alu::Value;
+use qlm_block::cycle::{
+    step_content, CycleTypes, DefinitionError, LimitError, Partial, Proposal, RefusalReason,
+    ScorerError, StepRecord, TemplateStep, TransformError, WriteRefusal,
+};
 use qlm_block::invoke::*;
 use qlm_block::quantity::graph::QuantityTypes;
-use qlm_block::state::{Graph, Mode, ModelRef, NodeKind, Provenance, StateBudgets};
-use qlm_block::Domain;
-use qlm_synth::import::library_from_export;
+use qlm_block::state::{Graph, Mode, ModelRef, NodeId, NodeKind, Provenance, StateBudgets};
 
-fn caps(names: &[&str]) -> Vec<Invocable> {
-    let v: serde_json::Value = serde_json::from_str(include_str!(
-        "../../qlm-synth/tests/fixtures/curriculum001-library.json"
-    ))
-    .unwrap();
-    let (lib, imported, _) = library_from_export(&v).unwrap();
-    names
-        .iter()
-        .map(|n| {
-            let c = imported.iter().find(|c| c.name == *n).unwrap();
-            Invocable {
-                id: c.id,
-                name: c.name.clone(),
-                op: lib.get(c.id).unwrap(),
-                domain: Domain::NonNegativeIntegers,
-                work: 1 << 16,
-                store_bits: 1 << 16,
-                contract: None,
-            }
-        })
-        .collect()
-}
+const ARITHMETIC: [&str; 3] = ["arithmetic.add", "arithmetic.double", "arithmetic.subtract"];
 
-fn alu() -> Alu {
-    Alu::new(Limits::bounded(4096, 8192))
-}
-
-fn setup(vals: &[i64]) -> (Graph, QuantityTypes, usize) {
+/// A graph with one observed quantity per value, and a Goal.
+fn setup(vals: &[i64]) -> (Graph, CycleTypes, Partial, NodeId) {
     let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 1000,
         max_edges: 1000,
         max_dense_values: 0,
     });
-    let t = QuantityTypes::intern(&mut g);
-    let obs = |op: &str| Provenance {
-        mode: Mode::Observed,
-        by: None,
-        op: op.into(),
-    };
-    for &v in vals {
-        let n = g.add_node(NodeKind::Quantity, obs("record")).unwrap();
-        g.set_attr(n, t.value, Value::int(v)).unwrap();
-    }
-    let goal = g.add_node(NodeKind::Goal, obs("question")).unwrap();
-    (g, t, goal)
+    let t = CycleTypes::intern(&mut g, 2);
+    let inputs: Vec<NodeId> = (vals.iter())
+        .map(|&v| cycle_support::quantity(&mut g, &t, v))
+        .collect();
+    let goal = g.add_node(NodeKind::Goal, observed()).unwrap();
+    (g, t, start(&inputs, &[]), goal)
+}
+
+/// The nodes a later step may read, in the whole graph.
+fn live(g: &Graph, t: &QuantityTypes) -> Vec<Operand> {
+    operands(g, t, &|_| vec![]).unwrap()
 }
 
 fn w(s: &str) -> Vec<String> {
@@ -86,234 +66,127 @@ fn binds() -> BindTable {
     b
 }
 
-fn cfg(write: bool, require: Option<usize>) -> InvokeConfig {
-    InvokeConfig {
-        top_caps: 3,
-        max_operands: 8,
-        max_bindings: 64,
-        bindings: Bindings::Distinct,
-        require,
-        write,
-    }
+/// The three arithmetic programs, addressed by the words of `goal`.
+fn addressed<'a>(c: &'a [Invocable], goal: &str) -> Counted<'a> {
+    Counted::new(c, keys().log_posterior(&w(goal)), binds())
+}
+
+/// `at` after `proposal`, which wrote `result`.
+fn after(mut at: Partial, proposal: Proposal, result: NodeId) -> Partial {
+    let content = step_content(&at, proposal.kind, proposal.op, &proposal.operands).unwrap();
+    at.steps.push(StepRecord {
+        application: 0,
+        offer: proposal.offer,
+        step: TemplateStep {
+            kind: proposal.kind,
+            op: proposal.op,
+            operands: proposal.operands,
+        },
+        results: vec![result],
+        raw: proposal.log_prob,
+        combined: proposal.log_prob,
+        content,
+        event: None,
+        stop_log_prob: None,
+    });
+    at
 }
 
 #[test]
 fn addresses_binds_executes_and_writes() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
-    let (mut g, t, goal) = setup(&[9, 4]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("minus")),
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    )
-    .unwrap();
+    let c = caps(&ARITHMETIC);
+    let (mut g, t, at, _) = setup(&[9, 4]);
+    let out = addressed(&c, "minus").run(&mut g, &t, &at);
     let best = &out[0];
     assert_eq!(c[best.cap].name, "arithmetic.subtract");
     assert_eq!(best.value, Value::int(5)); // 9 - 4 by the counted binding, not 4 - 9
-    let n = best.node.unwrap();
-    assert_eq!(g.kind(n), Some(NodeKind::Result));
-    let p = g.provenance(n).unwrap();
+    assert_eq!(g.kind(best.node), Some(NodeKind::Result));
+    let p = g.provenance(best.node).unwrap();
     assert_eq!(
         (p.mode, p.by),
         (Mode::Acquired, Some(ModelRef(c[2].id.bytes())))
     );
-    let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
-    assert_eq!(from, best.operands);
+    assert_eq!(
+        cycle_support::derived_from(&g, &t, best.node),
+        best.operands
+    );
     let total: f64 = out.iter().map(|x| x.prob).sum();
     assert!((total - 1.0).abs() < 1e-12);
-    let linked: f64 = g.edges(goal, t.candidate).iter().map(|e| e.weight).sum();
-    assert!((linked - 1.0).abs() < 1e-12);
 }
 
 #[test]
 fn a_later_step_consumes_the_written_result() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
-    let (mut g, t, goal) = setup(&[3, 4]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let s1 = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("sum of")),
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    )
-    .unwrap();
-    assert_eq!(s1[0].value, Value::int(7));
-    let r = s1[0].node.unwrap();
-    // Re-address: the result is an operand now; the chain requires it.
-    let ops2 = operands(&g, &t, &|_| vec![]).unwrap();
-    assert!(ops2
+    let c = caps(&ARITHMETIC);
+    let (mut g, t, at, _) = setup(&[3, 4]);
+    let sum = addressed(&c, "sum of");
+    let proposal = sum.propose(&g, &t, &at).unwrap().remove(0);
+    let first = sum.apply(&mut g, &t, &at, &proposal).unwrap();
+    assert_eq!(first.value, Value::int(7));
+    // Re-address: the result is an operand now.
+    assert!(live(&g, &t.quantity)
         .iter()
-        .any(|o| o.node == r && o.feats.contains(&"kind:result".to_string())));
-    let s2 = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("twice")),
-        &binds(),
-        &ops2,
-        &cfg(true, Some(r)),
-        &alu(),
-    )
-    .unwrap();
-    assert_eq!(c[s2[0].cap].name, "arithmetic.double");
-    assert_eq!(s2[0].value, Value::int(14));
-    let n = s2[0].node.unwrap();
-    assert_eq!(g.edges(n, t.derived_from)[0].dst, r);
-}
-
-#[test]
-fn writes_disabled_leave_the_graph_unchanged() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
-    let (mut g, t, goal) = setup(&[3, 4]);
-    let before = g.nodes_of(NodeKind::Result).len();
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("sum of")),
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    )
-    .unwrap();
-    assert!(out.iter().all(|x| x.node.is_none()));
-    assert_eq!(g.nodes_of(NodeKind::Result).len(), before);
-    assert!(g.edges(goal, t.candidate).is_empty());
+        .any(|o| o.node == first.node && o.feats.contains(&"kind:result".to_string())));
+    let at = after(at, proposal, first.node);
+    let second = addressed(&c, "twice").run(&mut g, &t, &at);
+    assert_eq!(c[second[0].cap].name, "arithmetic.double");
+    let chained = (second.iter())
+        .find(|x| x.operands == [first.node])
+        .expect("the program is offered the result");
+    assert_eq!(chained.value, Value::int(14));
+    assert_eq!(
+        cycle_support::derived_from(&g, &t, chained.node),
+        [first.node]
+    );
 }
 
 #[test]
 fn the_state_filters_arity_domain_and_definedness() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let c = caps(&ARITHMETIC);
     // One operand: binary capabilities are not proposed, whatever the address says.
-    let (mut g, t, goal) = setup(&[6]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("sum of minus")),
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    )
-    .unwrap();
+    let (mut g, t, at, _) = setup(&[6]);
+    let out = addressed(&c, "sum of minus").run(&mut g, &t, &at);
     assert!(out.iter().all(|x| c[x.cap].name == "arithmetic.double"));
     assert_eq!(out[0].value, Value::int(12));
     // Outside the declared domain: refused, not guessed.
-    let (mut g, t, goal) = setup(&[-6]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("twice")),
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    )
-    .unwrap();
-    assert!(out.is_empty());
+    let (g, t, at, _) = setup(&[-6]);
+    assert!(addressed(&c, "twice")
+        .propose(&g, &t, &at)
+        .unwrap()
+        .is_empty());
     // A work bound too small to finish: no candidate.
     let mut tight = c.clone();
     for x in &mut tight {
         x.work = 0;
     }
-    let (mut g, t, goal) = setup(&[2, 3]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &tight,
-        &keys().log_posterior(&w("sum")),
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    )
-    .unwrap();
-    assert!(out.is_empty());
+    let (g, t, at, _) = setup(&[2, 3]);
+    assert!(addressed(&tight, "sum")
+        .propose(&g, &t, &at)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
 fn bounds_and_errors_are_named() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
-    let (mut g, t, goal) = setup(&[1, 2, 3, 4, 5]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let mut small = cfg(false, None);
-    small.max_operands = 4;
-    let e = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&[]),
-        &binds(),
-        &ops,
-        &small,
-        &alu(),
-    );
-    assert!(e.unwrap_err().contains("at most 4"));
-    let mut few = cfg(false, None);
-    few.max_bindings = 3;
-    let e = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&[]),
-        &binds(),
-        &ops,
-        &few,
-        &alu(),
-    );
-    assert!(e.unwrap_err().contains("bindings"));
-    let k2 = CountedKeys::new(2, 0.5).unwrap();
-    let e = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &k2.log_posterior(&[]),
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    );
-    assert!(e.unwrap_err().contains("address scores"));
-    let nan = [f64::NAN, 0.0, 0.0];
-    let e = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &nan,
-        &binds(),
-        &ops,
-        &cfg(false, None),
-        &alu(),
-    );
-    assert!(e.unwrap_err().contains("NaN"));
+    let c = caps(&ARITHMETIC);
+    let (g, t, at, _) = setup(&[1, 2, 3, 4, 5]);
+    let refused = |step: &Counted<'_>| step.propose(&g, &t, &at).unwrap_err();
+    let mut small = addressed(&c, "");
+    small.bounds.invoke.max_operands = 4;
+    assert!(matches!(
+        refused(&small),
+        TransformError::Limit(LimitError::Operands { found: 5, limit: 4 })
+    ));
+    let mut few = addressed(&c, "");
+    few.bounds.invoke.max_bindings = 3;
+    assert!(matches!(
+        refused(&few),
+        TransformError::Limit(LimitError::Bindings { limit: 3, .. })
+    ));
+    let two = CountedKeys::new(2, 0.5).unwrap().log_posterior(&[]);
+    for scores in [two, vec![f64::NAN, 0.0, 0.0]] {
+        let step = Counted::new(&c, scores, binds());
+        assert!(matches!(refused(&step), TransformError::Scorer(_)));
+    }
     assert!(CountedKeys::new(0, 1.0).is_err());
     assert!(CountedKeys::new(2, 0.0).is_err());
     let mut k = CountedKeys::new(2, 1.0).unwrap();
@@ -321,89 +194,38 @@ fn bounds_and_errors_are_named() {
     let mut b = BindTable::new(1.0).unwrap();
     b.count(0, 2, 0, &[]).unwrap();
     assert!(b.count(0, 3, 0, &[]).is_err());
-    // Writes beyond the graph's budget are refused.
-    let (mut g, t, goal) = setup(&[2, 3]);
+    // A write beyond the graph's budget is refused, and writes nothing.
+    let (mut g, t, at, _) = setup(&[2, 3]);
     g.set_state_budgets(StateBudgets {
-        max_nodes: 3,
+        max_nodes: g.len(),
         max_edges: 1000,
         max_dense_values: 0,
     });
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let e = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &keys().log_posterior(&w("sum")),
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    );
-    assert!(e.is_err());
-    // A refusal writes nothing: the budget, an unknown goal.
-    assert!(g.nodes_of(NodeKind::Result).is_empty());
-    assert!(g.edges(goal, t.candidate).is_empty());
-    let (mut g, t, goal) = setup(&[2, 3]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let e = invoke_step(
-        &mut g,
-        &t,
-        999,
-        &c,
-        &keys().log_posterior(&w("sum")),
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    );
-    assert!(e.unwrap_err().contains("goal"));
-    assert!(g.nodes_of(NodeKind::Result).is_empty());
-    assert_eq!(operands(&g, &t, &|_| vec![]).unwrap().len(), 2);
-    let _ = goal;
+    let sum = addressed(&c, "sum");
+    let before = g.clone();
+    for proposal in sum.propose(&g, &t, &at).unwrap() {
+        let refusal = sum.apply(&mut g, &t, &at, &proposal).unwrap_err();
+        assert!(matches!(refusal.reason, RefusalReason::Write(_)));
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+    }
 }
 
-/// An address score of -inf masks a capability: it is not proposed, and the rest are written.
+/// An address score of -inf masks a capability: it is not proposed, and the rest are.
 #[test]
 fn a_masked_capability_is_not_proposed() {
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
-    let (mut g, t, goal) = setup(&[9, 4]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let mut lp = keys().log_posterior(&w("minus"));
-    let best = (0..lp.len())
-        .max_by(|&a, &b| lp[a].total_cmp(&lp[b]))
+    let c = caps(&ARITHMETIC);
+    let (mut g, t, at, _) = setup(&[9, 4]);
+    let mut step = addressed(&c, "minus");
+    let best = (0..c.len())
+        .max_by(|&a, &b| step.scores[a].total_cmp(&step.scores[b]))
         .unwrap();
-    lp[best] = f64::NEG_INFINITY;
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &lp,
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    )
-    .unwrap();
+    step.scores[best] = f64::NEG_INFINITY;
+    let out = step.run(&mut g, &t, &at);
     assert!(!out.is_empty());
     assert!(out.iter().all(|x| x.cap != best && x.prob.is_finite()));
     assert!((out.iter().map(|x| x.prob).sum::<f64>() - 1.0).abs() < 1e-12);
-    assert_eq!(g.nodes_of(NodeKind::Result).len(), out.len());
-    let all_masked = vec![f64::NEG_INFINITY; c.len()];
-    let none = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &all_masked,
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    )
-    .unwrap();
-    assert!(none.is_empty());
+    step.scores = vec![f64::NEG_INFINITY; c.len()];
+    assert!(step.propose(&g, &t, &at).unwrap().is_empty());
 }
 
 #[test]
@@ -414,22 +236,10 @@ fn deterministic_and_counting_is_a_posterior() {
     assert!((z - 1.0).abs() < 1e-12);
     assert!(lp[1] > lp[0] && lp[1] > lp[2]);
     assert_eq!(k.log_posterior(&w("unseen words")), k.log_posterior(&[]));
-    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let c = caps(&ARITHMETIC);
     let run = || {
-        let (mut g, t, goal) = setup(&[9, 4, 2]);
-        let ops = operands(&g, &t, &|_| vec![]).unwrap();
-        invoke_step(
-            &mut g,
-            &t,
-            goal,
-            &c,
-            &keys().log_posterior(&w("minus")),
-            &binds(),
-            &ops,
-            &cfg(true, None),
-            &alu(),
-        )
-        .unwrap()
+        let (mut g, t, at, _) = setup(&[9, 4, 2]);
+        addressed(&c, "minus").run(&mut g, &t, &at)
     };
     assert_eq!(run(), run());
 }
@@ -438,41 +248,34 @@ fn deterministic_and_counting_is_a_posterior() {
 /// that needs more edges than the region allows is refused with nothing written.
 #[test]
 fn a_step_in_a_region_is_checked_against_the_regions_budgets() {
-    let c = caps(&["arithmetic.quotient"]);
-    let (mut g, t, _) = setup(&[8, 0]); // 0 / 8 is the only defined binding
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let r = g
-        .open_region(StateBudgets {
-            max_nodes: 8,
-            max_edges: 1,
-            max_dense_values: 0,
-        })
-        .unwrap();
-    let goal = g
-        .add_node(
-            NodeKind::Goal,
-            Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: "q".into(),
-            },
-        )
-        .unwrap();
-    let len = g.len();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &[0.0],
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    );
-    assert!(out.unwrap_err().contains("at most 1 edges"));
-    assert_eq!(g.len(), len, "nothing was written");
-    g.discard_region(&r).unwrap();
+    for (name, values, bindings) in [
+        ("arithmetic.quotient", &[8, 0][..], Bindings::Distinct), // 0 / 8 is the only defined binding
+        ("arithmetic.multiply", &[5][..], Bindings::WithRepetition),
+    ] {
+        let c = caps(&[name]);
+        let (mut g, t, at, _) = setup(values);
+        let r = g
+            .open_region(StateBudgets {
+                max_nodes: 8,
+                max_edges: 1,
+                max_dense_values: 0,
+            })
+            .unwrap();
+        let step = Counted::flat(&c, bindings);
+        let proposals = step.propose(&g, &t, &at).unwrap();
+        assert_eq!(proposals.len(), 1);
+        let len = g.len();
+        let refusal = step.apply(&mut g, &t, &at, &proposals[0]).unwrap_err();
+        assert!(
+            matches!(
+                refusal.reason,
+                RefusalReason::Write(WriteRefusal::Budget(_))
+            ),
+            "{refusal:?}"
+        );
+        assert_eq!(g.len(), len, "nothing was written");
+        g.discard_region(&r).unwrap();
+    }
 }
 
 /// An offered capability's id must be its program's content id: it is the provenance written on results.
@@ -482,50 +285,18 @@ fn an_invocable_whose_id_is_not_its_programs_is_refused() {
     c[0].id = c[1].id;
     assert!(matches!(
         c[0].check().unwrap_err(),
-        qlm_block::cycle::DefinitionError::ContentId {
-            of: qlm_block::cycle::Defined::Program,
-            ..
-        }
+        DefinitionError::ContentId { .. }
     ));
-    let (mut g, t, goal) = setup(&[8, 0]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let len = g.len();
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &[0.0, 0.0],
-        &binds(),
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    );
-    assert!(out.is_err());
-    assert_eq!(g.len(), len);
+    let (g, t, at, _) = setup(&[8, 0]);
+    assert!(matches!(
+        Counted::flat(&c, Bindings::Distinct).propose(&g, &t, &at),
+        Err(TransformError::Definition(
+            DefinitionError::ContentId { .. }
+        ))
+    ));
 }
 
 // R11a (operand reuse) and R11b (caller-declared constants).
-
-fn reuse(write: bool) -> InvokeConfig {
-    InvokeConfig {
-        bindings: Bindings::WithRepetition,
-        ..cfg(write, None)
-    }
-}
-
-fn step(
-    g: &mut Graph,
-    t: &QuantityTypes,
-    goal: usize,
-    c: &[Invocable],
-    ops: &[Operand],
-    cfg: &InvokeConfig,
-) -> Result<Vec<StepCandidate>, String> {
-    let flat = vec![0.0; c.len()];
-    let none = BindTable::new(0.5).unwrap();
-    invoke_step(g, t, goal, c, &flat, &none, ops, cfg, &alu())
-}
 
 /// `square = multiply(x, x)` and `double = add(x, x)` from one operand: unreachable with distinct bindings,
 /// reachable with repetition; the Result's `derived_from` names the operand once per slot.
@@ -533,19 +304,15 @@ fn step(
 fn reuse_expresses_square_and_double() {
     for (name, x, want) in [("arithmetic.multiply", 7, 49), ("arithmetic.add", 6, 12)] {
         let c = caps(&[name]);
-        let (mut g, t, goal) = setup(&[x]);
-        let ops = operands(&g, &t, &|_| vec![]).unwrap();
-        assert!(step(&mut g, &t, goal, &c, &ops, &cfg(true, None))
-            .unwrap()
-            .is_empty());
-        let out = step(&mut g, &t, goal, &c, &ops, &reuse(true)).unwrap();
+        let (mut g, t, at, _) = setup(&[x]);
+        let distinct = Counted::flat(&c, Bindings::Distinct);
+        assert!(distinct.propose(&g, &t, &at).unwrap().is_empty());
+        let out = Counted::flat(&c, Bindings::WithRepetition).run(&mut g, &t, &at);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].value, Value::int(want));
-        let q = ops[0].node;
+        let q = at.inputs[0];
         assert_eq!(out[0].operands, vec![q, q]);
-        let n = out[0].node.unwrap();
-        let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
-        assert_eq!(from, vec![q, q]);
+        assert_eq!(cycle_support::derived_from(&g, &t, out[0].node), [q, q]);
     }
 }
 
@@ -555,20 +322,18 @@ fn reuse_expresses_square_and_double() {
 #[test]
 fn a_declared_constant_expresses_successor() {
     let c = caps(&["arithmetic.add"]);
-    let (mut g, t, goal) = setup(&[9]);
-    let (ops0, f0) = (
-        operands(&g, &t, &|_| vec![]).unwrap(),
-        state_features(&g, &t).unwrap(),
-    );
-    let one = write_constant(&mut g, &t, Value::int(1)).unwrap();
+    let (mut g, t, at, _) = setup(&[9]);
+    let q = t.quantity;
+    let (ops0, f0) = (live(&g, &q), state_features(&g, &q).unwrap());
+    let one = write_constant(&mut g, &q, Value::int(1)).unwrap();
     assert!(is_constant(&g, one) && !is_constant(&g, ops0[0].node));
     let p = g.provenance(one).unwrap();
     assert_eq!(
         (p.mode, p.by, p.op.as_str()),
         (Mode::Supplied, None, "constant")
     );
-    assert_eq!(state_features(&g, &t).unwrap(), f0);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
+    assert_eq!(state_features(&g, &q).unwrap(), f0);
+    let ops = live(&g, &q);
     assert_eq!(ops[0], ops0[0]);
     assert_eq!(ops[1].node, one);
     assert_eq!(ops[1].feats, vec!["kind:constant", "constant:1"]);
@@ -578,34 +343,25 @@ fn a_declared_constant_expresses_successor() {
         b.count(0, 2, 1, &["kind:constant".into(), "constant:1".into()])
             .unwrap();
     }
-    let out = invoke_step(
-        &mut g,
-        &t,
-        goal,
-        &c,
-        &[0.0],
-        &b,
-        &ops,
-        &cfg(true, None),
-        &alu(),
-    )
-    .unwrap();
+    let at = start(&at.inputs, &[one]);
+    let out = Counted::new(&c, vec![0.0], b).run(&mut g, &t, &at);
     assert_eq!(out[0].value, Value::int(10));
     assert_eq!(out[0].operands, vec![ops[0].node, one]);
-    let n = out[0].node.unwrap();
-    let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
-    assert_eq!(from, vec![ops[0].node, one]);
+    assert_eq!(
+        cycle_support::derived_from(&g, &t, out[0].node),
+        [ops[0].node, one]
+    );
     // Refusals write nothing: a value that is not a number, a full budget.
     let len = g.len();
-    assert!(write_constant(&mut g, &t, Value::Ref(qlm_alu::NodeId(0))).is_err());
+    assert!(write_constant(&mut g, &q, Value::Ref(qlm_alu::NodeId(0))).is_err());
     g.set_state_budgets(StateBudgets {
         max_nodes: len,
         max_edges: 1000,
         max_dense_values: 0,
     });
     assert!(matches!(
-        write_constant(&mut g, &t, Value::int(2)),
-        Err(qlm_block::cycle::WriteRefusal::Budget(_))
+        write_constant(&mut g, &q, Value::int(2)),
+        Err(WriteRefusal::Budget(_))
     ));
     assert_eq!(g.len(), len);
 }
@@ -615,120 +371,61 @@ fn a_declared_constant_expresses_successor() {
 #[test]
 fn binding_order_and_bound() {
     let c = caps(&["arithmetic.add"]);
-    let (mut g, t, goal) = setup(&[1, 10, 100]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let x: Vec<usize> = ops.iter().map(|o| o.node).collect();
+    let (g, t, at, _) = setup(&[1, 10, 100]);
+    let x = &at.inputs;
     // A never-counted binding table and one capability: every candidate ties, so the output is the enumeration.
-    let all = step(&mut g, &t, goal, &c, &ops, &reuse(false)).unwrap();
-    let got: Vec<Vec<usize>> = all.iter().map(|o| o.operands.clone()).collect();
+    let bound = |bindings, max| {
+        let mut step = Counted::flat(&c, bindings);
+        step.bounds.invoke.max_bindings = max;
+        step.propose(&g, &t, &at).map(|all| {
+            (all.iter())
+                .map(|p| p.operands.iter().map(|r| at.node(r).unwrap()).collect())
+                .collect::<Vec<Vec<NodeId>>>()
+        })
+    };
     let mut want = Vec::new();
     for i in 0..3 {
         for j in 0..3 {
             want.push(vec![x[i], x[j]]);
         }
     }
-    assert_eq!(got, want);
-    let distinct = step(&mut g, &t, goal, &c, &ops, &cfg(false, None)).unwrap();
-    let d: Vec<Vec<usize>> = distinct.iter().map(|o| o.operands.clone()).collect();
-    let filtered: Vec<Vec<usize>> = want.into_iter().filter(|p| p[0] != p[1]).collect();
-    assert_eq!(d, filtered);
-    assert_eq!(
-        all,
-        step(&mut g, &t, goal, &c, &ops, &reuse(false)).unwrap()
-    );
-    let mut at = reuse(false);
-    at.max_bindings = 9;
-    assert_eq!(step(&mut g, &t, goal, &c, &ops, &at).unwrap().len(), 9);
-    at.max_bindings = 8;
-    let e = step(&mut g, &t, goal, &c, &ops, &at).unwrap_err();
-    assert!(e.contains("more than 8 bindings"), "{e}");
-    let mut d6 = cfg(false, None);
-    d6.max_bindings = 6;
-    assert_eq!(step(&mut g, &t, goal, &c, &ops, &d6).unwrap().len(), 6);
-    // `require` holds with repetition: every binding uses the required node.
-    let mut req = reuse(false);
-    req.require = Some(x[2]);
-    let r = step(&mut g, &t, goal, &c, &ops, &req).unwrap();
-    assert_eq!(r.len(), 5);
-    assert!(r.iter().all(|o| o.operands.contains(&x[2])));
-}
-
-/// With repetition, a refusal inside a region (a Result needing more edges than the region allows) writes nothing.
-#[test]
-fn a_reuse_step_refused_in_a_region_writes_nothing() {
-    let c = caps(&["arithmetic.multiply"]);
-    let (mut g, t, _) = setup(&[5]);
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let r = g
-        .open_region(StateBudgets {
-            max_nodes: 8,
-            max_edges: 1,
-            max_dense_values: 0,
-        })
-        .unwrap();
-    let goal = g
-        .add_node(
-            NodeKind::Goal,
-            Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: "q".into(),
-            },
-        )
-        .unwrap();
-    let len = g.len();
-    let e = step(&mut g, &t, goal, &c, &ops, &reuse(true)).unwrap_err();
-    assert!(e.contains("at most 1 edges"), "{e}");
-    assert_eq!(g.len(), len, "nothing was written");
-    g.discard_region(&r).unwrap();
+    assert_eq!(bound(Bindings::WithRepetition, 64).unwrap(), want);
+    assert_eq!(bound(Bindings::WithRepetition, 9).unwrap(), want);
+    assert!(matches!(
+        bound(Bindings::WithRepetition, 8),
+        Err(TransformError::Limit(LimitError::Bindings { limit: 8, .. }))
+    ));
+    want.retain(|p| p[0] != p[1]);
+    assert_eq!(bound(Bindings::Distinct, 6).unwrap(), want);
 }
 
 #[test]
 fn stale_results_leave_the_operand_set_and_cannot_be_resubmitted() {
     use qlm_block::cycle::selection::names::EXPIRED;
-    let (mut g, t, goal) = setup(&[]);
+    let (mut g, t, _, _) = setup(&[]);
+    let q = t.quantity;
     let mut result = || {
-        let n = g
-            .add_node(
-                NodeKind::Result,
-                Provenance {
-                    mode: Mode::Observed,
-                    by: None,
-                    op: "fixture".into(),
-                },
-            )
-            .unwrap();
-        g.set_attr(n, t.value, Value::int(4)).unwrap();
+        let n = g.add_node(NodeKind::Result, observed()).unwrap();
+        g.set_attr(n, q.value, Value::int(4)).unwrap();
         n
     };
     let (old, child, other) = (result(), result(), result());
-    g.add_edge(child, t.derived_from, old, 1.0).unwrap();
-    let cached = operands(&g, &t, &|_| vec![]).unwrap();
-    assert_eq!(cached.len(), 3);
+    g.add_edge(child, q.derived_from, old, 1.0).unwrap();
+    assert_eq!(live(&g, &q).len(), 3);
     let flag = g.types.id(EXPIRED);
     g.set_attr(old, flag, Value::Bool(true)).unwrap();
-    let live = operands(&g, &t, &|_| vec![]).unwrap();
-    assert_eq!(live.iter().map(|o| o.node).collect::<Vec<_>>(), vec![other]);
-    assert!(state_features(&g, &t)
+    let nodes: Vec<_> = live(&g, &q).iter().map(|o| o.node).collect();
+    assert_eq!(nodes, vec![other]);
+    assert!(state_features(&g, &q)
         .unwrap()
         .contains(&"state:results=1".to_owned()));
     let c = caps(&["arithmetic.double"]);
-    let before = g.len();
-    for op in &cached[..2] {
-        let err = invoke_step(
-            &mut g,
-            &t,
-            goal,
-            &c,
-            &[0.0],
-            &binds(),
-            std::slice::from_ref(op),
-            &cfg(true, None),
-            &alu(),
-        )
-        .unwrap_err();
-        assert!(err.contains("ineligible"), "{err}");
-        assert_eq!(g.len(), before);
+    let step = Counted::flat(&c, Bindings::Distinct);
+    for node in [old, child] {
+        assert_eq!(
+            step.propose(&g, &t, &start(&[node], &[])).unwrap_err(),
+            TransformError::Scorer(ScorerError::IneligibleResult { node })
+        );
     }
 }
 
@@ -755,7 +452,8 @@ fn each_consumer_role_keeps_its_revision_and_shared_results_remain_eligible() {
         selection::is_eligible,
     };
     use qlm_block::quantity::graph::write_result;
-    let (mut g, t, _) = setup(&[]);
+    let (mut g, t, _, _) = setup(&[]);
+    let t = t.quantity;
     let supplied = || Provenance {
         mode: Mode::Supplied,
         by: None,
@@ -828,7 +526,7 @@ fn each_consumer_role_keeps_its_revision_and_shared_results_remain_eligible() {
 #[test]
 fn reference_ambiguity_and_unpinned_literals_do_not_create_uses() {
     use qlm_block::cycle::identity::{reference, revision};
-    let (mut g, _, goal) = setup(&[]);
+    let (mut g, _, _, goal) = setup(&[]);
     g.add(0);
     g.add(0);
     let endpoints = g.token_nodes().to_vec();
@@ -845,7 +543,7 @@ fn reference_ambiguity_and_unpinned_literals_do_not_create_uses() {
 #[test]
 fn reference_pin_and_dependency_exhaustion_are_atomic() {
     use qlm_block::cycle::{apply_writes, selection::names::DERIVED_FROM, GraphWrite, Place};
-    let (mut g, _, goal) = setup(&[]);
+    let (mut g, _, _, goal) = setup(&[]);
     g.add(0);
     let node = g.token_nodes()[0];
     identify(&mut g, goal, &[node]);
@@ -880,7 +578,8 @@ fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
         selection::is_eligible,
     };
     use qlm_block::quantity::graph::write_result;
-    let (mut g, t, goal) = setup(&[]);
+    let (mut g, types, _, _) = setup(&[]);
+    let t = types.quantity;
     let by = || Provenance {
         mode: Mode::Supplied,
         by: None,
@@ -909,7 +608,7 @@ fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
         let uses = reference::uses(&g, input).unwrap();
         assert_eq!(uses.len(), 1);
         assert_eq!((uses[0].owner, uses[0].revision), (owner, pin));
-        let available = operands(&g, &t, &|_| vec![]).unwrap();
+        let available = live(&g, &t);
         for &(old, product) in &past {
             for node in [old, product] {
                 assert!(!is_eligible(&g, node).unwrap());
@@ -917,11 +616,13 @@ fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
                 assert!(g.attr(node, t.value).is_some());
             }
         }
-        let out = step(&mut g, &t, goal, &c, &available, &cfg(true, Some(input))).unwrap();
+        assert!(available.iter().any(|o| o.node == input));
+        let step = Counted::flat(&c, Bindings::Distinct);
+        let out = step.run(&mut g, &types, &start(&[input], &[]));
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].operands, vec![input]);
         assert_eq!(out[0].value, Value::int(want));
-        let product = out[0].node.unwrap();
+        let product = out[0].node;
         assert_eq!(g.attr(product, t.value), Some(&Value::int(want)));
         assert!(is_eligible(&g, product).unwrap());
         past.push((input, product));

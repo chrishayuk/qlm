@@ -18,7 +18,7 @@
 //!   size to its document budget, [`crate::compose::Composition::session`]).
 //!
 //! **Addressing over Capability nodes**: [`crate::capability_address`] resolves the nodes into candidates and scores
-//! them with a fitted counted table (an `Address`, and the cycle's and `invoke_step`'s scorer).
+//! them with a fitted counted table (an `Address`, and the cycle's scorer).
 
 use crate::execution_contracts::ExecutionContracts;
 use crate::invoke::Invocable;

@@ -199,18 +199,13 @@ pub(crate) fn write_sequence(
     g: &mut Graph,
     n: NodeId,
     previous: Option<NodeId>,
-    membership: Option<(NodeId, usize)>,
+    sentence: Option<NodeId>,
 ) -> Result<AppliedWrites, WriteRefusal> {
     use crate::state::sequence::{IN_SENTENCE, PRECEDES};
     // Standalone stage documents have no sentence model. All pushes
     // link successive occurrences through the same transaction.
     let mut writes = vec![];
-    if let Some((sentence, position)) = membership {
-        writes.push(GraphWrite::Attr {
-            at: Place::Token,
-            name: crate::token_graph::POSITION.into(),
-            value: qlm_alu::Value::int(position as u64),
-        });
+    if let Some(sentence) = sentence {
         writes.push(GraphWrite::Edge {
             from: Place::Token,
             relation: IN_SENTENCE.into(),

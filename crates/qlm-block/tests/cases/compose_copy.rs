@@ -852,8 +852,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
                 path().runs(depth).unwrap()
             };
             if depth == 2 {
-                assert!(run.stored());
-                let anchor = run.anchor().unwrap();
+                let anchor = run.sources().last().unwrap().token;
                 let rel = g.types.get(qlm_block::state::runs::MATCH).unwrap();
                 assert_eq!(g.edges(anchor, rel).len(), f.len());
             }

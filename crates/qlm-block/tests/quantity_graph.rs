@@ -450,46 +450,20 @@ fn acquired_offer_changes_follow_the_search_and_the_reported_transform() {
 }
 
 #[test]
-fn direct_invocation_cannot_append_another_distribution_to_a_numeric_read() {
-    use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, InvokeConfig};
+fn a_goal_with_a_candidate_already_takes_no_numeric_read() {
     let st = qlm_block::quantity::quantity_state(&toks("7 and 12 ."), &lexicon(&fixture()), &alu())
         .unwrap();
     let mut g = graph();
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
-    let ops = operands(&g, &t, &|_| vec![]).unwrap();
-    let q = goal(&mut g);
     let mut cfg = config(4, 1);
     cfg.ops.clear();
     cfg.capabilities = vec![add_capability()];
-    let (d, _) = derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, q).unwrap();
-    let invoke = |g: &mut Graph, node, write| {
-        let call = InvokeConfig {
-            top_caps: 1,
-            max_operands: 16,
-            max_bindings: 256,
-            bindings: Bindings::Distinct,
-            require: None,
-            write,
-        };
-        invoke_step(
-            g,
-            &t,
-            node,
-            &cfg.capabilities,
-            &[0.],
-            &BindTable::new(0.5).unwrap(),
-            &ops,
-            &call,
-            &alu(),
-        )
-    };
-    let before = (g.len(), g.edges(q, t.candidate).len());
-    assert_eq!(invoke(&mut g, q, false).unwrap().len(), 2);
-    assert!(invoke(&mut g, q, true).is_err());
-    assert_eq!((g.len(), g.edges(q, t.candidate).len()), before);
-    assert_eq!(answer_values(&g, q, &t), d.values());
-    let direct = goal(&mut g);
-    assert_eq!(invoke(&mut g, direct, true).unwrap().len(), 2);
-    assert!(derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, direct).is_err());
+    let taken = goal(&mut g);
+    let other = goal(&mut g);
+    g.add_edge(taken, t.candidate, other, 1.0).unwrap();
+    let mut derive = |q| derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, q);
+    assert!(derive(taken).is_err());
+    assert!(derive(other).is_ok());
+    assert!(derive(other).is_err(), "one read for each goal");
 }

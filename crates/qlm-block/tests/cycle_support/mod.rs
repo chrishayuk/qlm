@@ -2,6 +2,8 @@
 //! fingerprint of the whole graph for "nothing changed" checks.
 #![allow(dead_code)]
 
+pub mod counted;
+
 use qlm_alu::{Alu, Limits, Value};
 use qlm_block::cycle::*;
 use qlm_block::invoke::{write_constant, Bindings, Invocable};
@@ -97,10 +99,6 @@ pub fn config(max_steps: usize, beam: usize, bindings: Bindings) -> CycleConfig 
                 store_bits: 1 << 16,
                 work: 64,
                 region: REGION,
-            },
-            dense: DenseBounds {
-                top_maps: 8,
-                max_operands: 16,
             },
         },
     }

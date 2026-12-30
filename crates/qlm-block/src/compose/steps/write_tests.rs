@@ -412,8 +412,7 @@ fn preparation_includes_read_only_demand_without_running_its_settlement() {
                     .occurrences(crate::lexical::FORM, 9, 5)
                     .unwrap()
                     .runs(5)
-                    .unwrap()
-                    .stored());
+                    .is_ok());
             } else {
                 let reason = result.unwrap_err();
                 assert!(

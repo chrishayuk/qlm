@@ -441,8 +441,6 @@ fn detached_end_preserves_structure_but_breaks_a_form_match() {
     let order = d.graph().token_sequence().unwrap();
     let inspect = |g: &Graph, depth| {
         let row = sequence(g, WIDTH, 16).unwrap().runs(depth).unwrap();
-        assert_eq!(row.revision(), g.mutation_revision());
-        assert_eq!(row.provenance(2), g.provenance(order[2]));
         assert_eq!(row.at(order.len()), None);
         let (token, span) = row.at(2).unwrap();
         assert_eq!(token, order[2]);

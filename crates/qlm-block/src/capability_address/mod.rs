@@ -14,9 +14,7 @@
 //!   ([`records_from_chain`]) or supplied. Smoothing is explicit; fitting is deterministic; the table is
 //!   content-addressed ([`CapabilityAddress::content_id`]) and has a checked JSON form.
 //! - **Selection** is the cycle's: the scores enter [`crate::cycle::InvokeTransform`] (through
-//!   [`CapabilityAddress::cycle_scorer`]) or [`crate::invoke::invoke_step`] (through
-//!   [`CapabilityAddress::score_graph`]), which keep the `top_caps` best and weight the candidates by them. The
-//!   caller-vector path is unchanged.
+//!   [`CapabilityAddress::cycle_scorer`]), which keeps the `top_caps` best and weights the candidates by them.
 //! - **As an `Address`**: [`CapabilityNodes`] scores the graph's Capability nodes from a query node (the goal).
 //!
 //! No gold answer is read at inference: the records come from training derivations.

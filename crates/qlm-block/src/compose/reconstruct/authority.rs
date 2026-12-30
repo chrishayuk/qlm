@@ -200,10 +200,7 @@ mod tests {
         let families: [(&str, &[&str]); 6] = [
             (crate::cycle::identity::IDENTITY_REASON_PREFIX, &reasons),
             (crate::cycle::identity::PENDING_ROLE_PREFIX, &roles),
-            (
-                block::BLOCK_PREFIX,
-                &[block::KEY, block::VALUE, block::POSITION],
-            ),
+            (block::BLOCK_PREFIX, &[block::KEY, block::VALUE]),
             (
                 spell::SPELL_PREFIX,
                 &[

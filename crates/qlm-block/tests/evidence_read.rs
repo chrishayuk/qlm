@@ -417,10 +417,6 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
                 work: 0,
                 region: region_budgets,
             },
-            dense: DenseBounds {
-                top_maps: 1,
-                max_operands: 1,
-            },
         },
     };
     let out = run_cycle(&mut g, &t, None, &[pos], &[], &[&seq], &test, &cfg, None).unwrap();

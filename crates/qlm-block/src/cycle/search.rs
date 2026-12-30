@@ -15,10 +15,10 @@ pub const SEARCH_SEMANTICS: &str =
     "qlm.cycle.search/2: cut, score, dedup, state, each by its stated code";
 
 /// What [`CycleConfig::content_id`] hashes: change it when a field is added or its meaning changes.
-pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/1: search id; max_steps, beam, max_branches, \
+pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/2: search id; max_steps, beam, max_branches, \
      max_rejected_nodes; max_expansions, max_work, kind_log_prior by kind; the step's region; invoke top_caps, \
      max_operands, max_bindings, bindings code; effect top_effects, max_bindings, max_versions, store_bits, work, \
-     region; dense top_maps, max_operands";
+     region";
 
 /// Where the beam cuts at each depth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +139,7 @@ pub struct Search {
 
 impl Search {
     /// Proposals scored and beamed before application, deduplicated by template, a failed write refused: the cycle's
-    /// search since it was built (invocation, effects, dense maps, the step chain).
+    /// search since it was built (invocation, effects, the step chain).
     pub const PROPOSAL: Search = Search {
         cut: Cut::Applied,
         score: StepScore::Proposal,
@@ -224,8 +224,6 @@ fn hash_step(h: &mut Hasher, s: &StepBounds) {
     h.n(e.store_bits);
     h.n(e.work);
     hash_budgets(h, &e.region);
-    h.n(s.dense.top_maps as u64);
-    h.n(s.dense.max_operands as u64);
 }
 
 /// What the driver itself refuses (typed; reported at the cycle's boundary as its message).

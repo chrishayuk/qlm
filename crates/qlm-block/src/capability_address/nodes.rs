@@ -88,8 +88,7 @@ impl CapabilityAddress {
         capability_features(g, t, view, self.families())
     }
 
-    /// Log-scores of `caps` (in their order) for the whole graph's state and `goal`: the score vector
-    /// [`crate::invoke::invoke_step`] takes, computed from the graph instead of supplied.
+    /// Log-scores of `caps` (in their order) for the whole graph's state and `goal`.
     pub fn score_graph(
         &self,
         g: &Graph,

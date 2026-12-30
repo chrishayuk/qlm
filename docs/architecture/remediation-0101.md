@@ -30,6 +30,10 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-17 | An open vocabulary made in Python, its second implementation there, and Python tests that only a model this engine refuses could run | `qlm-python/src/{spell,text,sections}.rs`, `python/tests/{text_reference,test_text_layer,test_del4_base_edits,test_graph_view,test_position_evidence}.py`; `address::top_k_full_sort` | The Python text layer was the reference for the port to Rust. The tests ran against DEL4-base-1's descendants | An open vocabulary comes only from a checkpoint | [Two bindings untested](#python-tests-that-no-model-could-run) | The open text layer equals the research code on 105 texts and 450 id sequences recorded without the engine (`tests/open_text.rs`). The closed layer still compares with the Python reference | **Deleted** the `SpellVocab` class, `CheckpointSections.spell_vocab`, `TextLayer`'s two optional arguments, the Python open vocabulary and the boundary pattern that guarded it. **Relocated** the full sort, a test reference, into the tests, with its test, which left `tests/execution.rs` | none: no production path ran it | in review |
 | K-18 | A second copy of the story beside its Token nodes: every word's count and last sentence, the order of first use, the open sentence and the token count, with the code that rebuilt it, compared it at each push in debug builds and after each replay (L04) | `qlm-block/src/story/{state.rs,session/index.rs}`, `ReplayDifference::Store`, Python `StorySession.{sentences,current,story_counts}`, `STORY_INDEX_STORES` | The story read of formats 1 and 2 used the counts. #432 deleted that read | none needed: the number of tokens comes from the token graph | none | Edited stories equal fresh ones at every later position (`tests/story_edits.rs`); refusals and limits (`tests/story_session.rs`) | **Deleted** the copy, its checks and their names | The rebuild at each push made debug runs quadratic in the story. Release builds lose two arrays as long as the vocabulary for each session | in review |
 | K-20 | QLM's own model files: formats 1, 2 and 3, their writers, readers, manifest, array files, download command and the crate that held them; and a Python route that saved a model from arrays (PY-07) | `crates/qlm-format`, `qlm-block/src/sections`, `model/load.rs`, `qlm-python/src/sections.rs`, `qlm pull` | QLM needed files before Knotrail could store a graph | One revision of a Knotrail graph, through `Repository` ([persistence](persistence.md)) | none for replacement. U-3 (a commit is held whole while it is published), U-4 and U-5 are open upstream | 1,000 recorded answers exact from saved revisions; nine registered fits repeated exactly from saved parents; six capabilities that no fit makes, each saved, answered by a new process, edited and undone | the crate, F01, DB-86, DB-95, PY-07 | see the page: opening 5.4 to 6.4 s against 8.7, equal peak memory, 1.2 MB for one changed number against a whole copy | retired |
+| K-21 | A learned linear map as a step of the cycle, with its own row and column limits, refusal and matrix product | `qlm-block/src/cycle/dense.rs`, `cycle/{types,contract_error,search}.rs`, `maths.rs` | Written so that the cycle could also run dense transforms. No model declared one | none needed: a distribution step is the cycle's one dense computation | none | The full tests of `qlm-block`. No answer used it | **Deleted** the transform, its limits and `Matrix::{from_rows,row_times}`. A cycle configuration no longer hashes the two limits, so its semantics are `qlm.cycle.config/2` and every configuration id changes, with the derivation id of a numeric read | none: no production path ran it | in review |
+| K-22 | Two ways to run a step outside the bounded cycle (DB-3): `invoke_step`, with its own configuration, candidate record, required operand and writes to the goal, and `effects::apply` | `qlm-block/src/invoke/{step,enumerate}.rs`, `effects/mod.rs` | They came before the cycle. Python drove them until K-9, and after that only tests did | none needed: `cycle::InvokeTransform` and `cycle::EffectTransform` | none | The tests of addressing, binding, repetition, constants, refusal and eligibility now run the cycle's own transform (`tests/invoke.rs`). Two contracts ended with the entry: a step without writes, and an operand that every binding must use | **Deleted** both entries and two allowances of the structural register | none: no production path ran them | in review |
+| K-23 | Each Token's position in its sentence, stored a second time as an exact attribute, and a counter in `Document` that supplied it | `block.position` in `qlm-block/src/token_graph/mod.rs`, `cycle/writes/entry.rs`, `compose/document.rs` | The block read positions from it before the sentence relation held the order | `Graph::sentence_order`, over Knotrail's `chain` | none | The same test now checks each Token's place in its sentence's order. No production code read the attribute | **Deleted** the attribute, its writer and the counter, with eight accessors of the token order and the match relation that only tests used | one exact attribute fewer for every token | in review |
+| K-24 | The story's own copy of the model and policy that its session holds | `qlm-block/src/story/session.rs` | The story once built a new session for each sentence | none needed: `Session` is the one owner | none | The story, origin, sequence and composition tests | **Consolidated**: two fields and their clones deleted | none | in review |
 
 ### Python tests that no model could run
 
@@ -157,16 +161,62 @@ What is left of the old crate is live code in three parts. Nothing in it lacks a
 - **Occurrence runs** (`runs`: 401 lines). Language, not graph structure. It belongs with `occurrence`. Moving it retires
   nothing, so it waits for the review of the reads that use it.
 
+## The runtime mechanisms, audited
+
+Read from the code on 30 December 2026, on Knotrail 0.10.2. The question for each was whether it can be deleted, joined to
+another, or handed to Knotrail. K-21 to K-24 are what could go. The rest stays, for the reason and on the evidence given.
+
+| Id | What it decides | Outcome | Why, and on what evidence |
+|---|---|---|---|
+| L13 | A failed request, or an edit, rebuilds the session from its committed transitions | Retain | Every later position depends on the carried state, so a correction reruns them all. [Measured](#a-word-as-a-knotrail-session): Knotrail's correction is no cheaper than running every word again |
+| L14 | A declared order of steps reads only what an earlier step made | Retain | It checks a list once, when the model opens. There is no scheduler to replace |
+| L18 | Whether a node may still be used, through all that it depends on | Retain | Three rules (any, every, this revision) and a charge for each visit are the model's |
+| L21 | Whether a held Result answers the same call again | Retain | It compares operands and their revisions, and refuses two answers |
+| L23 | Which deferred bindings wake when a mention changes | Retain, blocked in Knotrail | The wake runs in the transaction that changed the mention. A Knotrail wait wakes at a later tick |
+| L25 | The wiring of a declared graph of two to six calls | Retain | Lowering of model data. It runs nothing |
+| L26 | What a call still waits for, and whether it may try again | Retain | The wait is an Event on the working graph, sealed to its producer, with its own allowance |
+| L30 | A new use is proved from the receipt of its own write | Retain | Without it, 7 of the 1,359 `qlm-block` tests fail: five that admit slot documents and edits, which exceed the standard allowance, one that counts admitted layouts (166 against 296), and one that checks what the proof covers |
+| L31 | The current versions found by one read are used through that read | Retain | It lives for one call. It is scratch, not state |
+| L32 | Which old version a full slot may drop | Retain | A retention rule of the model |
+| S01 | Which programs are still possible after each example | Retain | Exact search over program parts, not graph structure |
+| S04 | The same pure call is made once in a search | Retain | A call takes less time than Knotrail's session needs to examine an operation. The full logical work is still charged |
+| S05 | The order of the steps in an acquired program | Retain | It fixes the program's identity |
+| W11 | Which earlier words match, kept on the graph with their sources | Retain | A stale match is refused by name and prepared again. Accessors that only tests used are deleted |
+| W17 | A node already proved eligible stays so until an input changes | Retain for now | Measured in [What remains](#what-remains-of-the-graph-state). Its exit test stands |
+| Session caches | The distribution of the current position, before and inside a spelled word | Retain | One position only, dropped by the next word or any edit. The two have different lives |
+| `sequence` | The proven order of Tokens | Blocked on U-1 | Already on `chain` |
+| `journal`, `region` | One undo and one region over five stores | Blocked on U-2 | Already on `undo` and `rows` |
+| `difference` | The first difference between two graphs | Retain | The replay check and the document source use it in production |
+
+### A word as a Knotrail session
+
+A trial outside this repository ran one position's chain, eleven operations over a row of numbers, for 200 words: as a loop,
+and as a `compute` session with one tick for each word. The last row is the same bit for bit. Microseconds a word, Apple
+silicon, on a busy machine:
+
+| Row width | Loop | Session | Session, identity from one number |
+|---:|---:|---:|---:|
+| 4,000 | 27 to 30 | 285 to 291 | 76 |
+| 12,000 | 90 to 95 | 758 to 767 | 136 to 138 |
+
+Most of the cost is the identity of each value: Knotrail asks for it 13 to 16 times a word, and an honest one hashes
+the whole row. The last column breaks Knotrail's contract, and shows only where the time goes. Correcting the first word took
+24 ms at width 12,000, against 18 to 19 ms for the loop to run all 200 words again.
+
+There is a second difference. A push lets each step read what earlier steps wrote in the same push. An edit that a
+Knotrail operation makes is seen from the next tick. So QLM keeps its chain, and does not run a second one beside it.
+
 ## Totals
 
-Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`.
+Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`, with K-21
+to K-24 on top, which took 491 production lines (75,121 before them).
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 75,121 |
+| Production Rust lines | 89,949 | 74,630 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,197 remain as `qlm-block/src/state`) |
 | Crates | 13 | 8 |
-| Rust files over 800 lines, tests included | 23 | 14, all of them tests (DB-98) |
+| Rust files over 800 lines, tests included | 23 | 12, all of them tests (DB-98) |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Lines in the structural register | 115 | 91 |
@@ -180,9 +230,9 @@ A line that moved is still a line of this engine. These figures separate the two
 
 | Outcome | What |
 |---|---|
-| Deleted | Formats 1 and 2 with their mechanisms (#432), K-3, K-4 but for the factorisation, K-6 but for 80 lines, K-8, K-9, K-11 to K-14 |
+| Deleted | Formats 1 and 2 with their mechanisms (#432), K-3, K-4 but for the factorisation, K-6 but for 80 lines, K-8, K-9, K-11 to K-14, K-21 to K-23 |
 | Relocated | 2,197 lines of graph state and 870 of typed reads from `qlm-wgraph`; its factorisation, decay and linear algebra; `qlm-store` and `qlm-step`; `transitional.rs`, now test support in `quantity/of_tokens.rs` |
-| Consolidated | K-5: three ways to know the Token order into one mark |
+| Consolidated | K-5: three ways to know the Token order into one mark. K-24: two holders of the story's model into one |
 | Remaining | [The graph state](#what-remains-of-the-graph-state), and waves 4 to 6 |
 
 ## Measurements
@@ -249,3 +299,15 @@ expected cost in time and memory.
   charged through the caller's budget. Node kinds and value types stay the caller's.
 - **It would retire** the workaround above and the invariants between the stores that QLM now maintains.
 - **Cost.** No more than today: one reversal for each edit, and a region close in proportion to the region.
+
+### U-7: an identity for a large value without hashing it
+
+- **Capability.** `compute::Operations::identity` must name a value by its content, and a session asks for it many times.
+  For a row of 12,000 numbers the hash costs more than the operation that made the row.
+- **QLM's use.** Every distribution step makes a new row of that size at each word.
+- **Workaround.** None. QLM runs its own chain.
+- **Proposed API.** Let an operation declare that it is a pure function of its inputs. The session then names the value by
+  the operation's version and the names of its inputs, and asks once.
+- **It would retire** nothing alone. With edits that later operations of the same tick can see, a trial of the
+  distribution chain (L14) and of replay (L13) could be repeated.
+- **Cost.** One hash of a few names for each operation, whatever the size of the value.

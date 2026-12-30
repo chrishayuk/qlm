@@ -2,10 +2,9 @@
 //! transform → write → re-address, common to acquired capabilities, semantic effects and statistical (dense)
 //! transformations. The contract is `docs/architecture/cycle.md`.
 //!
-//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands, the logic of
-//!   [`crate::invoke::invoke_step`]), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
-//!   or a query writes a Result) and [`DenseTransform`] (a content-addressed [`crate::maths::Matrix`] map from one
-//!   dense type to another, written as a NEW node). A transform proposes (log-probabilities normalised within its
+//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
+//!   or a query writes a Result) and [`DistributionSteps`] (a distribution row computed from the one before it,
+//!   written on a NEW node). A transform proposes (log-probabilities normalised within its
 //!   kind) and applies.
 //! - The driver, [`run_cycle`], owns everything else: the beam, the budgets (expansions and work per kind,
 //!   cancellation), one region per step (a refusal discards it), the templates and their content ids, the
@@ -22,7 +21,6 @@
 
 pub mod construct;
 mod contract_error;
-mod dense;
 mod distribution;
 pub(crate) use distribution::Traversal;
 mod driver;
@@ -32,7 +30,6 @@ mod executed;
 mod goal;
 pub mod identity;
 mod invoke;
-pub(crate) use invoke::check_operand;
 mod policy;
 mod scorer;
 mod search;
@@ -41,8 +38,7 @@ mod template;
 mod types;
 mod writes;
 
-pub use contract_error::{Defined, DefinitionError, GoalTestError, LimitError, TransformError};
-pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
+pub use contract_error::{DefinitionError, GoalTestError, LimitError, TransformError};
 pub use distribution::{
     Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
     Settlement, DISTRIBUTION_STEP_SEMANTICS,
@@ -60,9 +56,9 @@ pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
-    DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
-    RefusalClass, RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal, Template,
-    TemplateStep, Transform, Undecided, Verdict, Version,
+    EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalClass,
+    RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep,
+    Transform, Undecided, Verdict, Version,
 };
 pub(crate) use writes::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,

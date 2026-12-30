@@ -2,10 +2,10 @@
 mod cycle_support;
 use cycle_support::*;
 use qlm_alu::Value;
-use qlm_block::state::{Graph, NodeKind};
+use qlm_block::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use qlm_block::{
     cycle::*,
-    invoke::{invoke_step, operands, BindTable, Bindings, Invocable, InvokeConfig},
+    invoke::{BindTable, Bindings, Invocable},
     Domain,
 };
 use qlm_program::contract::{Contract, Contracts, Input, Limits, Plan, Type};
@@ -92,29 +92,6 @@ fn counted_carries_the_addressed_offer_through_application() {
                 scores.reverse();
             }
             let bind = BindTable::new(0.5).unwrap();
-            let mut other = g.clone();
-            let args = operands(&g, &t.quantity, &|_| vec![]).unwrap();
-            let goal = other.add_node(NodeKind::Goal, observed()).unwrap();
-            let cfg = InvokeConfig {
-                top_caps: 8,
-                max_operands: 16,
-                max_bindings: 256,
-                bindings: Bindings::Distinct,
-                require: None,
-                write: true,
-            };
-            let writer = invoke_step(
-                &mut other,
-                &t.quantity,
-                goal,
-                &offers,
-                &scores,
-                &bind,
-                &args,
-                &cfg,
-                &alu(),
-            )
-            .unwrap();
             let address = by_depth(vec![scores]);
             let tr = InvokeTransform {
                 caps: &offers,
@@ -137,20 +114,15 @@ fn counted_carries_the_addressed_offer_through_application() {
                 None,
             )
             .unwrap();
-            assert_eq!(
-                (run.chains.len(), writer.len()),
-                (2, 2),
-                "{variant}/{reverse}"
-            );
+            assert_eq!(run.chains.len(), 2, "{variant}/{reverse}");
+            let made = Provenance {
+                mode: Mode::Acquired,
+                by: Some(ModelRef(offers[0].id.bytes())),
+                op: "selected".into(),
+            };
             for ch in &run.chains {
                 let n = last(ch);
-                let w = writer
-                    .iter()
-                    .find(|w| w.operands == derived_from(&g, &t, n))
-                    .unwrap();
-                assert_eq!(g.provenance(n), other.provenance(w.node.unwrap()));
-                assert_eq!(g.provenance(n).unwrap().op, "selected");
-                assert_eq!(g.attr(n, t.quantity.value), Some(&w.value));
+                assert_eq!(g.provenance(n), Some(&made));
                 assert_eq!(value(&g, &t, n), Some(5));
             }
         }

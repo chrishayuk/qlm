@@ -181,6 +181,10 @@ For **W17**, verify that newly
 present evidence invalidates a proof of absence across rollback and ID reuse.
 
 
+L13, L14, L18, L21, L23, L25, L26, L30, L31, L32, S01, S04, S05, W11 and W17 were read again on 30 December 2026.
+[The audit](remediation-0101.md#the-runtime-mechanisms-audited) gives the outcome and evidence for each. None was
+retired, so the counts below stand.
+
 | Disposition | Count | Decision |
 |---|---:|---|
 | Extend | 2 | A reusable structural facility is missing or still needs qualification. |

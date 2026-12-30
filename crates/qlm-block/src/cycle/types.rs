@@ -68,7 +68,7 @@ pub struct Applied {
     pub results: Vec<NodeId>,
     /// The Event node an effect update wrote (not an output; `None` for every other step).
     pub event: Option<NodeId>,
-    /// The work the step used (program steps; for a dense map, multiply-adds). At most the allowance the
+    /// The work the step used (program steps; for a distribution step, what its operator charges). At most the allowance the
     /// driver gave.
     pub work: u64,
     /// The step wrote nothing: `results` are an equivalent computation the graph already held (constitution rule 4,
@@ -88,7 +88,7 @@ pub enum Verdict {
     Reject,
 }
 
-/// The invoke transform's per-step bounds (as [`crate::invoke::InvokeConfig`]).
+/// The invoke transform's per-step bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvokeBounds {
     pub top_caps: usize,
@@ -115,15 +115,6 @@ pub struct EffectBounds {
     pub region: StateBudgets,
 }
 
-/// The dense transform's per-step bounds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DenseBounds {
-    /// Maps considered per derivation, best first by their scores.
-    pub top_maps: usize,
-    /// Operands carrying a map's input type offered (refused beyond).
-    pub max_operands: usize,
-}
-
 /// Every per-step bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepBounds {
@@ -131,7 +122,6 @@ pub struct StepBounds {
     pub region: StateBudgets,
     pub invoke: InvokeBounds,
     pub effect: EffectBounds,
-    pub dense: DenseBounds,
 }
 
 /// The cycle's bounds. Every one is the caller's; per-kind arrays are indexed by [`Kind::index`].
