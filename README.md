@@ -323,16 +323,8 @@ qlm block bench    CKPT --sentences 500                    # session, Fast and p
 For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
 stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
 
-**Published checkpoints** are fetched and verified with `qlm pull NAME` (`checkpoints.json`
-lists them; an entry without a URL is not published yet). The archive's sha256 is checked, and
-the unpacked checkpoint is opened, which verifies every file and its id. It lands in `./NAME`:
-
-```
-qlm pull fr                       # then: qlm block predict fr "once upon a time" --top 5
-```
-
-`fr` is listed for its archive only: it no longer loads with a current build (role blocks are not supported), and
-its engine revision is the tag `archive/model/fr`.
+`bc` and `fr`, the two models published with earlier releases, open with those releases. `checkpoints.json` lists them for
+that, and the tag `archive/model/fr` has the engine of `fr`.
 
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):

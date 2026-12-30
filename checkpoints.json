@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Published checkpoints for `qlm pull NAME`. An entry without a url is not published yet. Each archive is a .tar.gz of one checkpoint directory; `qlm pull` checks the archive's sha256, then opens the checkpoint, which verifies every file's sha256 and its id.",
+ "note": "Checkpoints published for released versions of qlm, whose pull command reads this file from main. The current engine opens saved models and not these.",
  "checkpoints": {
   "bc": {
    "url": "https://github.com/chrishayuk/qlm/releases/download/v0.2.0/qlm-checkpoint-bc.tar.gz",

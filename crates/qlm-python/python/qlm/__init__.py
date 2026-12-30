@@ -30,11 +30,11 @@ import os as _os
 
 from . import _engine as _engine_module
 from ._engine import ENGINE_REVISION, __version__, softmax, tokenize
-from .model import Attention, Context, Model, Ranked, Row, load, pull
+from .model import Attention, Context, Model, Ranked, Row, load
 
 ENGINE_BINARY = _os.path.abspath(_engine_module.__file__)  # the loaded extension module (hash it)
 
-__all__ = ["load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
+__all__ = ["load", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
            "__version__", "ENGINE_REVISION", "ENGINE_BINARY"]
 
 SUBMODULES = ("graph", "capabilities", "block", "learn", "observe")

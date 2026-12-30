@@ -68,7 +68,7 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
 | `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
 | `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
-| `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`, `pull`) | implemented |
+| `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`) | implemented |
 | `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
 | `qlm-format` (further) | capabilities as sections | implemented (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |

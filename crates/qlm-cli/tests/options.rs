@@ -23,7 +23,6 @@ fn every_command_refuses_an_option_it_does_not_declare() {
         &["story", "score", ckpt, file, "--max-tokens", "9"],
         &["story", "generate", ckpt, "--max-tokens", "9"],
         &["run", ckpt, file],
-        &["pull", "name"],
     ];
     for command in commands {
         let args = [command, &["--sesion"][..]].concat();

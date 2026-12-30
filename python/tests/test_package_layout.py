@@ -10,11 +10,9 @@ import pytest
 import qlm
 from qlm import _engine
 
-STABLE = {"load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
+STABLE = {"load", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
           "__version__", "ENGINE_REVISION", "ENGINE_BINARY"}
 MODULES = ["qlm"] + [f"qlm.{m}" for m in qlm.SUBMODULES]
-# engine functions the package wraps rather than re-exports (engine name -> the module whose wrapper it is)
-WRAPPED = {"pull": "qlm"}
 
 
 def engine_names():
@@ -27,8 +25,7 @@ def exposing(name):
     for m in MODULES:
         mod = importlib.import_module(m)
         if name in getattr(mod, "__all__", ()):
-            obj = getattr(mod, name)
-            if obj is getattr(_engine, name) or WRAPPED.get(name) == m:
+            if getattr(mod, name) is getattr(_engine, name):
                 out.append(m)
     return out
 

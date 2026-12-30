@@ -4,7 +4,6 @@ mod block;
 mod fit;
 mod interrupt;
 mod options;
-mod pull;
 mod run;
 mod source;
 
@@ -28,9 +27,6 @@ A saved model, named as PATH for its newest revision or as PATH@REVISION:
   qlm run MODEL [FILE] [--max-tokens N]
       The whole model answering requests, one JSON object per line, from the saved model
       alone (crates/qlm-cli/src/run.rs).
-  qlm pull <name> [--dir DIR] [--registry URL-OR-FILE]
-      Download a published checkpoint (checkpoints.json), check the archive's sha256, unpack it
-      into DIR (default ./<name>) and verify every file and the checkpoint id (src/pull.rs).
   qlm --version";
 
 fn main() {
@@ -44,7 +40,6 @@ fn main() {
         Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
         Some("run") => run::main(&args[1..]),
         Some("source-check") => source::main(&args[1..]),
-        Some("pull") => pull::main(&args[1..]),
         Some("--version") | Some("-V") => println!("qlm {}", env!("CARGO_PKG_VERSION")),
         _ => {
             println!("{USAGE}");

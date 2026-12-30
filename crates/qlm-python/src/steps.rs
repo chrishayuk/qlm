@@ -39,25 +39,6 @@ fn tokenize(text: &str) -> Vec<String> {
     qlm_format::text::tokenize(text)
 }
 
-/// Download (or re-verify) published checkpoint `name` into `dir`; returns (path, checkpoint
-/// id, licence, attribution). The registry is the published one unless given.
-#[pyfunction]
-#[pyo3(signature = (name, dir, registry=None))]
-fn pull(
-    name: &str,
-    dir: &str,
-    registry: Option<&str>,
-) -> PyResult<(String, String, String, String)> {
-    let reg = registry.unwrap_or(qlm_format::pull::REGISTRY);
-    let (p, e) = qlm_format::pull::pull(name, std::path::Path::new(dir), reg).map_err(err)?;
-    Ok((
-        p.display().to_string(),
-        e.checkpoint_id,
-        e.licence,
-        e.attribution,
-    ))
-}
-
 /// exp(z - logsumexp(z)).
 #[pyfunction]
 fn softmax<'py>(
@@ -347,7 +328,6 @@ fn logit_parts<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for f in [
         wrap_pyfunction!(tokenize, m)?,
-        wrap_pyfunction!(pull, m)?,
         wrap_pyfunction!(softmax, m)?,
         wrap_pyfunction!(address_vectors, m)?,
         wrap_pyfunction!(band, m)?,
