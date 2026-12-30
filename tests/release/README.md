@@ -31,14 +31,14 @@ Run the base revision's architecture review and Python boundary checks in CI, in
 
 ```sh
 D="$Q/native2-20261222/delivery"
-P="$Q/run-20261222/compose-005-repro-a1302561"
+M="$Q/revisions-20261230/composed/model.qlm@2ff0742664d12906d761e4fd5cca8f630dfd38ffa9b9c85bd42ef7ce46d612a4"
 perl -e 'alarm 1200; exec @ARGV' cargo build --release --locked -p qlm-block --example compose_measure
-perl -e 'alarm 900; exec @ARGV' target/release/examples/compose_measure arms "$P/regulated" "$D/intervention.text" "$D/intervention.key" "$D/intervention.labels" >target/panel.arms 2>target/panel.causal
+perl -e 'alarm 900; exec @ARGV' target/release/examples/compose_measure arms "$M" "$D/intervention.text" "$D/intervention.key" "$D/intervention.labels" >target/panel.arms 2>target/panel.causal
 cmp target/panel.arms "$D/review322/combined/main.arms"
 cmp target/panel.causal "$D/review322/combined/main.causal"
 ```
 
-Check the original inputs against arms.sha256 in the review322/combined archive. The reference has 512 changed removal distributions, 512 exact irrelevant controls, 512 restorations and 512 replays. The corresponding first choices fall from 156 immediate and 22 delayed to zero on both panels. This diagnostic uses supplied edits and no qualification data.
+Check the original inputs against arms.sha256 in the review322/combined archive. The reference has 512 changed removal distributions, 512 exact irrelevant controls, 512 restorations and 512 replays. The corresponding first choices fall from 156 immediate and 22 delayed to zero on both panels. This diagnostic uses supplied edits and no qualification data. Both files were equal, byte for byte, on 30 December 2026.
 
 ## Registered fits
 
