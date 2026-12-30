@@ -14,8 +14,7 @@
 //! {"base": n, "per_unit": n, "max": n}, "memory": "none" | "read_only" | "window"}` ([`operation_from_json`]).
 //! NODE is [`nodes::node_json`]'s form.
 //!
-//! What was added to the interface since these forms were fixed is written ONLY WHERE IT IS USED,
-//! so every document written before reads and writes back unchanged:
+//! An interface always says its `memory`. These parts are written only where they are used:
 //! - an operation with several outputs has `"outputs": [r, r, ...]` in its interface IN PLACE OF
 //!   `"output": r` (two or more; one output is always written `"output"`);
 //! - a call with several destinations has the list of them in place of `dst`;
@@ -141,11 +140,11 @@ fn interface_of(interface: &Value) -> Result<Interface, String> {
             per_unit: uint(steps, "per_unit")?,
             max: limit(steps, "max")?,
         },
-        memory: match interface.get("memory").map(Value::as_str) {
-            None | Some(Some("none")) => Memory::None,
-            Some(Some("read_only")) => Memory::ReadOnly,
-            Some(Some("window")) => Memory::Window,
-            Some(_) => return Err("`memory` must be \"none\", \"read_only\" or \"window\"".into()),
+        memory: match field(interface, "memory")?.as_str() {
+            Some("none") => Memory::None,
+            Some("read_only") => Memory::ReadOnly,
+            Some("window") => Memory::Window,
+            _ => return Err("`memory` must be \"none\", \"read_only\" or \"window\"".into()),
         },
     })
 }

@@ -12,10 +12,10 @@ STEPS = {"base": 6, "per_unit": 4, "max": 1000}
 # L(x, y) = x + y + 1 (qlm-synth's contract fixture)
 PLUS1 = json.dumps({"frame": {"data": 3, "constants": [0, 1]},
                     "nodes": [["ADD", 0, 1, 2, 3, 3, [1, 1, 1]], ["ADD", 0, 0, 4, 3, 3, [2, 2, 2]]],
-                    "interface": {"inputs": [1, 2], "output": 0, "steps": STEPS}})
+                    "interface": {"inputs": [1, 2], "output": 0, "steps": STEPS, "memory": "none"}})
 # L(x) = x + x
 DOUBLE = json.dumps({"frame": {"data": 2, "constants": [0, 1]}, "nodes": [["ADD", 0, 1, 1, 2, 2, [1, 1, 1]]],
-                     "interface": {"inputs": [1], "output": 0, "steps": STEPS}})
+                     "interface": {"inputs": [1], "output": 0, "steps": STEPS, "memory": "none"}})
 
 ALU = dict(result_bits=4096, work_bits=8192, store_bits=1 << 16)
 

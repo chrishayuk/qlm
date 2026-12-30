@@ -88,7 +88,7 @@ fn a_library_entry_naming_a_register_outside_its_frame_is_refused() {
         );
         refused(
             &with_library(json!({"frame": frame, "nodes": [node],
-                "interface": {"inputs": [0], "output": 0, "steps": STEPS()}})),
+                "interface": {"inputs": [0], "output": 0, "steps": STEPS(), "memory": "none"}})),
             "operation",
         );
     }
@@ -121,7 +121,7 @@ fn a_library_program_that_writes_a_constant_is_refused() {
     );
     refused(
         &with_library(json!({"frame": frame, "nodes": nodes,
-            "interface": {"inputs": [0], "output": 0, "steps": STEPS()}})),
+            "interface": {"inputs": [0], "output": 0, "steps": STEPS(), "memory": "none"}})),
         "operation",
     );
 }
@@ -179,14 +179,14 @@ fn an_unknown_field_is_refused() {
 /// L(x) = x + x, acquired form: one argument.
 fn double() -> Value {
     json!({"frame": {"data": 2, "constants": [0, 1]}, "nodes": [["ADD", 0, 1, 1, 2, 2, [1, 1, 1]]],
-           "interface": {"inputs": [1], "output": 0, "steps": STEPS()}})
+           "interface": {"inputs": [1], "output": 0, "steps": STEPS(), "memory": "none"}})
 }
 
 /// L(x, y) = x + y + 1.
 fn plus() -> Value {
     json!({"frame": {"data": 3, "constants": [0, 1]},
            "nodes": [["ADD", 0, 1, 2, 3, 3, [1, 1, 1]], ["ADD", 0, 0, 4, 3, 3, [2, 2, 2]]],
-           "interface": {"inputs": [1, 2], "output": 0, "steps": STEPS()}})
+           "interface": {"inputs": [1, 2], "output": 0, "steps": STEPS(), "memory": "none"}})
 }
 
 /// A task acquired in one node by calling `op`: `out` of the inputs r1, r2, r3.
@@ -213,7 +213,7 @@ fn called(v: &Value) -> bool {
 /// The acquired program of `v` as a library entry with this interface.
 fn as_entry(v: &Value, inputs: Value) -> Value {
     let mut e = v["program"].clone();
-    e["interface"] = json!({"inputs": inputs, "output": 0, "steps": STEPS()});
+    e["interface"] = json!({"inputs": inputs, "output": 0, "steps": STEPS(), "memory": "none"});
     e
 }
 
@@ -327,7 +327,7 @@ fn merging_libraries_does_not_rebind_calls() {
 
 fn wrap(inner: Value) -> Value {
     json!({"frame": {"data": 2, "constants": []}, "nodes": [["L0", 0, [1], null, 0, 0, [1, 1, 1]]],
-           "operations": [inner], "interface": {"inputs": [1], "output": 0, "steps": STEPS()}})
+           "operations": [inner], "interface": {"inputs": [1], "output": 0, "steps": STEPS(), "memory": "none"}})
 }
 
 /// Nesting is bounded explicitly: accepted to a depth, then refused, never a stack overflow.
