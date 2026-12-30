@@ -64,7 +64,7 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, m: &Model) -> Resul
     let tables = [
         (
             role::EMBEDDING,
-            table::write(draft, EMBEDDING, words, d, &m.embed.table())?,
+            table::write(draft, EMBEDDING, words, d, embedding(&m.embed.table())?)?,
         ),
         (
             role::ADDRESS_KEYS,
@@ -87,7 +87,7 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, m: &Model) -> Resul
         draft.link(model, role, id)?;
     }
     if let Some(v) = &m.values {
-        let table = table::write(draft, EMBEDDING, words, d, &v.table())?;
+        let table = table::write(draft, EMBEDDING, words, d, embedding(&v.table())?)?;
         draft.link(model, role::READ_VALUES, table)?;
     }
     if let Some(q) = &m.relevance.qb {
@@ -99,6 +99,11 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, m: &Model) -> Resul
         draft.link(model, role::MEMORY, memory)?;
     }
     Ok(())
+}
+/// Later stages square what they make of an embedding.
+fn embedding(values: &[f64]) -> Result<&[f64]> {
+    crate::bounds::numbers("an embedding", values)?;
+    Ok(values)
 }
 /// A matrix of `rows` rows, by its columns.
 fn transposed(m: &[f64], rows: usize, columns: usize) -> Vec<f64> {
@@ -135,6 +140,9 @@ pub fn read(
     let values = one(role::READ_VALUES)?
         .map(|t| table::read(saved, t, EMBEDDING, words, d))
         .transpose()?;
+    let embed = get(role::EMBEDDING, EMBEDDING, d)?;
+    embedding(&embed)?;
+    embedding(values.as_deref().unwrap_or_default())?;
     let bands = one(role::QUERY_BANDS)?
         .map(|t| table::read(saved, t, QUERY_BANDS, words, key))
         .transpose()?;
@@ -149,7 +157,7 @@ pub fn read(
         derivation: None,
         arm,
         v,
-        embed: Embeddings::dense(d, get(role::EMBEDDING, EMBEDDING, d)?),
+        embed: Embeddings::dense(d, embed),
         values: values.map(|v| Embeddings::dense(d, v)),
         address: Addressing {
             q1: key,

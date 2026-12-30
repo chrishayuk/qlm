@@ -14,8 +14,8 @@ assessment explicitly. Do not trade one debt item for a different one.
 Deleted on 29 Dec 2026 with everything that only they called: the comparisons on nr7-em and the ov-* fixtures, the Rust
 programs that wrote those fixtures, and the Python numeric parameters (`QuantityLexicon`, `QuantityState`, `derive`,
 `Derivations`, `Capability`, `CountedGate`, `Comparison`, `AnswerTable`, `AddressTable`, `Gate`, `mix_linear`,
-`mix_log_linear`, and the `numeric_read` and `numeric_address` arguments of `write_sections`). This engine refuses those
-checkpoints, and no format 3 checkpoint may hold a numeric read. Revision `4e8b2ec7` runs them. PY-07 stays open.
+`mix_log_linear`, and the `numeric_read` and `numeric_address` arguments of `write_sections`). This engine cannot open those
+checkpoints. Revision `4e8b2ec7` runs them.
 
 ## PY-07 after the drivers' deletion
 
@@ -24,17 +24,13 @@ to the section writer (`SpellData`, `CharNgram`, `SlotData`) went on 29 Dec 2026
 
 `qlm fit` constructs, validates, writes and reopens the base model from one declared request
 ([command](../CLI.md#fit-a-base-model)). The two drivers in python/research/del4_native_1, their tests and the corpus
-bindings only they called are deleted. **The responsibility stays open.** `qlm.block.write_sections` takes arrays,
-configuration, policies, provenance and both identity hashes of a native model from Python, and writes a format 3
-checkpoint. Its second route, which added learned arrays, policies and compositions to a checkpoint of an older format or
-replaced those of a parent, was deleted on 29 Dec 2026: every section it added beyond the exact memory, the mixture and
-the library is one format 3 refuses, and no caller remained.
+bindings only they called are deleted.
 
-Rust now records the entry point as `provenance.entry_point`: the command that fitted it, or
-`qlm.block.write_sections`. No argument of the binding reaches it. It names a route and is no signature: someone who
-edits files by hand can still write any name. Checkpoints made before it have none.
+**PY-07 is closed.** `qlm.block.write_sections` is deleted, and Python has no other way to save a model. It opens one
+(`qlm.load`, `qlm.block.SavedModel`) and runs it. Every saved model comes from a Rust command, which records its own name
+as the entry point. That names a route and is no signature.
 
-`sh scripts/fit-parity/run.sh` compares the command with the drivers at e324a565. On a bounded slice of the frozen
+`scripts/fit-parity/run.sh`, last at revision `0979580a`, compared the command with the drivers at e324a565. On a bounded slice of the frozen
 text they gave the same bytes for every array, the exact memory's tables included, and the same mixture weights. Both
 sides call the same Rust kernels, so this shows that order and assembly agree. It is not independent evidence for the
 numbers. The slice counts every word (`min_count` 1). A higher `min_count` is new behaviour that the drivers never had,
@@ -91,7 +87,7 @@ until the deletion and acceptance checks above pass.
 | PY-04 | fit_n0a.fit_readout. SciPy chooses steps and stopping, Rust computes penalised NLL and gradient | Rust bounded optimiser over the existing objective. Test gradients, deterministic replay, limits and non-convergence. |
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
-| PY-07 | Python can supply a native model's learned parameters through `qlm.block.write_sections` (the route that wrote or replaced sections on an existing checkpoint is deleted). | Delete the parameter-writing route and migrate its tests to Rust fits. Preserve the Rust writer's tests and verify provenance across reload. |
+| PY-07 | Closed. Python could supply a native model's learned parameters through `qlm.block.write_sections` | Done: the route is deleted, and the models its tests used come from Rust fits (`python/tests/native_fixture.py`). |
 | PY-08 | The composed-session callback, registry and research session adapters were removed. See [native session checks](../SECTIONS.md). The isolated derive comparator still takes Python scores outside the composed model. | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count

@@ -74,7 +74,7 @@ def control(cli, n, evaluator):
         model = root / "model"
         before = subprocess.check_output([cli, "run", "model"], cwd=root,
                                          input=wire(requests), timeout=60)
-        cold = run(cli, model, wire(requests), 60)
+        cold = run(cli, model, fit["checkpoint_id"], wire(requests), 60)
         require(cold == before, "post-save cold replay drift")
         header, *answers = rows(before)
         compare(requests, answers, rows(cold), header["engine_revision"], fit["checkpoint_id"])
@@ -101,8 +101,8 @@ def control(cli, n, evaluator):
             undo = dict(distance=distance, changes=[dict(source=source, old=None, new=dest)])
             edits.append(dict(requests[2], max_tokens=0, edits=[cut, undo]))
         edits.append(dict(requests[2], max_tokens=0, edits=[{"from": source, "to": handles[2]}]))
-        edited = run(cli, model, wire(edits), 60)
-        repeat = run(cli, model, wire(edits), 60)
+        edited = run(cli, model, fit["checkpoint_id"], wire(edits), 60)
+        repeat = run(cli, model, fit["checkpoint_id"], wire(edits), 60)
         require(edited == repeat, "intervention replay drift")
         edited_rows = rows(edited)
         compare(edits, edited_rows[1:], rows(repeat), header["engine_revision"], fit["checkpoint_id"])

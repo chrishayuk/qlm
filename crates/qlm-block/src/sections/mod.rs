@@ -351,6 +351,9 @@ impl Sections {
         } else if self.composition.iter().any(|&s| above(s)) {
             return bad("numeric_read sits above the open vocabulary: it needs the spell stage");
         }
+        if let Some(s) = &self.spell {
+            crate::spell::kernel::check(&s.vocab, &s.ngram, &s.params).map_err(Error::Format)?;
+        }
         if self.composition.is_empty()
             && (!self.exact_prefix.is_empty() || self.slot_rules.is_some())
         {
@@ -369,6 +372,7 @@ impl Sections {
             if r.label.is_some() && r.label == r.question {
                 return bad("slot rules: the label and question tokens must differ");
             }
+            (r.identity.check()).map_err(|e| Error::Format(e.to_string()))?;
         }
         if self.read_policy.is_some() && self.numeric.is_none() {
             return bad("a read policy without the numeric read");

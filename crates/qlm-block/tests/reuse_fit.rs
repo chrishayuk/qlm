@@ -1,20 +1,39 @@
-//! The count-and-recency read from fit to checkpoint: what is saved is what was fitted, and the live session, the
+//! The count-and-recency read from fit to saved model: what is saved is what was fitted, and the live session, the
 //! saved row and the arithmetic on the frozen parent agree.
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as Edit};
 use qlm_block::compose::form_edit::FormEditError;
 use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
-use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled};
+use qlm_block::fit::reuse::{fit, Fitted, Kind, Parent, Refusal, Request, Scaled};
 use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path as Use;
+use qlm_block::saved::{self, name_of, EntryPoint, Maker};
 use qlm_block::state::Mode;
-use qlm_block::{lexical, Model, Policy, Sections};
-use qlm_format::{sha256_hex, Checkpoint};
+use qlm_block::{lexical, Model, Policy};
+use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 const CREATED: &str = "2026-12-21T00:00:00Z";
+const ENGINE: saved::Pin = [0xab; 32];
+
+/// Saves what the read's fit made, and names the revision.
+fn save(fitted: &Fitted, out: &Path) -> String {
+    let by = Maker {
+        by: EntryPoint::ReuseTask,
+        engine: ENGINE,
+        created: CREATED,
+    };
+    name_of(&fitted.made().unwrap().save(out, by).unwrap())
+}
+
+/// Everything the base model holds, but for its name.
+fn base_of(model: &Model) -> String {
+    let mut model = model.clone();
+    model.id.clear();
+    format!("{model:?}")
+}
 
 fn split(dir: &Path, name: &str, first: usize, stories: &[&str]) -> Value {
     let ids = |i: usize, s: &&str| vec![(first + i).to_string(); s.lines().count()].join("\n");
@@ -65,12 +84,18 @@ fn parent(dir: &Path) -> (PathBuf, String, Split) {
         .unwrap()
         .save(
             &out,
-            qlm_block::sections::EntryPoint::FitCommand,
-            "cd".repeat(32),
-            CREATED,
+            Maker {
+                by: EntryPoint::FitCommand,
+                engine: ENGINE,
+                created: CREATED,
+            },
         )
         .unwrap();
-    (out, id, serde_json::from_value(source("stories")).unwrap())
+    (
+        out,
+        name_of(&id),
+        serde_json::from_value(source("stories")).unwrap(),
+    )
 }
 
 fn scaled<T: Copy>(types: &[T]) -> Vec<Scaled<T>> {
@@ -193,37 +218,33 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
         assert!(step.criterion.converged());
     }
     let out = dir.join("read");
-    let new = fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
-    let ck = Checkpoint::open(&out).unwrap();
-    assert_eq!(ck.id, new);
-    let sections = Sections::from_checkpoint(&ck).unwrap();
+    let new = save(&fitted, &out);
+    let ck = saved::open_named(&out, &new).unwrap();
+    assert_eq!(ck.model.id, new);
+    let sections = ck.sections.clone();
     assert_eq!(sections.occurrences, Some(fitted.read().clone().into()));
 
-    let mut swapped = ck.vocab.clone();
+    let mut swapped = ck.words.clone();
     swapped.swap(0, 1);
     assert!(
         matches!(Composition::from_sections(sections.clone(), &swapped), Err(e) if e.contains("row index"))
     );
 
-    // the parent's own arrays are unchanged, bit for bit
-    let old = Checkpoint::open(&parent).unwrap();
-    for (name, a) in &old.arrays {
-        assert_eq!(ck.arrays[name].data.to_vec(), a.data.to_vec(), "{name}");
-    }
-    assert_eq!(old.ints.len(), ck.ints.len());
+    // the parent's own model is unchanged, bit for bit
+    let old = saved::open_named(&parent, &id).unwrap();
+    assert_eq!(base_of(&ck.model), base_of(&old.model));
 
     // each position: the live session with the read against the arithmetic over the parent
     let opened = Parent::open(&r).unwrap();
     let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
     let rows = opened.observe(&docs, r.limits.values).unwrap();
     let weights = fitted.weights();
-    let plain = Model::from_checkpoint_base_only(&old).unwrap();
-    let parts = Sections::from_checkpoint(&old).unwrap();
-    let before = Composition::from_sections(parts, &old.vocab).unwrap();
-    let unknown = ck.vocab.iter().position(|w| w == "<unk>").unwrap();
-    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let before = Composition::from_sections(old.sections, &old.words).unwrap();
+    let plain = old.model;
+    let unknown = ck.words.iter().position(|w| w == "<unk>").unwrap();
+    let model = ck.model;
     let allowance = sections.occurrences.as_ref().unwrap().allowance();
-    let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
+    let composition = Composition::from_sections(sections, &ck.words).unwrap();
     let end = model.end() as u32;
     let mut at = rows.iter();
     let mut kinds = std::collections::BTreeSet::new();
@@ -251,8 +272,8 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
         assert!(s.replay_difference().unwrap().is_none());
     }
     assert!(at.next().is_none());
-    identity_edits(&composition, &model, allowance, &ck.vocab);
-    at_the_token_limit(&composition, &model, allowance, &ck.vocab);
+    identity_edits(&composition, &model, allowance, &ck.words);
+    at_the_token_limit(&composition, &model, allowance, &ck.words);
     assert!([Kind::Earlier, Kind::First, Kind::End]
         .iter()
         .all(|k| kinds.contains(k)));
@@ -262,7 +283,7 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     wrong.parent_id = "0".repeat(64);
     assert!(matches!(
         fit(wrong, &|| false, &|_, _| ()),
-        Err(Refusal::Parent { .. })
+        Err(Refusal::Saved(_))
     ));
     let mut many = r.clone();
     many.take = 100;
@@ -351,14 +372,10 @@ fn declared_fit(name: &str, feature: qlm_block::declared::Feature) {
 
     // saved, and reopened from disk as the policy that was fitted
     let out = dir.join("read");
-    let new = fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
-    let ck = Checkpoint::open(&out).unwrap();
-    assert_eq!(ck.id, new);
-    assert_eq!(
-        ck.manifest["config"]["occurrence_read"]["version"],
-        json!(VERSION_DECLARED)
-    );
-    let sections = Sections::from_checkpoint(&ck).unwrap();
+    let new = save(&fitted, &out);
+    let ck = saved::open_named(&out, &new).unwrap();
+    assert_eq!(ck.model.id, new);
+    let sections = ck.sections.clone();
     assert_eq!(sections.occurrences, Some(read.clone().into()));
 
     // each position: the live session with the reopened read against the fit's own arithmetic
@@ -366,9 +383,9 @@ fn declared_fit(name: &str, feature: qlm_block::declared::Feature) {
     let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
     let rows = opened.observe(&docs, r.limits.values).unwrap();
     let weights = fitted.weights();
-    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let model = ck.model;
     let allowance = sections.occurrences.as_ref().unwrap().allowance();
-    let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
+    let composition = Composition::from_sections(sections, &ck.words).unwrap();
     let end = model.end() as u32;
     let mut at = rows.iter();
     for doc in &docs {
@@ -410,18 +427,18 @@ fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
     r.run_limit = Some(8);
     let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
     let out = dir.join("read");
-    fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
-    let ck = Checkpoint::open(&out).unwrap();
-    let sections = Sections::from_checkpoint(&ck).unwrap();
+    let new = save(&fitted, &out);
+    let ck = saved::open_named(&out, &new).unwrap();
+    let sections = ck.sections.clone();
     assert_eq!(sections.occurrences, Some(fitted.read().clone().into()));
     let opened = Parent::open(&r).unwrap();
     let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
     let rows = opened.observe(&docs, r.limits.values).unwrap();
     assert!(rows.iter().any(|p| p.kind == Kind::Earlier));
     let weights = fitted.weights();
-    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let model = ck.model;
     let allowance = sections.occurrences.as_ref().unwrap().allowance();
-    let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
+    let composition = Composition::from_sections(sections, &ck.words).unwrap();
     let end = model.end() as u32;
     let mut at = rows.iter();
     for doc in &docs {
@@ -455,12 +472,12 @@ fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
         assert_eq!(s.replay_difference().unwrap(), None);
     }
     assert!(at.next().is_none());
-    at_the_token_limit(&composition, &model, allowance, &ck.vocab);
+    at_the_token_limit(&composition, &model, allowance, &ck.words);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// `qlm fit` runs the reuse read's fit as a task: the request is the read's own with `"task": "reuse_read"`, and the
-/// checkpoint it saves is the one the fit saves directly, file for file.
+/// revision it saves is the one the fit saves directly.
 #[test]
 fn the_fit_task_saves_what_the_direct_fit_saves() {
     let dir = std::env::temp_dir().join(format!("qlm-reuse-task-{}", std::process::id()));
@@ -494,41 +511,12 @@ fn the_fit_task_saves_what_the_direct_fit_saves() {
         ["reuse_read.gate", "reuse_read.words"]
     );
     let (a, b) = (dir.join("task"), dir.join("direct"));
-    let via_task = product.save(&a, "ab".repeat(32), CREATED).unwrap();
+    let via_task = product.save(&a, ENGINE, CREATED).unwrap();
     let direct = fit(r, &|| false, &|_, _| ()).unwrap();
-    assert_eq!(direct.save(&b, "ab".repeat(32), CREATED).unwrap(), via_task);
-    let files = |d: &Path| {
-        let mut v: Vec<_> = walk(d)
-            .into_iter()
-            .map(|p| {
-                (
-                    p.strip_prefix(d).unwrap().to_owned(),
-                    std::fs::read(&p).unwrap(),
-                )
-            })
-            .collect();
-        v.sort();
-        v
-    };
-    assert_eq!(files(&a), files(&b));
-    let manifest = Checkpoint::open(&a).unwrap().manifest;
-    assert_eq!(
-        manifest["provenance"]["entry_point"],
-        json!("qlm fit, task reuse_read")
-    );
+    // a revision's name covers everything in it
+    assert_eq!(save(&direct, &b), name_of(&via_task));
+    let made = saved::open(&a, via_task).unwrap();
+    assert_eq!(made.provenance.entry_point, "qlm fit, task reuse_read");
     assert!(product.report().is_some());
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-fn walk(d: &Path) -> Vec<PathBuf> {
-    let mut out = vec![];
-    for e in std::fs::read_dir(d).unwrap() {
-        let p = e.unwrap().path();
-        if p.is_dir() {
-            out.extend(walk(&p));
-        } else {
-            out.push(p);
-        }
-    }
-    out
 }

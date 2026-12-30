@@ -1,5 +1,12 @@
 use super::*;
-use qlm_format::Checkpoint;
+use crate::saved::{self, EntryPoint, Maker};
+use std::sync::Arc;
+/// The read that a search kept.
+fn rules(acquired: &mut Acquired) -> &mut Read {
+    let read = acquired.made.sections.occurrences.as_mut().unwrap();
+    read.rules_mut().unwrap()
+}
+
 fn limits() -> Limits {
     Limits {
         documents: 4,
@@ -110,30 +117,26 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
         weight: 1,
         when: None,
     };
-    acquired.read.policy = Policy {
+    rules(&mut acquired).policy = Policy {
         rules: vec![rule(0), rule(SIDE)],
         veto: Some((0, Condition { symbol: 0, back: 0 })),
     };
     let tmp = std::env::temp_dir().join(format!("qlm-policy-{}", std::process::id()));
-    let id = acquired
-        .save(
-            &tmp,
-            crate::sections::EntryPoint::AcquireCommand,
-            "ab".repeat(32),
-            "2026-12-20T00:00:00Z",
-        )
-        .unwrap();
-    let ck = Checkpoint::open(&tmp).unwrap();
-    std::fs::remove_dir_all(tmp).unwrap();
-    assert_eq!(id, ck.id);
-    let sections = Sections::from_checkpoint(&ck).unwrap();
-    assert_eq!(
-        sections.occurrences.as_ref(),
-        Some(&acquired.read.clone().into())
-    );
-    let model = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+    let read = rules(&mut acquired).clone();
+    let by = Maker {
+        by: EntryPoint::AcquireCommand,
+        engine: [0xab; 32],
+        created: "2026-12-20T00:00:00Z",
+    };
+    let id = acquired.save(&tmp, by).unwrap();
+    let ck = saved::open(&tmp, id).unwrap();
+    std::fs::remove_file(tmp).unwrap();
+    assert_eq!(name_of(&id), ck.model.id);
+    let sections = ck.sections;
+    assert_eq!(sections.occurrences.as_ref(), Some(&read.clone().into()));
+    let model = Arc::new(ck.model);
     let run = |sections| {
-        let mut s = Composition::from_sections(sections, &ck.vocab)
+        let mut s = Composition::from_sections(sections, &ck.words)
             .unwrap()
             .session(model.clone(), crate::Policy::Threshold, 12)
             .unwrap();
@@ -160,7 +163,7 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     probe(
         ids,
         "rule.weight",
-        &acquired.read,
+        &read,
         [0., 0.74, 0.25],
         |r, v| r.weights[1] = v,
         eval,
@@ -168,7 +171,7 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     probe(
         ids,
         "rule.address",
-        &acquired.read,
+        &read,
         [1, 2 * SIDE, SIDE + 1],
         |r, v| r.policy.rules[1].address = v,
         eval,
@@ -176,7 +179,7 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     probe(
         ids,
         "rule.veto",
-        &acquired.read,
+        &read,
         [
             None,
             Some((0, Condition { symbol: 1, back: 0 })),
@@ -232,9 +235,8 @@ fn description_charge_counts_utf8_escapes_and_decimal_digits() {
 }
 #[test]
 fn mask_limit_is_a_typed_refusal() {
-    let read = acquire("A x A x", limits(), &|| false, &mut |_| true)
-        .unwrap()
-        .read;
+    let mut acquired = acquire("A x A x", limits(), &|| false, &mut |_| true).unwrap();
+    let read = rules(&mut acquired).clone();
     let mut doc = crate::compose::Document::new(crate::state::StateBudgets {
         max_nodes: 0,
         max_edges: 1,
@@ -347,11 +349,9 @@ fn occurrence_v1_cannot_address_the_first_subject_from_the_final_question() {
         .chain([""])
         .map(|word| (word.to_owned(), 1))
         .collect();
-    let prior = base(&counts, json!({})).unwrap();
-    let m = Arc::new(
-        Model::from_checkpoint_base_only(&prior.parts(Default::default(), policies())).unwrap(),
-    );
-    let word = |w: &str| prior.vocab.iter().position(|v| v == w).unwrap();
+    let (model, vocab) = base(&counts).unwrap();
+    let m = Arc::new(model);
+    let word = |w: &str| vocab.iter().position(|v| v == w).unwrap();
     assert_eq!((ADDRESSES, SIDE, CONTEXT), (64, 8, 3));
 
     let run = |first: &str, question: &str, address| {
@@ -369,18 +369,22 @@ fn occurrence_v1_cannot_address_the_first_subject_from_the_final_question() {
             },
             max_tokens: TOKEN_LIMIT,
             max_paths: PATH_LIMIT,
-            width: prior.vocab.len() + 1,
+            width: vocab.len() + 1,
         };
-        let parts = sections(read);
-        let layer = crate::TextLayer::for_sections(prior.vocab.clone(), &parts).unwrap();
-        let composition = Composition::from_sections(parts, &prior.vocab).unwrap();
+        let parts = Sections {
+            occurrences: Some(read.into()),
+            composition: vec![CompositionStage::Occurrences],
+            ..Default::default()
+        };
+        let layer = crate::TextLayer::for_sections(vocab.clone(), &parts).unwrap();
+        let composition = Composition::from_sections(parts, &vocab).unwrap();
         let mut s = composition
             .session(m.clone(), crate::Policy::Threshold, TOKEN_LIMIT)
             .unwrap();
         let text =
             format!("{first} holds D . A holds B . F holds C . G holds H . {question} holds");
         let mut tokens = layer.encode_document(&text).unwrap();
-        assert_eq!(tokens.pop(), Some(prior.vocab.len() as u32));
+        assert_eq!(tokens.pop(), Some(vocab.len() as u32));
         for t in tokens {
             s.push_unscored_from(t, crate::state::Mode::Observed)
                 .unwrap();

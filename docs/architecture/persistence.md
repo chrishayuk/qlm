@@ -1,8 +1,7 @@
 # Saving a model as a Knotrail graph
 
-**Status: `qlm_block::saved` writes and reads every part of a model. No command uses it yet. Fits, the CLI, the Python
-binding and the release tests move to it in the next change, and `qlm-format` is deleted in the one after.** If that next
-change does not come, this module has no reason to stay and is deleted.
+**Status: every fit, the CLI, the Python binding and the release tests save and open revisions. Checkpoints have no
+production caller left, and the next change deletes `qlm-format`.**
 
 One revision of a Knotrail graph holds a whole model. It uses the released Knotrail 0.10.2 with its `sqlite` feature,
 through its public interface only. The owner authorised this on 30 December 2026.
@@ -48,12 +47,29 @@ is not there.
 |---|---|---|
 | Base model, with read values, query bands and key-value memory | the test | a number of the tables |
 | Slots, spelling, numeric read | the test, through a file | a slot setting, the copy weight, the value gate |
-| Evidence step, copy step | the test | the read's scale, the copy floor |
+| Evidence step, copy step, each alone too | the test | the read's scale, the copy's threshold |
 | Programs, their address and contracts | the test, by acquisition | two programs that change names are refused |
-| Graph calls | a checked-in checkpoint, until they can be declared without one | the gain |
+| Graph calls | the test, by declaration | the gain |
 | Reuse form, clause read, selected read, exact memory | the test | a weight of each |
 | Read policy, templates, yes-or-no answers | the test | the policy's weights, the answers' smoothing, the gate |
-| Rules and program forms of the occurrence read | checked-in checkpoints, until the same | the word that a rule or program points at |
+| Rules and program forms of the occurrence read | the test | the word that a rule or program points at |
+
+**In processes of their own** (`cold.rs`): slots, spelling, the numeric read, the copy step, the evidence step and graph
+calls are each published, and a new process that is given only the path and the revision gives the same probabilities.
+One edit changes what the model finds likeliest, a second undoes it exactly, and the first revision never changes.
+
+**All eight rules that wait for a word are read** (`occurrences.rs`). Each has a text on which it decides the likeliest
+word. Pointing the rule at another word lowers that word's probability, and pointing it back restores every bit.
+
+**A model that opens can answer** (`extremes.rs`). Every real number that a node of the test models has, and the first,
+middle and last number of each table of real numbers, is set to ten values between -1e300 and 1e300. Each is refused at
+opening, or every distribution still adds up to one. This found numbers that opened and then failed at a later word: a
+strength of 1e6 in the spelling memory, a copy weight outside [0, 1], an identity weight of zero, and in tables an
+embedding, a projection or an evidence weight of 1e300 and a scale of 5e-324. They are refused now. The learned numbers
+of an embedding, the copy step and the evidence step are at most 1e6, what they are divided by is at least 1e-6
+(`src/bounds.rs`), weights on log-probabilities are at most 1e6, the spelling strength at most 700, rates of decay lie in
+[0, 1], and what the copy step adds to every probability is at most 1e-6 over all words. One exception is a budget: a
+document can need more identity candidates than the model allows, and the read that reaches it is refused.
 
 The other tests refuse damage at 40 places of a pack, a missing pack, an unknown revision, a revision that holds something
 else, another meaning, a missing or unknown part, anything that nobody reads, and a second writer that read an older
@@ -67,10 +83,34 @@ The capability address and the execution contracts have names too, but no answer
 repository without this model, and perhaps a pack that nothing names. Opening it is refused. Saving to the same path is
 refused too, because `save` never writes over a file: remove the files first. A stop after that leaves the whole model.
 
+## Evidence on the large models
+
+The frozen models are too large for a test. A tool outside `main` published them (tag
+`archive/model/format-3-publisher-2026-12-30`, pushed before Guardian had confirmed it), and `tests/release/frozen.py`
+opens the results.
+
+| Model | Checkpoint | Revision |
+|---|---|---|
+| DEL4 native 1 | `d551bac5` | `71959c43d768260a799585eb2d3355e0e72c2d352760ab2ec542f015b0a41bcc` |
+| Composed | `6148019a` | `2ff0742664d12906d761e4fd5cca8f630dfd38ffa9b9c85bd42ef7ce46d612a4` |
+| Learned slots, spelling and numeric read of `97cd2d6f` over a stand-in base | `97cd2d6f` | `a9559cb0fede7177e4547f7dab9c2537d9674549b477270bb7275a58595ef866` |
+
+- **The 1,000 recorded answers** (200 and 800) are exact, twice, each time in a new process. The script puts back the
+  recorded engine revision and the model's old name, counts how often that name stands there (400 and 2,800), and accepts
+  no other difference. The recorded digests did not change.
+- **The third model:** 9,009 distributions over its 80 requests are bit-identical to those read from the checkpoint, and
+  so is their evidence apart from the model's name. 45 arrays with 25,992,582 numbers are equal by their bits, and
+  154,931 slot weights equal those the archived engine 4e8b2ec7 prints. Nobody fitted its base, so its answers say
+  nothing about quality, and they are not the 80 answers recorded for `97cd2d6f`. Only the archived engine gives those.
+- **Copy and evidence steps** are shown on built models only. No saved model that this engine can read has them.
+- **Nine registered fits of real size**, started from published parents (`tests/release/refits.py`): each reported
+  the learned numbers and stages recorded for it. A new process opened the saved revision: its vocabulary, every array
+  (21 to 23) and the settings of its parts equal those of the checkpoint the fit wrote when it was registered, the arrays
+  by their digests. It answered in another process.
+
 ## Evidence from the trial
 
-This module began as a trial outside the repository. Its results are here because the frozen models are too large for a
-test. They have to be repeated with this code before it replaces checkpoints.
+This module began as a trial outside the repository.
 
 Each reopening was in a new process, given the repository and a pin.
 
@@ -80,7 +120,7 @@ Each reopening was in a new process, given the repository and a pin.
   stand-in base that nobody fitted): all 80 answers, on the same terms. This shows persistence, not quality.
 - **Rules and program forms of the occurrence read**, from the engine's own checkpoints: equal answers. In the saved
   graph, swapping two of a program's words changes the words written in 6 of 6 answers. Pointing a rule at another word
-  changes one prediction in six for 3 of the 8 rules. The other 5 change none, so nothing here shows that they are read.
+  changes one prediction in six for 3 of the 8 rules. The tests above show the other 5.
 - **Meanings:** an older and an unknown one on each part of the two large models, each refused for that reason.
 - **Without write access** to the files or their folder, the model opens and gives the same 80 answers.
 - **Programs, graph calls and steps:** 6 tests on small models and the engine's own fixture, with equal probabilities.
@@ -109,7 +149,7 @@ commit are both held.
 | Part | Lines, all | Outcome |
 |---|---:|---|
 | `checkpoint`, `native`, `npy`, `assemble` | 1,148 | Delete. A revision, its pins and typed nodes replace them |
-| `pull` | 312 | Move to the CLI: it fetches a published file and checks its digest. It then fetches a repository |
+| `pull` | 312 | Deleted, with its command. It fetched the published bc and fr checkpoints, which this engine cannot open. Release v0.2.2 still can |
 | `canonical`, SHA-256 | about 100 | Move to `qlm-block`: programs and policies name their content with them |
 | `text` | 80 | Move to `qlm-block`'s text layer |
 | `Error`, `Array`, the engine revision | about 150 | The errors go. The rest moves to its users |
@@ -121,18 +161,11 @@ trial, which writes and reads everything in the table above, is 2,600 lines.
 open. It keeps no revision system, file format or recovery code. It does own a schema: labels, roles, how numbers are laid
 out in blocks, and the meaning of each part.
 
-## Before it can replace checkpoints
+## What is not done
 
-1. **Every fit publishes a revision,** and a refit starts from one.
-2. **Consumers that read `manifest.json`** ask the engine: Workbench's list, the release tests and the parity scripts.
-3. **The two frozen models are published once** from their archived checkpoints, by a tool that never enters `main`. Their
-   1,000 recorded answers are compared again, and every byte that differs is named.
-4. **Graph calls, rules and program forms** are made in a test without a checkpoint.
-5. **One way to copy a model.** It is a small file and at least one pack whose name contains the file's, so renaming one
-   breaks it, with a clean refusal. The CLI needs an export (Knotrail's `backup`), and `pull` and Workbench must use it.
-6. **The largest model this machine can publish** is measured. Publishing held about five times the model's size.
-7. **Rule 10 of the constitution** names format 3 checkpoints. Its new text merges before or with the change that stops
-   loading them.
+- **Copying a model.** It is a small file and at least one pack whose name contains the file's, so renaming one breaks it,
+  with a clean refusal. Copy the folder, or publish into a new one. The CLI has no export (Knotrail's `backup`) yet.
+- **The largest model this machine can publish** is not measured. Publishing held about five times the model's size (U-3).
 
 ## How a model is opened
 
@@ -182,5 +215,12 @@ stays in the engine.
   with `Verify::Now`, which is the right choice there and not a stopgap. They plan a fix or a corrected sentence after 0.10.2,
   which is as slow: 860 to 1,060 ms, against 127 to 159 ms after `Verify::Now`.
   *Reproduction:* `repro/look-on-read` in the trial, public calls only.
+- **U-6: Windows.** Knotrail lists Windows as not yet shown. *Shown here with 0.10.2, on GitHub's `windows-2022` runner:*
+  `publish_packed` fails with "Access is denied", because it syncs the folder by opening it as a file. It leaves a repository without a revision behind. A model that Linux
+  saved opens and gives the same probabilities. That opening leaves `-wal` and `-shm` files beside the model, which it does
+  not on Linux. *Expected by Knotrail's maintainers from the source, not shown:* a model does not open while a writer has it
+  open or was stopped, nor in a folder that cannot be written. *Workaround:* none. On Windows, open a complete copy with its
+  pack, made after the writer closed, in a folder that can be written. *Proposed:* publication and `look` on Windows, with a
+  stated guarantee and the repository's tests run there. *It would close* DB-101.
 - **Resources outside the graph** are named by digest and length but neither stored nor verified. QLM does not need them
   while its numbers are in the graph, so this is not a request.

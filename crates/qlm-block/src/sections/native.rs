@@ -7,6 +7,7 @@ use super::fields::bad;
 use super::write::{assemble, replacement, Assembled, Object, PARENTS};
 use super::{Dependency, Sections};
 use crate::model::native_config;
+pub use crate::saved::EntryPoint;
 use crate::Model;
 use qlm_format::native::{NativeHashes, HASHES, POLICIES};
 use qlm_format::{Array, Checkpoint, IntArray, Result, VERSION_NATIVE};
@@ -22,41 +23,6 @@ const ENGINE_REVISION: &str = "engine_revision";
 
 /// The provenance key naming the entry point that wrote the checkpoint.
 pub const ENTRY_POINT: &str = "entry_point";
-
-/// Which entry point wrote a checkpoint. Each passes its own, never one its caller supplied, so a model that a command
-/// fitted can be told from one that Python assembled. It records a route. It is no signature.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryPoint {
-    /// `qlm fit` with `"task": "reuse_read"`, and so on for the other two composed reads.
-    ReuseTask,
-    ClauseTask,
-    SelectedTask,
-    FitCommand,
-    /// The fit command over a finished checkpoint.
-    RecountCommand,
-    AcquireCommand,
-    /// The example that writes a supplied program as an occurrence read.
-    ProgramExample,
-    PythonBinding,
-    /// `qlm_api::acquisition::save`, the supported library route: it passes the running program's digest itself.
-    AcquisitionApi,
-}
-
-impl EntryPoint {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ReuseTask => "qlm fit, task reuse_read",
-            Self::ClauseTask => "qlm fit, task clause_read",
-            Self::SelectedTask => "qlm fit, task selected_read",
-            Self::FitCommand => "qlm fit",
-            Self::RecountCommand => "qlm fit with a parent",
-            Self::AcquireCommand => "qlm acquire",
-            Self::ProgramExample => "program_read example",
-            Self::PythonBinding => "qlm.block.write_sections",
-            Self::AcquisitionApi => "qlm_api::acquisition::save",
-        }
-    }
-}
 
 /// The model's own parts, as fitted: its vocabulary, arrays, config and their provenance. No section's arrays or
 /// config keys, no `requires` and no `policies` (the checkpoint's are given to [`write_native`]).

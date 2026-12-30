@@ -857,6 +857,7 @@ version = "0.2.2"
 dependencies = [
  "qlm-block",
  "qlm-format",
+ "qlm-program",
  "serde",
  "serde_json",
 ]

@@ -11,7 +11,7 @@ pub enum Refusal {
     /// The request is not the declared form: a field is missing, unknown or of the wrong kind.
     Request(serde_json::Error),
     Shape(Unbuildable),
-    /// The named checkpoint cannot be the parent this request needs.
+    /// The named model cannot be the parent this request needs.
     Parent(Unfit),
     /// The parent's exact memory cannot be replaced.
     Fixed(Fixed),
@@ -24,7 +24,8 @@ pub enum Refusal {
     Relevance(RelevanceError),
     Memory(DocumentError),
     Fit(Stage, native::Refusal),
-    Format(qlm_format::Error),
+    /// The parent could not be opened, or the new model could not be saved.
+    Saved(crate::saved::Refusal),
     /// A composed read's fit refused ([`super::composed`]).
     ReuseRead(crate::fit::reuse::Refusal),
     ClauseRead(crate::fit::clauses::Refusal),
@@ -45,7 +46,7 @@ impl std::fmt::Display for Refusal {
             Self::Relevance(e) => write!(f, "relevance: {e}"),
             Self::Memory(e) => write!(f, "exact memory: {e}"),
             Self::Fit(stage, e) => write!(f, "{}: {e:?}", stage.name()),
-            Self::Format(e) => write!(f, "{e}"),
+            Self::Saved(e) => write!(f, "{e}"),
             Self::ReuseRead(e) => write!(f, "reuse_read: {e}"),
             Self::ClauseRead(e) => write!(f, "clause_read: {e}"),
             Self::SelectedRead(e) => write!(f, "selected_read: {e}"),
@@ -95,8 +96,8 @@ impl From<DocumentError> for Refusal {
     }
 }
 
-impl From<qlm_format::Error> for Refusal {
-    fn from(e: qlm_format::Error) -> Self {
-        Self::Format(e)
+impl From<crate::saved::Refusal> for Refusal {
+    fn from(e: crate::saved::Refusal) -> Self {
+        Self::Saved(e)
     }
 }

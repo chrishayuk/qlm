@@ -272,10 +272,11 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
    research layer.
 3. **One implementation per mechanism.** Optimisations preserve the same semantics and require parity tests. A migration that is
-   meant to be equivalent is proven by parity within its declared scope. A model is historical once its engine revision
-   has a verified archive tag (`archive/model/*`) and its artifacts are stored; B2Y is. A historical model's
-   implementation, checkpoint format and predictions impose no constraints on DEL4, and `main` need not load it.
-   Every other model, which today means every format 3 checkpoint, must still load on `main`.
+   meant to be equivalent is proven by parity within its declared scope. Historical research must remain reproducible
+   through archived engine revisions and preserved model artefacts. The current engine is responsible for its current
+   native model representation only. A model is historical once its engine revision has a verified archive tag
+   (`archive/model/*`) and its artifacts are stored; B2Y is. Its implementation, file format and predictions impose no
+   constraints on DEL4.
    Never introduce a compatibility path, duplicate state or fallback to match the benchmark.
    A semantic replacement may change predictions, refit parameters and evolve the checkpoint.
    Declare the intended difference before evaluation. Verify unaffected behaviour exactly

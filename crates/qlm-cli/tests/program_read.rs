@@ -1,9 +1,13 @@
-//! A supplied program in the checkpoint's capability library decides words through ordinary `qlm run`. The binary knows
-//! no program: another capability is another checkpoint (fixtures/program_read/README.md).
+//! A supplied program in the model's library decides words through ordinary `qlm run`. The binary knows no program:
+//! another program is another model (fixtures/program_read/README.md).
+#[path = "../../qlm-block/tests/common/plain.rs"]
+#[allow(dead_code)] // each test program compiles its own copy, and this one opens what it saved
+mod plain;
+
 use qlm_block::model_library::ModelLibrary;
 use qlm_block::occurrence::program::{Policy, Program, MAX_LIMITS};
-use qlm_block::sections::{write_native, EntryPoint, NativeModel, Sections};
-use qlm_format::{Checkpoint, Error, NativeRefusal};
+use qlm_block::saved::{self, Made};
+use qlm_block::Sections;
 use qlm_program::capability::Library;
 use qlm_program::lower::{lower, Exit, Frame};
 use qlm_program::parse_rules;
@@ -14,10 +18,36 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/program_read")
-        .join(name)
+fn fixture(name: &str) -> String {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/program_read");
+    std::fs::read_to_string(folder.join(name)).unwrap()
+}
+/// The model of a fixture's plain data.
+fn made(name: &str) -> Made {
+    plain::reading(&serde_json::from_str(&fixture(&format!("{name}.json"))).unwrap())
+}
+
+/// A folder of its own for the models of one test.
+struct Folder(PathBuf);
+impl Folder {
+    fn new(tag: &str) -> Self {
+        let name = format!("qlm-program-read-{tag}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        Folder(dir)
+    }
+    /// Saves a model here, and says where.
+    fn save(&self, name: &str, made: &Made) -> PathBuf {
+        let to = self.0.join(name);
+        made.save(&to, plain::MAKER).unwrap();
+        to
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// The answers of one `qlm run` over `model`, in order.
@@ -63,14 +93,15 @@ fn words(text: &str) -> Vec<String> {
 }
 
 fn frozen(name: &str, count: usize) {
-    let cases = std::fs::read_to_string(fixture(&format!("{name}.jsonl"))).unwrap();
+    let cases = fixture(&format!("{name}.jsonl"));
     let cases: Vec<Value> = (cases.lines())
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(cases.len(), count);
     let plain = |c: &Value| json!({"prompt": c["prompt"], "max_tokens": c["max_tokens"]});
     let requests: Vec<Value> = cases.iter().map(plain).collect();
-    let answers = run(&fixture(name), &requests);
+    let dir = Folder::new(name);
+    let answers = run(&dir.save(name, &made(name)), &requests);
     assert_eq!(answers.len(), count);
     for (case, answer) in cases.iter().zip(&answers) {
         assert!(answer.get("error").is_none(), "{answer}");
@@ -107,11 +138,10 @@ IF done THEN HALT GOTO answer
 ";
 const PROMPT: &str = "Zorvik saw Elmina. Zorvik";
 
-/// A copy of the `sentences` checkpoint that differs in its capability alone.
-fn with_follower(out: &Path) -> Sections {
-    let ck = Checkpoint::open(fixture("sentences")).unwrap();
-    let mut sections = Sections::from_checkpoint(&ck).unwrap();
-    let Some(qlm_block::occurrence::Form::Program(old)) = &sections.occurrences else {
+/// The `sentences` model with another program, and no other difference.
+fn with_follower() -> Made {
+    let mut made = made("sentences");
+    let Some(qlm_block::occurrence::Form::Program(old)) = &made.sections.occurrences else {
         panic!("not a program read");
     };
     let limits = ParseLimits {
@@ -138,60 +168,19 @@ fn with_follower(out: &Path) -> Sections {
         limits: MAX_LIMITS,
         ..old.policy().unwrap()
     });
-    sections.occurrences = Some(read.unwrap().into());
-    sections.capabilities = Some(ModelLibrary::new(library).unwrap());
-    let config = ck.manifest["config"].as_object().unwrap();
-    let set = [
-        "requires",
-        "policies",
-        "occurrence_read",
-        "composition",
-        "capabilities",
-    ];
-    let model = NativeModel {
-        vocab: ck.vocab.clone(),
-        arrays: ck.arrays.clone(),
-        ints: ck.ints.clone(),
-        config: (config.iter())
-            .filter(|(k, _)| !set.contains(&k.as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-        provenance: ck.provenance()["model"].clone(),
-    };
-    let source =
-        json!({"writer": "test", "sources": [{"path": "sentences", "sha256": "0".repeat(64)}]});
-    let provenance = ["occurrence_read", "capabilities", "composition"]
-        .map(|k| (k.to_string(), source.clone()))
-        .into();
-    let hashes = qlm_format::native::NativeHashes {
-        engine: "0".repeat(64),
-        population: "0".repeat(64),
-    };
-    write_native(
-        &model,
-        &sections,
-        config["policies"].clone(),
-        &provenance,
-        &[],
-        &hashes,
-        EntryPoint::ProgramExample,
-        out,
-        "2026-12-26T00:00:00Z",
-    )
-    .unwrap();
-    sections
+    made.sections.occurrences = Some(read.unwrap().into());
+    made.sections.capabilities = Some(ModelLibrary::new(library).unwrap());
+    made
 }
 
 /// One binary, one base model and one vocabulary: what the model can do changes with the graph it carries.
 #[test]
 fn another_capability_is_another_ability_of_the_same_binary() {
-    let dir = std::env::temp_dir().join(format!("qlm-program-read-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir).unwrap();
-    let model = dir.join("model");
-    let sections = with_follower(&model);
-    let read = Sections::from_checkpoint(&Checkpoint::open(&model).unwrap()).unwrap();
-    assert_eq!(read.capabilities, sections.capabilities);
+    let dir = Folder::new("follower");
+    let follower = with_follower();
+    let model = dir.save("follower", &follower);
+    let read = saved::find(model.to_str().unwrap()).unwrap().sections;
+    assert_eq!(read.capabilities, follower.sections.capabilities);
 
     let ask = |edits: Value| json!({"prompt": PROMPT, "max_tokens": 3, "distribution": true, "edits": edits});
     let answers = run(&model, &[ask(json!([]))]);
@@ -205,7 +194,7 @@ fn another_capability_is_another_ability_of_the_same_binary() {
     // the last Token, then the first (the same word), then the one after it
     assert_eq!(terms["reads"], json!([4, 0, 1]));
     let refused = run(
-        &fixture("sentences"),
+        &dir.save("sentences", &made("sentences")),
         &[json!({"prompt": PROMPT, "max_tokens": 3})],
     );
     assert_eq!(
@@ -231,53 +220,46 @@ fn another_capability_is_another_ability_of_the_same_binary() {
             .contains("Unresolved"),
         "{demanded:?}"
     );
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Nothing falls back: a checkpoint that does not state a runnable program is not loaded.
+/// Nothing falls back: sections that do not state a runnable program make no model. What an edit of a saved model can
+/// break is in `crates/qlm-block/tests/saved` (`programs`, `leftovers`).
 #[test]
-fn a_checkpoint_without_its_program_is_refused() {
-    let whole = Checkpoint::open(fixture("sentences")).unwrap();
-    assert!(Sections::from_checkpoint(&whole).is_ok());
-    let refused = |change: &dyn Fn(&mut Value)| {
-        let mut ck = whole.clone();
-        change(&mut ck.manifest["config"]);
-        Sections::from_checkpoint(&ck).unwrap_err()
+fn a_read_without_its_program_is_refused() {
+    let whole = made("sentences").sections;
+    assert!(whole.check().is_ok());
+    let without = Sections {
+        capabilities: None,
+        ..whole.clone()
     };
-    let drop = |config: &mut Value, key: &str, feature: &str| {
-        config.as_object_mut().unwrap().remove(key);
-        let requires = config["requires"].as_array_mut().unwrap();
-        requires.retain(|f| f != feature);
+    let said = without.check().unwrap_err().to_string();
+    assert!(said.contains("not in the capabilities section"), "{said}");
+    // a library that has another program only
+    let other = Sections {
+        capabilities: with_follower().sections.capabilities,
+        ..whole
     };
-    // the read without its library, and the library without its read
-    let missing = refused(&|c| drop(c, "capabilities", "capabilities/1"));
-    assert!(
-        missing
-            .to_string()
-            .contains("not in the capabilities section"),
-        "{missing}"
-    );
-    let unused = refused(&|c| {
-        drop(c, "occurrence_read", "occurrence-read/1");
-        drop(c, "composition", "composition/1");
-    });
-    let unwired = Error::Native(NativeRefusal::UnwiredRead("capabilities"));
-    assert_eq!(unused.to_string(), unwired.to_string());
-    // a feature that is not declared, another program under this one's id, the research version
-    refused(&|c| {
-        let requires = c["requires"].as_array_mut().unwrap();
-        requires.retain(|f| f != "capabilities/1");
-    });
-    refused(&|c| {
-        let library = c["capabilities"]["capabilities"].as_object_mut().unwrap();
-        let entry = library.values_mut().next().unwrap();
-        entry["interface"]["steps"]["max"] = json!(7);
-    });
+    let said = other.check().unwrap_err().to_string();
+    assert!(said.contains("not in the capabilities section"), "{said}");
+    // a policy that names a program by no id, or one of another version, is no policy
+    let data: Value = serde_json::from_str(&fixture("sentences.json")).unwrap();
     for (key, value) in [
         ("version", json!(25)),
         ("capability", json!("0".repeat(64))),
+        ("program", json!({})),
     ] {
-        refused(&|c| c["occurrence_read"][key] = value.clone());
+        let mut read = data["read"].clone();
+        read[key] = value;
+        let refused = match serde_json::from_value::<Program>(read) {
+            Err(_) => true,
+            Ok(p) => {
+                let sections = Sections {
+                    occurrences: Some(p.into()),
+                    ..made("sentences").sections
+                };
+                sections.check().is_err()
+            }
+        };
+        assert!(refused, "{key}");
     }
-    refused(&|c| c["occurrence_read"]["program"] = json!({}));
 }

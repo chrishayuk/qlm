@@ -127,7 +127,7 @@ visible through every stage. Activation and veto use lexical equality. Endpoint
 maximum needs a held-out comparison with sum and noisy-or. Dense successor copy
 and occurrence addressing overlap. Full node relabelling remains untested.
 
-Semantic admission also requires versioned slots and identity in format 3,
+Semantic admission also requires versioned slots and identity in a saved model,
 validation of identity pins and holders during reconstruction adoption, and
 a frozen evaluation population. The full replay comparator already checks graph
 edges. Adoption after a change has a narrower authority filter.

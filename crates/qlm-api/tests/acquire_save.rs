@@ -1,7 +1,8 @@
 //! The supported acquisition route: a model acquired, answered before it is written, saved, and answered again after
 //! a cold open, all through `qlm_api` and one evaluator (`Loaded::answer`).
 use qlm_api::acquisition::{self, acquire, Acquired, Limits, Refusal};
-use qlm_api::{load, Checkpoint, Loaded};
+use qlm_api::saved::{self, name_of};
+use qlm_api::{load, Loaded};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -65,8 +66,7 @@ fn open(path: &Path) -> (Loaded, Value) {
 }
 
 /// Every answer before saving equals the answer after a cold open, byte for byte, and so do the header, the
-/// checkpoint id and the whole manifest: no field differs after saving (the unwritten checkpoint's `path` is empty,
-/// and no answer or header reads it).
+/// revision's name, the parts and the words.
 #[test]
 fn the_unsaved_model_answers_as_the_saved_one_does() {
     let a = acquired();
@@ -85,15 +85,13 @@ fn the_unsaved_model_answers_as_the_saved_one_does() {
     let dir = tmp("compare");
     let out = dir.join("model");
     let id = acquisition::save(a, &out, CREATED).unwrap();
-    assert_eq!(header["checkpoint_id"], id);
+    assert_eq!(header["checkpoint_id"], name_of(&id));
     let unsaved = acquisition::unsaved(a, CREATED).unwrap();
-    let saved = Checkpoint::open(&out).unwrap();
-    assert_eq!(unsaved.id, saved.id);
-    assert_eq!(unsaved.manifest, saved.manifest);
-    assert_eq!(unsaved.vocab, saved.vocab);
-    assert_eq!(unsaved.arrays, saved.arrays);
-    assert_eq!(unsaved.ints, saved.ints);
-    assert_eq!(unsaved.path, PathBuf::new());
+    let whole = saved::open(&out, id).unwrap();
+    assert_eq!(unsaved.model.id, name_of(&id));
+    assert_eq!(format!("{:?}", unsaved.model), format!("{:?}", whole.model));
+    assert_eq!(unsaved.sections, whole.sections);
+    assert_eq!(unsaved.words, whole.words);
 
     let (cold, cold_header) = open(&out);
     assert_eq!(cold_header, header);
@@ -102,9 +100,9 @@ fn the_unsaved_model_answers_as_the_saved_one_does() {
     let (again, again_header) = open(&out);
     assert_eq!(again_header, header);
     assert_eq!(answers(&again), expected);
-    // the id does not cover `created`
+    // the name covers all of it, when it was made included
     let later = acquisition::unsaved(a, "2027-01-01T00:00:00Z").unwrap();
-    assert_eq!(later.id, id);
+    assert_ne!(later.model.id, unsaved.model.id);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -113,12 +111,10 @@ fn the_unsaved_model_answers_as_the_saved_one_does() {
 fn a_saved_model_records_its_route_and_engine() {
     let dir = tmp("provenance");
     let out = dir.join("model");
-    acquisition::save(acquired(), &out, CREATED).unwrap();
-    let ck = Checkpoint::open(&out).unwrap();
-    let p = ck.provenance();
-    assert_eq!(p["entry_point"], acquisition::ENTRY_POINT);
-    assert_eq!(p["entry_point"], "qlm_api::acquisition::save");
-    assert_eq!(p["hashes"]["engine"], qlm_api::engine_digest().unwrap());
+    let id = acquisition::save(acquired(), &out, CREATED).unwrap();
+    let p = saved::open(&out, id).unwrap().provenance;
+    assert_eq!(p.entry_point, "qlm_api::acquisition::save");
+    assert_eq!(p.engine, qlm_api::engine_digest().unwrap());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

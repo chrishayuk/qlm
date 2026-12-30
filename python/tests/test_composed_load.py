@@ -1,19 +1,14 @@
-"""Loading a checkpoint with composition sections: the base model loader refuses it (it would run the base alone and
-ignore the composition), an explicit base-only load runs the base, and ``qlm.load(path).session()`` runs the
-composition. Self-contained: the composed checkpoint is the small native model the Rust CLI fits for the test
-(native_fixture.fitted: an exact memory composed onto its base), beside its base alone (the fit's base parts, read back
-and written as a checkpoint of their own). A format 3 checkpoint holds no open vocabulary (spell) section and no Rust
-route writes one, so spelling is covered by the Rust tests (crates/qlm-block/tests/spell.rs, compose.rs,
-compose_atomic.rs), not here. A format 3 checkpoint holds language-only models: the native writer refuses the capability library (capabilities/1) as a section, with nothing written, and the library, its promotion provenance and the address
-are checked in memory.
+"""A saved model with parts above its base: ``Model.engine`` runs the base alone, and ``qlm.load(path).session()`` runs
+all of it. The model is the small one that the Rust CLI fits for the tests (native_fixture.fitted: an exact memory
+composed onto its base). The library of programs, its promotion provenance and the address are checked in memory.
 
     python python/tests/test_composed_load.py
 """
-import json, os, shutil, sys, tempfile
+import json, shutil, sys, tempfile
 
 import numpy as np
 import qlm
-from native_fixture import CREATED, fitted, native
+from native_fixture import fitted
 
 FAILS = []
 TEXT = "the dog ran to the"
@@ -28,45 +23,16 @@ def check(ok, what):
         FAILS.append(what)
 
 
-def refused(f, want, what):
-    try:
-        f()
-    except ValueError as e:
-        check(all(w in str(e) for w in want), f"{what} ({e})")
-        return
-    check(False, f"{what} (not refused)")
-
-
 def loader(tmp):
-    """The loader contract on the fitted native model, an exact memory composed onto its base; its path."""
-    out = fitted(tmp, "composed")
-    base_path = os.path.join(tmp, "base")
-    qlm.block.write_sections(base_path, CREATED, provenance={}, native=native(out))
-    plain = qlm.load(base_path)
-    v = plain.engine.v
-    cid = json.load(open(os.path.join(out, "manifest.json")))["checkpoint_id"]
-
-    # the base checkpoint loads as before
-    base = qlm.block.BlockModel(base_path)
-    check(base.id == plain.id, "the base checkpoint loads with qlm.block.BlockModel")
-
-    # the base model loader refuses the composed checkpoint, naming what it would ignore and the ways to load it
-    refused(lambda: qlm.block.BlockModel(out), ["composed checkpoint refused", "exact-memory/1", "mixture/1", "composition/1",
-                                          "session()", "base_only=True"],
-            "qlm.block.BlockModel refuses a composed checkpoint")
-
-    # an explicit base-only load: the base model, its predictions exactly the base checkpoint's
-    b = qlm.block.BlockModel(out, base_only=True)
-    check(b.id == cid and b.v == v, "qlm.block.BlockModel(path, base_only=True) loads the composed checkpoint's base")
-
-    # qlm.load: the model beside its sections; the session runs the composition
-    m = qlm.load(out)
-    check(m.id == cid and list(m.sections.composition) == ["exact_memory"], "qlm.load gives the model and its composition")
-    check(m.predict(TEXT, top=5) == plain.predict(TEXT, top=5), "qlm.load's base predictions equal the base checkpoint's")
+    """The two ways to run the fitted model, whose exact memory is composed onto its base."""
+    m = qlm.load(fitted(tmp, "composed"))
+    v = m.engine.v
+    check(m.saved.stages == ["exact_memory"] and "exact_memory" in m.saved.parts, "qlm.load gives the model's parts")
+    check(m.engine.id == m.id, "the base goes by the revision's name")
     s = m.session(200)
     s.push_text(TEXT)
     lp = np.asarray(s.next_log_probs())
-    alone = plain.engine.story_session(200)
+    alone = m.engine.story_session(200)
     for t in m.encode(TEXT):
         alone.push_unscored(t)
     check(lp.shape == (v + 1,) and abs(float(np.logaddexp.reduce(lp))) < 1e-9,
@@ -84,14 +50,12 @@ def loader(tmp):
         x.push_text(more, o)
         x.push(m.END, o)
     check(np.array_equal(seen.next_log_probs(), other.next_log_probs()), "origins change no prediction")
-    check(plain.capabilities is None and m.capabilities is None and m.capability_address is None,
-          "a checkpoint without a library has none, and no capability address")
-    return out
+    check(m.capabilities is None and m.capability_address is None,
+          "a model without a library has none, and no capability address")
 
 
-def capabilities(tmp, model):
-    """The capability library, its promotion provenance and the capability address, in memory; the native writer
-    refuses the library as a section (format 3 holds language-only models until the read is wired), with nothing written."""
+def capabilities():
+    """The capability library, its promotion provenance and the capability address, in memory."""
     lib = qlm.capabilities.Library()
     add = lib.add(json.dumps(ADD))
     check(lib.call(add, [7, 12], 1000, result_bits=64, work_bits=128, store_bits=1 << 16)[0] == [19],
@@ -107,18 +71,13 @@ def capabilities(tmp, model):
     table = qlm.capabilities.fit_capability_address([(["n:1"], succ["id"]), (["n:2"], add)], 0.5,
                                                     families=["inputs.count"])
     check(len(table.content_id) == 64, "the fitted capability address has a content id")
-    w = {"writer": "python/tests/test_composed_load.py", "sources": []}
-    bad = os.path.join(tmp, "with-library")
-    refused(lambda: qlm.block.write_sections(bad, CREATED, native=native(model), capabilities=lib,
-                                             provenance={"capabilities": w}),
-            ["capabilities", "format 3 holds language-only models"], "the native writer refuses a capability library")
-    check(not os.path.exists(bad), "no refusal wrote anything")
 
 
 def main():
     tmp = tempfile.mkdtemp()
     try:
-        capabilities(tmp, loader(tmp))
+        loader(tmp)
+        capabilities()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"{len(FAILS)} failed")

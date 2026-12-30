@@ -13,6 +13,7 @@
 //! refused: it would be part of the model and change nothing.
 pub mod content;
 mod draft;
+mod made;
 pub mod meaning;
 pub mod provenance;
 mod reads;
@@ -20,6 +21,7 @@ mod refusal;
 pub mod revision;
 pub mod schema;
 
+pub use made::{EntryPoint, Made, Maker};
 pub use provenance::Provenance;
 pub use reads::parts;
 pub use refusal::{Refusal, Result};
@@ -27,17 +29,19 @@ pub use refusal::{Refusal, Result};
 use crate::{Model, Sections};
 use content::{base, table::Words, vocabulary};
 use draft::Draft;
-use knotrail::{
-    ordered2::{Commit, Durability, Graph, Repository, Store, Value},
-    Pin,
-};
+use knotrail::ordered2::{Commit, Durability, Graph, Repository, Store, Value};
+pub use knotrail::Pin;
 use revision::Revision;
 use schema::{label, name, role, MAIN, MODEL_ID};
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// How many bytes of numbers go into one node: a changed number writes one block again, and a small block costs more
 /// nodes. Readers take any size. Measured on the composed model (docs/architecture/persistence.md).
 pub const BLOCK_BYTES: usize = 16_000;
+
+/// What stands between a repository and the name of a revision in it, where a caller names both.
+pub const REVISION_MARK: char = '@';
 
 /// The parts of a model to be saved.
 #[derive(Clone, Copy)]
@@ -71,6 +75,11 @@ pub fn pin_of(name: &str) -> Result<Pin> {
     pin.ok_or_else(|| format!("{name:?} names no revision").into())
 }
 
+/// The digest of some bytes, as provenance records it.
+pub fn digest_of(bytes: &[u8]) -> Pin {
+    Sha256::digest(bytes).into()
+}
+
 /// The first revision of a model, not yet published.
 pub fn commit(parts: Parts<'_>) -> Result<Commit> {
     commit_in(parts, BLOCK_BYTES)
@@ -101,6 +110,9 @@ pub fn commit_in(parts: Parts<'_>, block_bytes: usize) -> Result<Commit> {
 
 /// Publishes a model in a new repository at `to` and names its revision. Refuses a path that is taken.
 pub fn save(parts: Parts<'_>, to: &Path) -> Result<Pin> {
+    if to.symlink_metadata().is_ok() {
+        return Err(Refusal::Taken(to.into()));
+    }
     let commit = commit(parts)?;
     let mut repository = Repository::create(to, Durability::Device)?;
     Ok(repository.publish_packed(MAIN, &commit, &[])?)
@@ -109,6 +121,20 @@ pub fn save(parts: Parts<'_>, to: &Path) -> Result<Pin> {
 /// The model of a published revision. The files are only read, and verified whole before anything is made of them.
 pub fn open(repository: &Path, pin: Pin) -> Result<Opened> {
     of_store(&revision::look(repository)?, pin)
+}
+/// The model that a caller names as `PATH`, for the newest revision, or as `PATH@REVISION`.
+pub fn find(place: &str) -> Result<Opened> {
+    if let Some((path, name)) = place.rsplit_once(REVISION_MARK) {
+        if let Ok(pin) = pin_of(name) {
+            return open(Path::new(path), pin);
+        }
+    }
+    let (store, pin) = revision::look_newest(Path::new(place))?;
+    of_store(&store, pin)
+}
+/// The model of the revision with this name ([`name_of`]).
+pub fn open_named(repository: &Path, name: &str) -> Result<Opened> {
+    open(repository, pin_of(name)?)
 }
 /// The model of a revision that is not published.
 pub fn of_commit(commit: Commit) -> Result<Opened> {

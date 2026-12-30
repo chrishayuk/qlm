@@ -1,10 +1,9 @@
-//! What a fit writes beside its arrays: the config, the policies and what provenance says of each stage.
+//! What a fit records of each stage beside what the stage learned.
 use super::super::native::Estimate;
-use super::Request;
-use crate::maths::Matrix;
-use qlm_format::{native::POLICY_KEYS, Array};
+use crate::saved::{self, provenance::Record};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// The program that wrote a stage.
 pub(super) const WRITER: &str = concat!("qlm-block/fit/base ", env!("CARGO_PKG_VERSION"));
@@ -15,17 +14,7 @@ pub(super) const MEMORY_DOCUMENTS: &str =
     "every document of the statistics split and every document of the readout split, whole: the readout's \
      sentence limit does not apply";
 
-/// Every policy group, undeclared. Format 3 admits only null (see the module documentation).
-pub(super) fn policies() -> Value {
-    Value::Object(
-        POLICY_KEYS
-            .iter()
-            .map(|&k| (k.into(), Value::Null))
-            .collect(),
-    )
-}
-
-/// Reals as exact decimal strings: a hashed manifest holds no floats.
+/// Reals as exact decimal strings: a record holds no floats.
 pub(in crate::fit) fn decimals(v: Value) -> Value {
     match v {
         Value::Number(n) if n.is_f64() => Value::String(n.to_string()),
@@ -39,27 +28,11 @@ pub(super) fn recorded(settings: impl Serialize) -> Value {
     decimals(serde_json::to_value(settings).expect("plain settings serialise"))
 }
 
-pub(super) fn table(m: &Matrix) -> Array {
-    Array::new(vec![m.rows(), m.cols()], m.data().to_vec())
-}
-
 pub(in crate::fit) fn outcome(e: &Estimate) -> Value {
     json!({
         "converged": e.criterion.converged(), "criterion": e.criterion, "iterations": e.iterations,
         "objective": e.loss, "gradient_inf": e.gradient_inf, "positions": e.positions, "end_targets": e.ends,
     })
-}
-
-pub(super) fn config(request: &Request) -> Map<String, Value> {
-    let Value::Object(config) = json!({
-        "arm": request.model.arm, "d": request.embedding.dims, "dq": request.relevance.dq,
-        "top": request.read.top, "soft": request.read.soft, "bands": request.relevance.bands,
-        "use_att": true, "use_memory": false, "memory_semantics": null,
-        "attention": request.read.attention,
-    }) else {
-        unreachable!("an object literal")
-    };
-    config
 }
 
 /// Provenance of one section.
@@ -69,4 +42,10 @@ pub(super) fn section(sources: &Value, rest: Value) -> Value {
         p.extend(rest);
     }
     p
+}
+
+/// The same records, checked for a writer and sources.
+pub(super) fn records(parts: &BTreeMap<String, Value>) -> saved::Result<BTreeMap<String, Record>> {
+    let of = |(part, r): (&String, &Value)| Ok((part.clone(), Record::of(r)?));
+    parts.iter().map(of).collect()
 }

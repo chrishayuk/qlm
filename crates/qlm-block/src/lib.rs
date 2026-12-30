@@ -77,6 +77,7 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+mod bounds;
 pub mod capability_address;
 pub mod clause_read;
 pub mod compare;

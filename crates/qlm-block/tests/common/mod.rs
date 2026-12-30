@@ -4,6 +4,8 @@
 pub mod array_reader;
 pub mod composed;
 pub mod evidence;
+pub mod joined;
+pub mod plain;
 pub mod quantity;
 pub mod story_ck;
 

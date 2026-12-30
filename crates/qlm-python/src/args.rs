@@ -9,7 +9,7 @@ use qlm_block as b;
 
 /// A 2-D float64 array's values in row-major order, refused unless it is C-contiguous. numpy also calls a
 /// Fortran-ordered array contiguous, and `as_slice` would hand back its memory in column order: read as rows, that
-/// silently scrambles it (a checkpoint written from it would hold other values). Refused, never reordered: the
+/// silently scrambles it (a model fitted from it would hold other values). Refused, never reordered: the
 /// caller passes `np.ascontiguousarray(a)`.
 pub(crate) fn slice2<'a>(a: &'a PyReadonlyArray2<'_, f64>, what: &str) -> PyResult<&'a [f64]> {
     let refuse = || {

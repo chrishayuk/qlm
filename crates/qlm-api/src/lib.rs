@@ -1,21 +1,20 @@
-//! The checkpoint runner shared by CLI, local RPC and HTTP.
+//! The model runner shared by CLI, local RPC and HTTP.
 //!
 //! A consumer with this crate alone can acquire a model, answer requests against it before it is saved
 //! ([`acquisition::before_save`]), save it ([`acquisition::save`]), open it cold ([`load`]) and answer the same
-//! requests through the same [`Loaded::answer`]: a saved and an unsaved checkpoint go through
-//! [`Loaded::from_checkpoint`] alike.
+//! requests through the same [`Loaded::answer`]: a saved and an unsaved model go through [`Loaded::of`] alike.
 pub mod acquisition;
 pub mod rpc;
 /// Fitting a base model from prepared text, stage by stage.
 pub use qlm_block::fit::base;
-/// Fitting the clause read over a saved checkpoint (an experiment).
+/// Fitting the clause read over a saved model (an experiment).
 pub use qlm_block::fit::clauses;
-/// Fitting the count-and-recency read over a saved checkpoint.
+/// Fitting the count-and-recency read over a saved model.
 pub use qlm_block::fit::reuse;
 pub use qlm_block::fit::selected;
-pub use qlm_format::Checkpoint;
+pub use qlm_block::saved;
 pub use rpc::{Engine, Refusal, VERSION};
-/// Greedy continuation of one literal prompt. The checkpoint owns text encoding.
+/// Greedy continuation of one literal prompt. The model owns text encoding.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Generate {
@@ -27,7 +26,7 @@ use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
 use qlm_block::state::Mode;
-use qlm_block::{Model, Operand, Policy, Sections};
+use qlm_block::{Model, Operand, Policy};
 use serde_json::{json, Map, Value};
 
 use std::sync::Arc;
@@ -54,40 +53,46 @@ const KEYS: [&str; 8] = [
     "derivations",
 ];
 
-/// The whole model and what the checkpoint says of itself: the checkpoint at `path`, opened and verified, then
-/// [`Loaded::from_checkpoint`].
-pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
-    let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
-    Loaded::from_checkpoint(&ck, max_tokens)
+/// The whole model and what it says of itself: the model at `place` (`PATH`, or `PATH@REVISION`), opened and verified,
+/// then [`Loaded::of`].
+pub fn load(place: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
+    let opened = saved::find(place).map_err(|e| e.to_string())?;
+    Loaded::of(opened, max_tokens)
 }
 
-/// The sha256 of the running program: the engine hash a checkpoint written by this program records. Read from the
+/// The sha256 of the running program: the engine digest a model saved by this program records. Read from the
 /// executable itself, so no caller supplies it.
-pub fn engine_digest() -> Result<String, String> {
+pub fn engine_digest() -> Result<saved::Pin, String> {
     let program = std::env::current_exe().and_then(std::fs::read);
     program
-        .map(|bytes| qlm_format::sha256_hex(&bytes))
+        .map(|bytes| saved::digest_of(&bytes))
         .map_err(|e| e.to_string())
 }
 
 impl Loaded {
-    /// The whole model of a checkpoint, written or not, and what it says of itself (its id, this engine's revision,
-    /// its label and each section's exposure). The one route from a checkpoint to a model that answers.
-    pub fn from_checkpoint(ck: &Checkpoint, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
-        let sections = Sections::from_checkpoint(ck).map_err(|e| e.to_string())?;
-        let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
+    /// The whole model of a revision, published or not, and what it says of itself (its id, this engine's revision,
+    /// its label and each part's exposure). The one route from a revision to a model that answers.
+    pub fn of(opened: saved::Opened, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
+        let saved::Opened {
+            model,
+            sections,
+            words,
+            provenance,
+        } = opened;
+        let text = TextLayer::for_sections(words, &sections)?;
         let occurrences = sections.occurrences.clone();
         let clauses = sections.clauses.clone();
-        let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-        let model = Model::from_checkpoint_base_only(ck).map_err(|e| e.to_string())?;
-        let p = ck.provenance();
-        let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
-            .map(|(k, v)| (k.clone(), v["exposure"].clone()))
+        let composition =
+            Composition::from_sections(sections, text.vocab())?.of_checkpoint(&model.id);
+        let exposed = |r: &saved::provenance::Record| r.detail.get("exposure").cloned();
+        let exposure: Map<String, Value> = (provenance.records.iter())
+            .filter(|(part, _)| *part != saved::provenance::BASE)
+            .map(|(part, r)| (part.clone(), exposed(r).unwrap_or_default()))
             .collect();
         let header = json!({
-            "checkpoint_id": ck.id,
+            "checkpoint_id": model.id,
             "engine_revision": qlm_format::ENGINE_REVISION,
-            "label": p["label"],
+            "label": provenance.label,
             "exposure": exposure,
         });
         let max_tokens = composition

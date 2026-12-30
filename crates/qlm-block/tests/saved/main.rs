@@ -5,11 +5,14 @@
 mod common;
 
 mod base;
+mod cold;
 mod composed;
 mod damage;
+mod extremes;
 mod forms;
 mod history;
 mod leftovers;
+mod made;
 mod meanings;
 mod numeric;
 mod occurrences;

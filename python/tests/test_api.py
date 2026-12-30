@@ -1,15 +1,10 @@
 """The `qlm` package (qlm.load, qlm.Model): the forward pass written out step by step equals the engine's own
 account (`explain`); predictions, the attention table, the nearest words and their printed forms follow from the
 engine's numbers; interventions (the read removed, attention forced onto one word); text handling; the research API's
-re-exports. Every number is the engine's (the package only composes its steps). Self-contained: on the small native
+re-exports. Every number is the engine's (the package only composes its steps). Self-contained: on the small
 model the Rust CLI fits for the test (native_fixture.fitted).
 
-With --published, also the numbers the attention video shows, pinned on the published checkpoint bc (a historical
-format 2 model, downloaded and verified into $QLM_HOME), and the refusal of an offline load of an uncached published
-model (make test-py-registry).
-
     python python/tests/test_api.py
-    QLM_HOME=$(mktemp -d) python python/tests/test_api.py --published
 """
 import os, sys, tempfile
 
@@ -114,30 +109,8 @@ def native(m):
     raises(lambda: m.predict(PARK, attend="park"), "attending a word not in the context is refused")
 
 
-def published():
-    """The numbers the attention video shows, pinned on bc; an offline load of an uncached published model."""
-    bc = qlm.load("bc")
-    p = dict(bc.predict(PARK, top=3))
-    check(round(p["park"] * 100, 2) == 9.88, "bc: park 9.88%")
-    check(round(dict(bc.predict(PARK, top=10000, read=False)).get("park", 0) * 100, 2) == 0.07, "bc: park 0.07% without the read")
-    a = bc.attention(PARK)
-    top3 = bc.top(a.weights, a.words, 3)
-    check([w for w, _ in top3] == ["ran", "to", "dog"] and [round(x * 100, 1) for _, x in top3] == [33.4, 31.0, 20.3],
-          "bc: weights ran 33.4%, to 31.0%, dog 20.3%")
-    near = bc.nearest(a.read, 2)
-    check([w for w, _ in near] == ["ran", "hopped"] and [round(c, 2) for _, c in near] == [0.61, 0.59], "bc: read nearest ran 0.61, hopped 0.59")
-
-    check(repr(bc.predict(PARK, top=3)) == "park 9.88%  boat 2.57%  store 2.50%", "bc: repr of a prediction")
-    check(repr(near) == "ran 0.61  hopped 0.59" and isinstance(near, list) and near[0][0] == "ran", "bc: repr of nearest; still a list")
-    check(repr(a.row("dog")).startswith("{'word': 'dog', 'position': 12, 'distance': 3, 'content': -0.342"), "bc: repr of a row")
-    check(a.row("dog")["weight"] == float(a.weights[11]), "bc: a row keeps full precision")
-    check(repr(a).splitlines()[0] == "attention at 'the': 14 earlier words, entropy 2.36 bits", "bc: repr of the table")
-    os.environ["QLM_HOME"] = tempfile.mkdtemp()
-    raises(lambda: qlm.load("bc", offline=True), "offline load of an uncached published model is refused")
-
-
 def main():
-    for n in ("BlockModel", "Session", "StorySession", "linear_logits", "checkpoint_manifest"):
+    for n in ("BlockModel", "Session", "StorySession", "linear_logits"):
         check(not hasattr(qlm, n), f"qlm.{n} is served only by its own module")
     check(qlm.__version__ == qlm._engine.__version__, "version from the engine")
     check(qlm.tokenize("Lily's dog ran!") == ["lily", "'", "s", "dog", "ran", "!"], "tokenize (the CLI's tokenizer)")
@@ -155,8 +128,6 @@ def main():
 
     with tempfile.TemporaryDirectory() as folder:
         native(qlm.load(fitted(folder)))
-    if sys.argv[1:] == ["--published"]:
-        published()
 
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)

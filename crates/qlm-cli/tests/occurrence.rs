@@ -87,11 +87,8 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(report["stop"], "local_exhaustion");
     assert!(report["winner"]["policy"]["veto"].is_array());
-    let ck = qlm_format::Checkpoint::open(dir.join("model")).unwrap();
-    let read = qlm_block::Sections::from_checkpoint(&ck)
-        .unwrap()
-        .occurrences
-        .unwrap();
+    let saved = qlm_block::saved::find(dir.join("model").to_str().unwrap()).unwrap();
+    let read = saved.sections.occurrences.unwrap();
     assert_eq!(
         serde_json::to_value(&read.rules().unwrap().policy).unwrap(),
         report["winner"]["policy"]
@@ -127,39 +124,6 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
     transport_parity(&dir);
     interventions(&dir, "A x B y A", 2, 3);
     interventions(&dir, "Zorvik Elmina A Jasmin Zorvik", 4, 5);
-    let mut invalid = ck;
-    let typed = |c: &qlm_format::Checkpoint| {
-        assert!(matches!(
-            qlm_block::Sections::from_checkpoint(c),
-            Err(qlm_format::Error::Native(
-                qlm_format::NativeRefusal::Unadmitted(_)
-            ))
-        ))
-    };
-    let residual = invalid.vocab.pop().unwrap();
-    invalid.vocab.push("wrong".into());
-    typed(&invalid);
-    *invalid.vocab.last_mut().unwrap() = residual;
-    invalid.manifest["format_version"] = json!(2);
-    typed(&invalid);
-    invalid.manifest["format_version"] = json!(3);
-    let saved = invalid.manifest["config"]["occurrence_read"].clone();
-    for (name, bad) in [
-        ("text", json!("unrecognized")),
-        ("weights", json!(["0.0", "0.5", "0.75", "0.875"])),
-    ] {
-        invalid.manifest["config"]["occurrence_read"][name] = bad;
-        typed(&invalid);
-        invalid.manifest["config"]["occurrence_read"] = saved.clone();
-    }
-    let policy = &mut invalid.manifest["config"]["occurrence_read"]["policy"];
-    policy["veto"][1]["symbol"] = json!(4);
-    typed(&invalid);
-    invalid.manifest["config"]["occurrence_read"]["policy"]
-        .as_object_mut()
-        .unwrap()
-        .remove("veto");
-    typed(&invalid);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -281,14 +245,14 @@ fn transport_parity(dir: &Path) {
     }
     assert_eq!(rows[0]["result"]["checkpoint_id"], cli[0]["checkpoint_id"]);
     let normal: Value = serde_json::from_str(&expected.to_string()).unwrap();
-    let mut legacy = normal.clone();
-    let settings = legacy.as_object_mut().unwrap().remove("settings").unwrap();
+    let mut plain = normal.clone();
+    let settings = plain.as_object_mut().unwrap().remove("settings").unwrap();
     assert_eq!(
         settings,
         json!({"max_tokens":1,"ends":1,"close":false,"derivations":false,
                                 "sample":{"temperature":1.0,"top":2}})
     );
-    assert_eq!(cli[1], legacy);
+    assert_eq!(cli[1], plain);
     assert!(matches!(
         api.run(&json!({"prompt":3,"max_tokens":1})),
         Err(qlm_api::Refusal::Invalid(_))

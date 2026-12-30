@@ -70,14 +70,10 @@ probe(ids,stringify!($k),&p,panel::series(&p.$k),|x,v|x.$k=v,eval);
     macro_rules! scalar { ($($k:ident),*)=>{$(
 probe(ids,stringify!($k),&p,[0.,p.$k*0.97,0.35],|x,v|x.$k=v,eval);
 )*}}
-    scalar!(
-        logit_clip,
-        threshold,
-        delta_clip,
-        copy_floor,
-        entropy_floor,
-        tiny
-    );
+    scalar!(logit_clip, threshold, delta_clip, copy_floor, entropy_floor);
+    // the last is near the most that may be added over all words (more is refused: `tests/saved/extremes.rs`)
+    let tiny = [0., p.tiny * 0.97, 1e-8];
+    probe(ids, "tiny", &p, tiny, |x, v| x.tiny = v, eval);
     probe(
         ids,
         "sources",

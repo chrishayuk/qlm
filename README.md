@@ -48,7 +48,7 @@ and the tests required before removing each local implementation.
 ## Native relational acquisition
 
 On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
-saved them in a format-3 checkpoint and ran them in a fresh process. On the
+saved them and ran them in a fresh process. On the
 120 development cases it preferred the expected answer over the paired alternative
 104 times. The expected answer was the unique top prediction across the entire
 vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals.
@@ -116,11 +116,11 @@ yet coherent.
 ## Quick start
 
 Build the current research engine from a checkout with Rust and Cargo. These tests
-exercise acquisition, checkpoint reload, combined prediction and graph edits.
+exercise acquisition, saving and reopening, combined prediction and graph edits.
 
 ```sh
 cargo test --locked -p qlm-cli --test occurrence
-cargo test --locked -p qlm-block --test native_write acquired_read_composes
+cargo test --locked -p qlm-block --test exact_memory_read acquired_read_composes
 cargo build --release --locked -p qlm-cli
 printf 'Lily has 3+5 apples. π × 2' | target/release/qlm source-check 128
 ```
@@ -137,18 +137,26 @@ Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 pip install qlm-engine
 ```
 
-The example below is the historical published checkpoint `fr`: it no longer loads with a current build (role
-blocks are not supported; formats 1 and 2 have left the engine), and its archive is the tag `archive/model/fr`. Run
-it with the engine revision of that tag.
+The [README of the release](https://github.com/chrishayuk/qlm/blob/v0.2.2/README.md) describes that package and the
+models it downloads. The rest of this section is about a checkout.
+
+### From Python
+
+`make build cli` builds the extension into `.venv` and the `qlm` command. The model here is fitted in a second from
+three tiny stories, so its answers say nothing about quality:
+
+```sh
+.venv/bin/python python/tests/native_fixture.py small     # runs `qlm fit`; saves small/model
+```
 
 ```python
 >>> import qlm
->>> model = qlm.load("fr")        # downloads a published TinyStories model once, and verifies its hash
+>>> model = qlm.load("small/model")
 >>> text = "the dog wanted to play with the cat , so the dog ran to the"
 >>> model.predict(text, top=3)
-park 11.01%  store 3.49%  kitchen 2.46%
+park 46.38%  dog 20.63%  boat 11.73%
 >>> model.predict(text, top=3, attend="dog")      # force all of attention onto "dog"
-cat 21.59%  dog 8.68%  little 3.55%
+park 60.35%  dog 16.57%  boat 9.74%
 ```
 
 The package is `qlm-engine` on PyPI and is imported as `qlm` (the PyPI name `qlm` is an unrelated project).
@@ -168,9 +176,9 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
   intervention invalidates (a read slot, a memory key or value, a decoder column). Any
   prediction can be **explained** stage by stage: each earlier word's score by term, the
   weights, the read, each word's logit by part, and the prediction with the read removed.
-- **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
-  arrays). The engine reads and writes native format 3. Experimental arms can share
-  one exact fitted base.
+- **Saved models:** a model is a revision of a [Knotrail](https://github.com/chrishayuk/knotrail) graph, named by its
+  content and verified when it is opened. An edit publishes another revision that shares what it did not change
+  ([`docs/architecture/persistence.md`](docs/architecture/persistence.md)).
 - **Observability:** verified per-pass computation traces.
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
@@ -191,7 +199,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
 - principles;
 - representation;
-- state (an immutable model graph, today a content-addressed checkpoint of named arrays, and a typed working graph);
+- state (an immutable model graph, saved as a Knotrail revision, and a typed working graph);
 - addressing;
 - transformation;
 - capabilities;
@@ -303,36 +311,27 @@ cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.2 qlm-cli      
 
 ## The embedding-native block from the command line
 
-`qlm block` runs a FBLOCK checkpoint (written by the research layer, `q-lm/v6/ckpt.py`) without
-Python:
+`qlm block` runs a saved model, `PATH` or `PATH@REVISION`:
 
 ```
-qlm block inspect  CKPT                                   # configuration, provenance, parameters
-qlm block predict  CKPT "once upon a time , there was a little" --top 6
-qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
-qlm block explain  CKPT "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
-qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
-qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
-qlm story score    CKPT stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
-qlm story generate CKPT --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
-qlm run            CKPT requests.jsonl                 # a whole composed model, one JSON request per line
-qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
-qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
+qlm block inspect  MODEL                                   # configuration, provenance, parameters
+qlm block predict  MODEL "once upon a time , there was a little" --top 6
+qlm block explain  MODEL "the dog ran to the" --top 5      # one prediction, stage by stage
+qlm block explain  MODEL "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
+qlm block trace    MODEL "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
+qlm block score    MODEL sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
+qlm story score    MODEL stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
+qlm story generate MODEL --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
+qlm run            MODEL requests.jsonl                 # a whole composed model, one JSON request per line
+qlm block generate MODEL --prompt "once upon a time" --seed 1 --samples 4   # reproducible
+qlm block bench    MODEL --sentences 500                    # session, Fast and parallel throughput
 ```
 
 For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
 stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
 
-**Published checkpoints** are fetched and verified with `qlm pull NAME` (`checkpoints.json`
-lists them; an entry without a URL is not published yet). The archive's sha256 is checked, and
-the unpacked checkpoint is opened, which verifies every file and its id. It lands in `./NAME`:
-
-```
-qlm pull fr                       # then: qlm block predict fr "once upon a time" --top 5
-```
-
-`fr` is listed for its archive only: it no longer loads with a current build (role blocks are not supported), and
-its engine revision is the tag `archive/model/fr`.
+`bc` and `fr`, the two models published with release 0.2.0, open with releases up to 0.2.2, which read
+`checkpoints.json` to download them. The tag `archive/model/fr` has the engine of `fr`.
 
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):
@@ -350,11 +349,12 @@ functions (`Model::explain`; its contract tests check every stage against the en
   attended role block and the prediction are recomputed; the un-intervened prediction is printed
   for comparison. The scores are still the engine's.
 
-On the learned-attention checkpoint of ATTENTION-SCALE-001 (BC-100k, in `q-lm/ckpt`; select
-4.6474 bits, reproduced by `qlm block trace` over the whole select split):
+This is what an earlier engine printed for the learned-attention model of ATTENTION-SCALE-001 (BC-100k; select 4.6474
+bits). That model is a checkpoint of an earlier form and runs on release v0.2.2. The command is the same for a saved
+revision:
 
 ```
-$ qlm block explain ckpt/fblock-F1-100k-att-learnBC "the dog wanted to play with the cat , so the dog ran to the" --top 3
+$ qlm block explain MODEL "the dog wanted to play with the cat , so the dog ran to the" --top 3
   ...
 what it reads   the weighted blend of those words' vectors (length 0.515)
   closest words to the blend (cosine): ran 0.61, hopped 0.59, to 0.59, could 0.58, walked 0.58, would 0.57
@@ -425,20 +425,13 @@ make test         # Rust contract tests (no data needed)
 make bench        # criterion microbenchmarks on synthetic stories (no data needed)
 ```
 
-**Needing the research repository and its TinyStories data** (`q-lm/data/ts`, prepared by
-`q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
-- `make parity`: the block against the Python reference;
-- `make bench-py`: engine against the reference on real data;
-
 ## Build and test (all targets)
 
 ```
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make bench        # criterion microbenchmarks on synthetic stories
-make bench-py     # engine against the reference on TinyStories (block)
 make qualify      # format, lint, Rust and Python tests and the architecture rules
 ```
 
@@ -450,8 +443,8 @@ a document costs with the revision before (`scripts/qualify/cost.py`).
 ```python
 import qlm
 
-# the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
-blk = qlm.block.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
+# the embedding-native block, from a saved model
+blk = qlm.block.BlockModel("models/small")               # the newest revision, verified
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
 e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
@@ -462,7 +455,7 @@ rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the cha
 s = blk.session()                                  # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
-qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
+qlm.ENGINE_REVISION                                # recorded in every saved model
 
 # stories: the block per sentence, sentence by sentence (qlm-block::story)
 ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence

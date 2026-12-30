@@ -1,8 +1,8 @@
-"""``qlm.load`` and ``qlm.Model``: a checkpoint with text in and words out, and the block's steps one call at a
-time. Every number comes from the engine (``qlm._engine``), the conversion between text and ids too (the checkpoint's
+"""``qlm.load`` and ``qlm.Model``: a saved model with text in and words out, and the block's steps one call at a
+time. Every number comes from the engine (``qlm._engine``), the conversion between text and ids too (the model's
 text layer, ``Model.text``); this module only composes the engine's steps.
 
-The forward pass for the next word after a text, written out (BC; see examples/attention_by_hand.py):
+The forward pass for the next word after a text, written out (see examples/attention_by_hand.py):
 
     ctx      = model.context(text)                    # the earlier words, the current word, distances
     q        = model.query(ctx.current)               # the current word's addressing vector
@@ -10,55 +10,21 @@ The forward pass for the next word after a text, written out (BC; see examples/a
     scores   = (model.content_scores(q, K)            # q M k
                 + model.distance_scores(ctx.distances)            # by distance band
                 + model.query_distance_scores(q, ctx.distances))  # by band, depending on the query
-    weights  = model.attention_rule(scores)           # the checkpoint's rule (BC and FR: softmax)
+    weights  = model.attention_rule(scores)           # the model's rule, e.g. softmax
     read     = model.read(ctx.words, weights)         # sum of weight x value
     state    = model.state(ctx.current, read)         # [embedding of the current word; read]
     probs    = qlm.softmax(model.readout(state))
 """
-import os
 from dataclasses import dataclass
 
 import numpy as np
 
 from . import _engine
 
-PUBLISHED = ("bc", "fr")
 
-
-def _cache():
-    return os.environ.get("QLM_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "qlm")
-
-
-def pull(name, dir=None, registry=None, verbose=True):
-    """Download published checkpoint ``name`` (or re-verify an existing copy) into ``dir`` (default the cache,
-    ``$QLM_HOME`` or ``~/.cache/qlm``); returns its path. With ``verbose``, prints the verified checkpoint id and
-    its licence and attribution."""
-    dir = dir or os.path.join(_cache(), name)
-    path, cid, licence, attribution = _engine.pull(name, dir, registry)
-    if verbose:
-        print(f"qlm: {name}: checkpoint {cid} verified at {path}")
-        print(f"qlm: licence: {licence}; attribution: {attribution}")
-    return path
-
-
-def load(name_or_path, offline=None, registry=None, verbose=False):
-    """A model from a checkpoint directory, or a published name ("bc", "fr"), downloaded and verified on first
-    use and cached. Offline (``offline=True`` or ``QLM_OFFLINE=1``), a cached copy is opened without the network;
-    opening a checkpoint always verifies every file's sha256 and its id. Quiet unless ``verbose``; ``qlm.pull``
-    prints the checkpoint's licence and attribution."""
-    if os.path.isdir(name_or_path) or os.sep in name_or_path or name_or_path not in PUBLISHED:
-        return Model(name_or_path)
-    if offline is None:
-        offline = os.environ.get("QLM_OFFLINE") == "1"
-    path = os.path.join(_cache(), name_or_path)
-    if offline:
-        if not os.path.isdir(path):
-            raise FileNotFoundError(f"{name_or_path} is not cached at {path}; load it once online")
-        if verbose:
-            print(f"qlm: {name_or_path}: offline, opening the cached copy at {path}")
-    else:
-        path = pull(name_or_path, path, registry, verbose)
-    return Model(path, name=name_or_path)
+def load(place):
+    """The model saved at PLACE: ``PATH`` for its newest revision, or ``PATH@REVISION``."""
+    return Model(place)
 
 
 class Ranked(list):
@@ -135,16 +101,14 @@ def _index(words, positions, key):
 
 
 class Model:
-    """A checkpoint (verified on load) with text in and words out."""
+    """A saved model (verified when it is opened) with text in and words out."""
 
-    def __init__(self, path, name=None):
-        # One verified open gives the model, the sections and the text layer. The model sections (refitted readout,
-        # story coefficients) are part of ``self.engine``; the composition sections
-        # (exact memory, mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built
-        # from them. The text layer (``qlm.block.TextLayer``, "sentences/1") holds the verified vocabulary; it is open
-        # (unknown words spelled) when the checkpoint has a spell section.
-        self.engine, self.sections, self.text = _engine.open_model(path)
-        self.path, self.name, self.id = path, name, self.engine.id
+    def __init__(self, place):
+        # ``engine`` is the base model alone. The parts above it run in a ``session``. The text layer
+        # (``qlm.block.TextLayer``, "sentences/1") spells words outside the vocabulary when the model has a spell part.
+        self.saved = _engine.SavedModel(place)
+        self.engine, self.text = self.saved.base, self.saved.text
+        self.place, self.id = place, self.saved.id
         self._composition = None
         self.vocab = self.text.vocab
         self.index = {w: i for i, w in enumerate(self.vocab)}
@@ -153,32 +117,29 @@ class Model:
     # --- the model's capabilities
     @property
     def capabilities(self):
-        """The checkpoint's capability library (section ``capabilities/1``), a ``qlm.capabilities.Library`` whose
-        every content id was verified on load; None when the checkpoint has none. The numeric read names its
-        capabilities by these ids, and a composed session writes one Capability node per capability."""
-        return None if self.sections is None else self.sections.capabilities
+        """The model's library of acquired programs, a ``qlm.capabilities.Library`` whose every content id was verified
+        when it was opened; None without one. The numeric read names its capabilities by these ids, and a composed
+        session writes one Capability node per capability."""
+        return self.saved.capabilities
 
     @property
     def capability_address(self):
-        """The checkpoint's fitted capability address (section ``capability-address/1``), a
-        ``qlm.capabilities.CapabilityAddress`` whose content id was verified on load; None when the checkpoint has
-        none. It scores the library's Capability nodes (every capability it names is in ``capabilities``)."""
-        return None if self.sections is None else self.sections.capability_address
+        """The fitted address of the model's programs, a ``qlm.capabilities.CapabilityAddress``; None without one. It
+        scores the library's Capability nodes (every capability it names is in ``capabilities``)."""
+        return self.saved.capability_address
 
     # --- the whole composition
     @property
     def composition(self):
-        """The checkpoint's composition (``qlm.block.Composition``: the composition section's stages over the data
-        sections), built on first use; None without a composition section."""
-        if self.sections is None or not self.sections.composition:
-            return None
-        if self._composition is None:
-            self._composition = self.sections.composed()
+        """The model's composition (``qlm.block.Composition``: every part above the base, in its order), built on first
+        use; None for a base model alone."""
+        if self._composition is None and self.saved.stages:
+            self._composition = self.saved.composition()
         return self._composition
 
     def session(self, max_tokens=4096, *, allowance=None):
-        """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
-        ``trace``. Numeric reads require the checkpoint's own Rust scorer and templates. Origins are recorded on the
+        """A document over the model's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
+        ``trace``. Numeric reads require the model's own Rust scorer and templates. Origins are recorded on the
         Token nodes: ``push_text`` is observed text, ``generate`` statistical.
         ``allowance`` is the step allowance, a dict of ``StepAllowance`` fields (``held_per_token`` and the rest); each
         field given replaces the standard one (3 and 2 nodes per token; 8 values per token, 4 per row value, 8 per
@@ -186,15 +147,12 @@ class Model:
         from .session import Session
         comp = self.composition
         if comp is None:
-            raise ValueError("the checkpoint has no composition section; use model.engine's sessions")
+            raise ValueError("the model has no parts above its base; use model.engine's sessions")
         return Session(self, comp, max_tokens, allowance=allowance)
 
     def __repr__(self):
-        sec = ""
-        if self.sections is not None:
-            parts = list(self.sections.composition)
-            sec = f", sections {'+'.join(parts)}"
-        return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}{sec})"
+        parts = f", parts {'+'.join(self.saved.parts)}" if self.saved.parts else ""
+        return f"qlm.Model({self.place!r}, id {self.id[:12]}…, arm {self.engine.arm}{parts})"
 
     # --- text and ids: the engine's text layer (``self.text``)
     def words(self, text):
@@ -203,15 +161,15 @@ class Model:
 
     def ids(self, words):
         """Base ids of words or of a text's tokens (no spelling, no sentence ends): a word outside the vocabulary is
-        ``<unk>`` (a checkpoint without ``<unk>`` refuses it)."""
+        ``<unk>`` (a model without ``<unk>`` refuses it)."""
         return self.text.ids(self.words(words))
 
     def word(self, i):
         return "END" if i == self.END else self.vocab[i]
 
     def encode(self, text):
-        """Text to ids, END after each sentence. With a spell section the vocabulary is open: a word outside the
-        vocabulary is spelled ([SPELL, c..., EOW]). Without one it is ``<unk>`` (a checkpoint without ``<unk>``
+        """Text to ids, END after each sentence. With a spell part the vocabulary is open: a word outside the
+        vocabulary is spelled ([SPELL, c..., EOW]). Without one it is ``<unk>`` (a model without ``<unk>``
         refuses it)."""
         return self.text.encode(text)
 
@@ -273,7 +231,7 @@ class Model:
         return _engine.query_distance_scores(self.engine, np.ascontiguousarray(q, dtype=float), list(distances))
 
     def attention_rule(self, scores):
-        """The checkpoint's rule from scores to weights (BC and FR: softmax over every earlier word)."""
+        """The model's rule from scores to weights."""
         return _engine.weigh(self.engine, np.ascontiguousarray(scores, dtype=float))
 
     def values(self, words):

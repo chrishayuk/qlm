@@ -336,7 +336,7 @@ pub fn read(
         let node = saved.node(calls, label::GRAPH_CALLS)?;
         meaning::check(&node, &meaning::now(meaning::GRAPH_CALLS)?)?;
         let payload = settings::of(saved, calls)?;
-        let declared = Declaration::saved(payload, library, base.id.clone())?;
+        let declared = Declaration::over(payload, library, Some(base.id.clone()))?;
         // a payload is read as it lies: only binding it asks for every field, and refuses one that it does not know
         language::bind(&declared, words.words, Some(library))?;
         s.graph_calls = Some(declared);

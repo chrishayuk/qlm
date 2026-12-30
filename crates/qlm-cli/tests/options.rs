@@ -7,7 +7,7 @@ const REFUSED: i32 = 2;
 
 #[test]
 fn every_command_refuses_an_option_it_does_not_declare() {
-    let (t, ckpt, ..) = base("undeclared", &["<unk>"]);
+    let (t, ckpt) = base("undeclared", &["<unk>"]);
     let (ckpt, file) = (ckpt.to_str().unwrap(), t.0.join("text"));
     std::fs::write(&file, "a b\n").unwrap();
     let file = file.to_str().unwrap();
@@ -23,7 +23,6 @@ fn every_command_refuses_an_option_it_does_not_declare() {
         &["story", "score", ckpt, file, "--max-tokens", "9"],
         &["story", "generate", ckpt, "--max-tokens", "9"],
         &["run", ckpt, file],
-        &["pull", "name"],
     ];
     for command in commands {
         let args = [command, &["--sesion"][..]].concat();
@@ -47,8 +46,8 @@ fn every_command_refuses_an_option_it_does_not_declare() {
 }
 
 #[test]
-fn declared_options_act_before_or_after_the_checkpoint() {
-    let (_t, ckpt, ..) = base("declared", &["<unk>"]);
+fn declared_options_act_before_or_after_the_model() {
+    let (_t, ckpt) = base("declared", &["<unk>"]);
     let ckpt = ckpt.to_str().unwrap();
     let said = |args: &[&str]| {
         let out = qlm(args);

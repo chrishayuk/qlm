@@ -89,7 +89,7 @@ and the Playground's experimental path cannot supply runtime state or decisions.
 
 ## Scope and evidence
 
-Run `cargo test --locked -p qlm-block --test native_write acquired_read_composes`.
+Run `cargo test --locked -p qlm-block --test exact_memory_read acquired_read_composes`.
 The fixture fits on a native F1 model with exact memory and a log-linear mixture.
 The Rust API `fit::occurrence::fit_on` takes fitted parts, the upstream sections,
 raw text and caller budgets. It observes the distribution immediately before

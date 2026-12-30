@@ -195,6 +195,19 @@ impl GateFeature {
     }
 }
 
+/// The largest size of a weight that is added to, or multiplies, log-probabilities. Beyond about 1e15 a sum loses the
+/// probabilities it is added to, and what comes out no longer adds up to one. Fitted weights are below ten.
+pub(crate) const MOST_LOG_WEIGHT: f64 = 1e6;
+/// Refuses a weight that is not a number, or that is larger than [`MOST_LOG_WEIGHT`].
+pub(crate) fn log_weight(name: &str, x: f64) -> Result<(), String> {
+    match x.abs() <= MOST_LOG_WEIGHT {
+        true => Ok(()),
+        false => Err(format!(
+            "{name} {x:e} is not a weight of at most {MOST_LOG_WEIGHT:e}"
+        )),
+    }
+}
+
 /// How a model's distribution and the exact memory's compose.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExactMix {
@@ -212,9 +225,8 @@ impl ExactMix {
     pub fn check(&self) -> Result<(), String> {
         match self {
             ExactMix::LogLinear { k_base, w, floor } => {
-                if !(k_base.is_finite() && w.is_finite()) {
-                    return Err(format!("weights ({k_base}, {w}) must be finite"));
-                }
+                log_weight("the base's weight", *k_base)?;
+                log_weight("the memory's weight", *w)?;
                 if !(*floor > 0.0 && floor.is_finite()) {
                     return Err(format!("floor {floor} must be finite and > 0"));
                 }
@@ -288,9 +300,8 @@ impl MaskTerm {
         if self.mask.is_empty() {
             return Err("an empty mask".into());
         }
-        if !(self.g_unseen.is_finite() && self.g_seen.is_finite()) {
-            return Err("mask term weights must be finite".into());
-        }
+        log_weight("a mask term's weight of a new word", self.g_unseen)?;
+        log_weight("a mask term's weight of a seen word", self.g_seen)?;
         if self
             .after_end
             .is_some_and(|e| e as usize >= self.mask.len())

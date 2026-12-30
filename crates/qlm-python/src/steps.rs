@@ -1,6 +1,6 @@
 //! The block's computational steps, one call each, on a loaded `BlockModel` (the engine is the
 //! only implementation; the `qlm` Python package composes these into the forward pass):
-//! `tokenize`, `pull`, `softmax`, `address_vectors`, `band`, `content_scores`, `distance_scores`,
+//! `tokenize`, `softmax`, `address_vectors`, `band`, `content_scores`, `distance_scores`,
 //! `query_distance_scores`, `weigh`, `read`, `logits`, `nearest`, and `explain` (the engine's
 //! account of one prediction, optionally under an intervened route).
 
@@ -37,25 +37,6 @@ fn need_len(v: &[f64], n: usize, what: &str) -> PyResult<()> {
 #[pyfunction]
 fn tokenize(text: &str) -> Vec<String> {
     qlm_format::text::tokenize(text)
-}
-
-/// Download (or re-verify) published checkpoint `name` into `dir`; returns (path, checkpoint
-/// id, licence, attribution). The registry is the published one unless given.
-#[pyfunction]
-#[pyo3(signature = (name, dir, registry=None))]
-fn pull(
-    name: &str,
-    dir: &str,
-    registry: Option<&str>,
-) -> PyResult<(String, String, String, String)> {
-    let reg = registry.unwrap_or(qlm_format::pull::REGISTRY);
-    let (p, e) = qlm_format::pull::pull(name, std::path::Path::new(dir), reg).map_err(err)?;
-    Ok((
-        p.display().to_string(),
-        e.checkpoint_id,
-        e.licence,
-        e.attribution,
-    ))
 }
 
 /// exp(z - logsumexp(z)).
@@ -158,7 +139,7 @@ fn query_distance_scores<'py>(
     Ok(out.into_pyarray(py))
 }
 
-/// The checkpoint's attention rule applied to candidate scores: one weight per candidate (zero
+/// The model's attention rule applied to candidate scores: one weight per candidate (zero
 /// where the rule does not keep it).
 #[pyfunction]
 fn weigh<'py>(
@@ -347,7 +328,6 @@ fn logit_parts<'py>(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for f in [
         wrap_pyfunction!(tokenize, m)?,
-        wrap_pyfunction!(pull, m)?,
         wrap_pyfunction!(softmax, m)?,
         wrap_pyfunction!(address_vectors, m)?,
         wrap_pyfunction!(band, m)?,

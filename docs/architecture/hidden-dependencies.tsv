@@ -99,7 +99,7 @@ DEPENDENCY	B1.4,B3.1	copy_floor	refused(copy read: the floors and clips are posi
 DEPENDENCY	B1.4,B3.1	delta_clip	refused(copy read: the floors and clips are positive)	both	both	f381754b5dc294312ebb0e225261268e2b002e0d0bd045760028ff4f8d08e240
 DEPENDENCY	B1.4,B3.1	entropy_floor	both	same	both	cc48d9570afbdc98277b827349ca08b0f0d4252bec270f24d85d84ccca4e9ad8
 DEPENDENCY	B1.4,B3.1	feature_mean	both	both	both	42164bc56f9d1b84047089fcebe62306dec094382f9c7f20bc1fadfa5c0a0228
-DEPENDENCY	B1.4,B3.1	feature_scale	refused(copy read: a feature scale is zero)	both	both	78bfc606409231d4cfa63937e5be5781fccbfbd80bbc8b1d8b2739f550a58e3d
+DEPENDENCY	B1.4,B3.1	feature_scale	refused(copy read: a feature scale: 0e0 is a divisor below 1e-6)	both	both	a0af79afc09d9d31c43d552587b17ca4db5cbc48cfa00ee851099319d8b9877f
 DEPENDENCY	B1.4,B3.1	gate	both	both	both	ce0d866f7ae56645f649575518af8aac6788ac58a4fa26c3babbc068d2d3e862
 DEPENDENCY	B1.4,B3.1	logit_clip	refused(copy read: the floors and clips are positive)	intermediate	both	ddffe24b9cebb46caa65f81864cb2a44a15dc8b6324bcdbb1c7e122bb8666b35
 DEPENDENCY	B1.4,B3.1	mean	both	both	both	a0529b6aad6c7922418e5e4bfbb20cc7a21c0413a842437ef7716cab64bfe22f
@@ -107,7 +107,7 @@ DEPENDENCY	B1.4,B3.1	projection	both	both	both	daf770c50ecfb6f4acc8886f6a224abd3
 DEPENDENCY	B1.4,B3.1	rates	both	both	both	c41a888a38524b5955f14f235e91ab32953bc94370114706eed93279376721ea
 DEPENDENCY	B1.4,B3.1	sources	refused(copy read: at least one origin to copy from)	both	both	8d3351ad42a0f1b8c5d0b26def59a03e8ae2da63b811bdbcdfd3f9feff4abcf2
 DEPENDENCY	B1.4,B3.1	threshold	downstream	same	same	c2d898bdeaa24bddc64da20a5208d5ca5f23e6624157b7dd7208b40c84837570
-DEPENDENCY	B1.4,B3.1	tiny	refused(copy read: the floors and clips are positive)	same	downstream	e572e39ce5dc5540009f7c679c30ff8013a414b707eae3d05b62036eee7ff464
+DEPENDENCY	B1.4,B3.1	tiny	refused(copy read: the floors and clips are positive)	same	downstream	06896e848391c67b5f6355b0ed5b264c01d815e76aabe4aa565fda8307ac2622
 DEPENDENCY	B1.5,B5.2,B5.6	selection	both	both	both	cbbb1c62b20992358963b81481dcb1abac8dc2b61a29b6ade0baaf1b414e1373
 DEPENDENCY	B1.5,B5.2,B5.6	temperature	both	both	both	e8812f7c5228a92d1a6d4bae4be104713c00399b1654af3f268b770beac9e547
 DEPENDENCY	B1.5,B5.2,B5.6	window	both	both	both	f6fa714fd7ba8c372ecd17dd1c519ff980a0b35a7b7c3728aa0375a894556bac
@@ -126,7 +126,7 @@ DEPENDENCY	B2.2	g_new	both	both	both	cd3e4e1dab632ba7a2c8c02fcb02fe0d1409d9f7ef2
 DEPENDENCY	B2.2	g_old	both	both	both	48db4da04dd896dbe3b7a1302262adada34b726a216ae55c81a5ab5ffddc173c
 DEPENDENCY	B2.2	mask	both	both	both	a281d4e0fae008164d10693856a1eb2117abfe376d847d7bfaecb266f8d29223
 DEPENDENCY	B2.3	beta	both	both	both	8c4b3b4e1d8d8fda7efde7a3dbbae195a64b407c0d7bd480ae44dbc3204b432a
-DEPENDENCY	B2.3	half	refused(half must be > 0 and beta finite)	both	both	69a3768af59d54dbb6b4d398ddcce698b80bb1ba955ec1801dfd2e075e971fc7
+DEPENDENCY	B2.3	half	refused(half 0 is not above 0)	both	both	1e07131b42bffaeb935ff2ac40d5f111eed9a44f83764a364f03a8f94f7cdcf2
 DEPENDENCY	B2.3	lam	both	both	both	5b2e6656185d2fc6f449906448135c2d9e02125cb384e8eb5923d940451c4243
 DEPENDENCY	B2.3	max_len	both	same	both	596d8d3f55f9bdfa9d22df31de8f83c214c60472dcb3057cceff80ac2d088cf2
 DEPENDENCY	B2.5	bias	both	both	both	3a2ea885b3047b68f3bf62a9c16cfe5afa9c992447e7755375b04a4985c4afe8
@@ -147,10 +147,10 @@ DEPENDENCY	B2.5	rec	both	both	both	28ebae403905def0d5b9709eda0ed52ab0d4155058ffd
 DEPENDENCY	B2.5	rec_word	both	both	both	7a6e4da1c60dde84279c87c045c33769278d0b97a202fe86b67df683102a7aa1
 DEPENDENCY	B2.5	scale	downstream	downstream	downstream	b98713d21c307c204538cb4516c239decba88c772281b1333d27b9bd7d2fc46f
 DEPENDENCY	B2.5	state.scale	both	both	both	d4a0ebaf02db6ef00ea17b623d85e6b860f4e33729e7f216feab52272ed3125b
-DEPENDENCY	B2.5	state_scale	refused(evidence read: a value is not finite, or a divisor is zero)	both	both	cfcd1fc4710b7049a26abf97a61f5c5274220dc92e838348d4b81e36e559e25e
+DEPENDENCY	B2.5	state_scale	refused(evidence read: a state scale: 0e0 is a divisor below 1e-6)	both	both	730e8b2be35ee34b641cc41cd696c10300afcf20c93f0673f380b6314e98e695
 DEPENDENCY	B2.5	state_word	both	both	both	4f3ad463fea9f926e67508d2ed6a58978c8b877680d5616231d010036b842222
 DEPENDENCY	B2.5	topic	both	both	both	f5e05ac4d6f8ee41acddf5033ea45b6182793a2c984da965865d9026df0706e9
-DEPENDENCY	B2.5	topic_scale	refused(evidence read: a value is not finite, or a divisor is zero)	both	both	b43f437a778a3177a3c80b54a54ee7c6360d88a6539204005783338c847c0827
+DEPENDENCY	B2.5	topic_scale	refused(evidence read: a topic scale: 0e0 is a divisor below 1e-6)	both	both	351e26371c0f4c5ffad5140c197252aa3c7d28a89554b66785f53f7e7acd2e04
 DEPENDENCY	B2.5	trust.context	both	both	both	d5f77ad78f1519e3817ea564751b0f4c7b15406c234962e11aec6d9af34a3e07
 DEPENDENCY	B2.5	trust.count	both	both	both	34eefa1f1f516581ff29a1494bf1ec6acbb556355aed8c5394770b8266fa8934
 DEPENDENCY	B2.5	trust.match1	both	both	both	419178d42f0428df816b17f7f8f3f85700827c6a16a809d40528ce5d84fe4fba

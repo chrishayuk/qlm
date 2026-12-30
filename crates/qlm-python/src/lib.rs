@@ -2,8 +2,8 @@
 //!
 //! One module per bound area:
 //! - [`graph`]: a read-only copy of a session's working graph (`Graph`; conversions in [`graph_state`]);
-//! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
-//!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
+//! - [`block`]: the embedding-native block (`BlockModel`: traced execution, counterfactual
+//!   replay); [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
 //! - [`state`]: execution state: incremental sessions (`Session`);
 //! - [`story`]: story execution (`StorySession`);
@@ -20,8 +20,8 @@
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
-//! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
-//! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
+//! - [`saved`]: a saved model, opened (`SavedModel`);
+//! - [`steps`]: the block's computational steps one call at a time (`tokenize`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
 //!
@@ -50,13 +50,10 @@ mod features;
 mod graph;
 mod graph_state;
 mod modes;
-mod native_fit;
 mod promote;
 mod readout;
 mod relevance_fit;
-mod sections;
-mod sections_native;
-mod sections_write;
+mod saved;
 mod spell;
 mod stamped;
 mod state;
@@ -96,7 +93,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     relevance_fit::register(m)?;
     block::register(m)?;
     readout::register(m)?;
-    native_fit::register(m)?;
     state::register(m)?;
     story::register(m)?;
     features::register(m)?;
@@ -104,7 +100,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     exact::register(m)?;
     spell::register(m)?;
     text::register(m)?;
-    sections::register(m)?;
+    saved::register(m)?;
     compose::register(m)?;
     call::register(m)?;
     acquire::register(m)?;
@@ -113,7 +109,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     effects::register(m)?;
     promote::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
-    // The engine source revision this module was built from (checkpoint provenance).
+    // The engine source revision this module was built from (recorded in saved models).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
     Ok(())
 }

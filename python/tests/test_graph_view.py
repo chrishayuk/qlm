@@ -1,8 +1,8 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-The tests run on the small native model the Rust CLI fits for them (native_fixture.fitted), under the exact memory
-composed in that checkpoint. (A format 3 checkpoint holds no slot read and no open vocabulary, so edits of slots and the spelled-word stand-in's refusal are the Rust tests'.) token_reads: a session
+The tests run on the small model the Rust CLI fits for them (native_fixture.fitted), under the exact memory
+composed in that model. (The fitted model has no slot read and no open vocabulary, so edits of slots and the spelled-word stand-in's refusal are the Rust tests'.) token_reads: a session
 without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
 and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). token_edits
 edits a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
@@ -10,7 +10,7 @@ marked, and a replay gives the same graph before and after it (story_diagnostics
 a control edge changes no later log-probability.
 
 A read's hold on its mentions, a mention's edits and the accounts of numeric reads are the Rust tests' (tests/cases:
-graph_edit.rs, numeric_offer.rs, numeric_identity.rs): no checkpoint that loads has a numeric read.
+graph_edit.rs, numeric_offer.rs, numeric_identity.rs): no fit makes a numeric read.
 
     python python/tests/test_graph_view.py
 """
@@ -41,7 +41,7 @@ def refused(f, want, what):
 
 
 def native_composed(tmp):
-    """The small native model the Rust CLI fits, with an exact memory composed onto it (native_fixture.fitted): a
+    """The small model the Rust CLI fits, with an exact memory composed onto it (native_fixture.fitted): a
     composed session without a numeric read. The model and a new session."""
     m = qlm.load(fitted(tmp))
     return m, m.session
@@ -222,7 +222,7 @@ def control_edge(make):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# on the small native model the Rust CLI fits: no published checkpoint
+# on the small model the Rust CLI fits: no published model
 print("native model, exact memory")
 token_reads(native_composed)
 token_edits(native_composed)
