@@ -116,7 +116,8 @@ DB-96 asks for.
 | # | Mechanism | What is wrong with it | A graph-native form now | Proposal |
 |---|---|---|---|---|
 | 1 | The numeric gate (DB-15, LI-5) | Keyed by the last two words and the question's words | Only an address table keyed on counts and the kind of word (R, Q, P, K). Its word classes (c1, c2) are a word key too, and no command fits its cells | Before DB-96: retire both word-keyed gates, value and Boolean, with their gating (contribution not measured), or wait for DB-96 |
-| 2 | The scorer's dense term and its role flags (DB-14, LI-3, LI-4) | A mean of word vectors pools the operands of one sentence. The flags compare strings | None: role paths need a writer of holders and units (LI-2) | Retire both, and record what is lost |
+| 2 | The scorer's dense term and its role flags (DB-14, LI-3, LI-4) | A mean of word vectors pools the operands of one sentence. Four flags compare strings rebuilt from the text: `UnitIsQuestionUnit`, `SubjectIsEntity`, `SubjectIsNamedEntity` and `SameSubject`. `InQuestion`, `SameSentence` and `InOrder` compare positions and records, and stay | None: role paths need a writer of holders and units (LI-2) | Retire both, and record what is lost |
+| 2b | The scorer's hashed keys (`quantity/scorer/mod.rs`, CRC-32 modulo `buckets`) | Two features can share one weight, and afterwards nothing tells them apart. Not in any register before this page | One weight per declared feature, which needs a new fit | Retire the hashing with the next fit of the scorer |
 | 3 | The comparison's class (DB-16, LI-6) | Works the class out again by cosine and drops the stored `slot/<class>` edge | No. The stored class is itself written from a table by word (`slot_of`). Reading it removes the second classification only | Consolidate: compare on the stored class |
 | 4 | The slot read's continuation (DB-16, LI-7) | Counts keyed by context words, not by the node read | None without a new fit | Retire |
 | 5 | The exact memory | A count model over word contexts, beside the graph's reads, in every kept model | None in 1A | Measure its worth on held-out stories, then the owner decides |
@@ -124,6 +125,17 @@ DB-96 asks for.
 | 7 | One run per form in the reuse read (LI-10) | Keeps the longest run and drops the other witnesses | A run per witness, which needs new learning | Measure, then decide in 1B |
 | 8 | Slot reads and edits by word (LI-1a, LI-1b) | A unique label stands in for the Entity | Name the occurrence or the Entity | Retire the forms by word |
 | 9 | The new-word prior and the space of rules of `qlm acquire` | Constants in code | Stated in the saved model | State them |
+
+An address table keyed on R, Q, P and K chooses by counts and by the kind of the newest word. It does not choose by the
+relation between the question and a quantity. It removes the word key, but it is not learned navigation.
+
+**The owner's three groups:**
+
+| Group | Rows |
+|---|---|
+| Can go now, and no kept model loses an answer | 6 and 9 (the policies and constants become model data: step ids change, answers do not, and the stand-in for `97cd2d6f` is published again), 8 (no kept model edits by word) |
+| Can go now, contribution not measured | 1, 2, 3 and 4, which only the stand-in runs, whose numbers nobody fitted. 5 can be measured now on all six kept models, and should be before any decision |
+| Waits for DB-96 or for 1B | 2b (a new fit of the scorer), 1 as a replacement rather than a removal, and 7 |
 
 A retirement is its own change, with a new recorded baseline that replays exactly in a new process. DB-14 to DB-16
 close through learned navigation, so retiring them in 1A needs new exit conditions: the mechanism is deleted, its loss
