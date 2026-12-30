@@ -1,4 +1,4 @@
-//! The weights of the count-and-recency read ([`crate::occurrence::Reuse`]) over a frozen checkpoint.
+//! The weights of the count-and-recency read ([`crate::occurrence::Reuse`]) over a frozen model.
 //!
 //! Each position's row, gate inputs and candidates come from a live composed session and from the read's own reader,
 //! so the fit and the model compute the same thing.

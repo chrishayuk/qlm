@@ -76,7 +76,7 @@ fn ordered_trials_retain_the_first_tie_and_stop_on_refusal() {
 }
 
 #[test]
-fn incomplete_search_does_not_return_a_checkpoint() {
+fn incomplete_search_does_not_return_a_model() {
     let raw = "A x A x";
     let attempt = |l| acquire(raw, l, &|| false, &mut |_| true).err();
     assert_eq!(
@@ -341,7 +341,7 @@ fn dependency_discrete_search() {
 }
 
 /// MIGRATE-026. Freeze the diagnostic boundary of the single version-one
-/// read. No search, acquired checkpoint or external corpus is required.
+/// read. No search, acquired model or external corpus is required.
 #[test]
 fn occurrence_v1_cannot_address_the_first_subject_from_the_final_question() {
     let counts = ". A B C D F G H direct final holds"

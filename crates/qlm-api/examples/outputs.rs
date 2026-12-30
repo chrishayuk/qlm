@@ -1,4 +1,4 @@
-//! What a checkpoint answers, one JSON line per stage of each request, for `scripts/qualify/compare_outputs.py`.
+//! What a saved model answers, one JSON line per stage of each request, for `scripts/qualify/compare_outputs.py`.
 //!
 //! Compiles against the comparison's base revision as well: copy this file into that tree.
 //!

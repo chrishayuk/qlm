@@ -1,5 +1,5 @@
-//! **The model's capability library**: the capabilities a checkpoint carries (section `capabilities/1`,
-//! [`crate::sections`]) as part of the model graph, and their occurrences in a document's working graph.
+//! **The model's capability library**: the acquired programs that a saved model carries
+//! ([`crate::sections::Sections::capabilities`]) as part of the model graph, and their occurrences in a document's working graph.
 //!
 //! - **Store.** The library is the canonical content-addressed store ([`qlm_program::capability::Library`]);
 //!   loading checks every entry's content id and dependencies, so a tampered capability is refused.
@@ -31,7 +31,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The name a Capability node's provenance gives its source (the checkpoint section).
+/// The name a Capability node's provenance gives its source: the model's library.
 pub const NODE_SOURCE: &str = "capabilities/1";
 
 /// A capability library, checked, with every capability resolved to its executable operation.
@@ -42,7 +42,7 @@ pub struct ModelLibrary {
     ops: BTreeMap<[u8; 32], Operation>,
     /// Promotion provenance, by content id (beside the store; never part of an identity).
     provenance: BTreeMap<Id, Value>,
-    /// The checkpoint's execution contracts for this library, if it has them: then every capability the library
+    /// The model's execution contracts for this library, if it has them: then every capability the library
     /// offers ([`ModelLibrary::invocable`], [`crate::capability_address::capability_candidates`]) runs under its
     /// contract, and one without a contract is refused.
     contracts: Option<Arc<ExecutionContracts>>,
@@ -99,7 +99,7 @@ impl ModelLibrary {
         &self.library
     }
 
-    /// With the checkpoint's execution contracts, read against this library
+    /// With the model's execution contracts, read against this library
     /// ([`ExecutionContracts::from_json`]): from then on every capability this library offers is held to its
     /// contract ([`ExecutionContracts::hold`]). Refused if a contract names a program this library does not hold.
     pub fn with_execution_contracts(
@@ -198,7 +198,7 @@ impl ModelLibrary {
     ) -> Result<Invocable, String> {
         let op = self
             .get(id)
-            .ok_or_else(|| format!("capability {id} is not in the checkpoint's library"))?;
+            .ok_or_else(|| format!("capability {id} is not in the model's library"))?;
         self.under_contracts(Invocable {
             id,
             name: name.into(),

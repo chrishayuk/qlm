@@ -1,4 +1,4 @@
-//! `qlm story ...`: a block checkpoint run over whole stories, sentence by sentence.
+//! `qlm story ...`: a block model run over whole stories, sentence by sentence.
 //!
 //! ```text
 //! qlm story score    CKPT FILE --max-tokens N [--tokens OUT]
@@ -50,7 +50,7 @@ pub fn main(args: &[String]) {
     let declared = declared(sub).unwrap_or_else(|| fail(SUBCOMMANDS));
     let args = declared.read(rest).unwrap_or_else(|e| fail(&e));
     let Some(path) = args.place(0) else {
-        fail("give a checkpoint directory: qlm story score CKPT FILE --max-tokens N")
+        fail("give a model folder: qlm story score CKPT FILE --max-tokens N")
     };
     let num = |f: &str, d: Option<usize>| -> usize {
         let given = args.number(f).unwrap_or_else(|e| fail(&e));

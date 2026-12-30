@@ -30,7 +30,7 @@ impl Source {
 }
 
 impl ReadTables {
-    /// Consume editable columns, including legacy files, at the model boundary.
+    /// Consume editable columns at the model boundary.
     pub fn resolve(self) -> Result<ResolvedRead, String> {
         self.check()?;
         let rates = self.rates()?;

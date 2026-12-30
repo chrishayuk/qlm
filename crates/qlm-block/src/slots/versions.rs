@@ -317,7 +317,7 @@ pub(crate) fn is_retired(g: &Graph, n: NodeId) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RelationKey(pub TypeId);
 
-/// The relations a stage declares (model data: a checkpoint's slot tables, the effect stage).
+/// The relations a stage declares (model data: a saved model's slot tables, the effect stage).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Declared {
     /// `slot/0` .. `slot/<n - 1>`: the slot read's classes.

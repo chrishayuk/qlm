@@ -1,4 +1,4 @@
-//! A checkpoint's capabilities are held to its execution contracts wherever they are offered: the composition's
+//! A saved model's capabilities are held to its execution contracts wherever they are offered: the composition's
 //! numeric read, the library ([`ModelLibrary::invocable`]) and the Capability nodes the cycle and `invoke` address
 //! ([`capability_candidates`]). One rule ([`ExecutionContracts::hold`]): a capability with a contract runs in the
 //! checked executor; one without is refused by name, never run on its declared domain. Without contracts nothing
@@ -173,9 +173,9 @@ fn capability_nodes_are_held_to_their_contracts() {
     assert_eq!(cands.caps.len(), 2);
 }
 
-/// `Sections::library` is the library as executed: held to the checkpoint's contracts when it has them.
+/// `Sections::library` is the library as executed: held to the model's contracts when it has them.
 #[test]
-fn the_checkpoint_library_as_executed_is_held() {
+fn the_library_as_executed_is_held() {
     let (lib, ids) = library(&["arithmetic.quotient", "arithmetic.multiply"]);
     let c = contracts(&lib, &ids);
     let s = qlm_block::Sections {

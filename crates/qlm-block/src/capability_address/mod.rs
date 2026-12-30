@@ -1,4 +1,4 @@
-//! **Capability addressing over the working graph** (C1, the step after checkpoint-resident capabilities): which
+//! **Capability addressing over the working graph** (C1): which
 //! Capability node the next step calls is a read of the graph, not a caller's score vector.
 //!
 //! - **Candidates** are the Capability nodes a composed session (or [`ModelLibrary::write_nodes`]) wrote, each

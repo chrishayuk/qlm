@@ -1,4 +1,4 @@
-//! Lower checkpoint inputs once per composition. No document state.
+//! Lower model inputs once per composition. No document state.
 use super::*;
 
 use super::key::Query;

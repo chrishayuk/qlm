@@ -11,7 +11,7 @@ const KNOWN: u32 = 20;
 /// The base id of the word "3".
 const THREE: u32 = 12;
 
-/// The composition a checkpoint gives.
+/// The composition a saved model gives.
 fn composition(m: &Arc<Model>) -> Composition {
     let c = Composition::new(config(m), data(m), m.v1()).unwrap();
     let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
@@ -195,7 +195,7 @@ fn an_edit_whose_replaced_form_finds_no_room_changes_nothing() {
 }
 
 #[test]
-fn a_checkpoint_whose_unknown_id_and_vocabulary_disagree_does_not_load() {
+fn a_model_whose_unknown_id_and_vocabulary_disagree_does_not_load() {
     let m = model();
     let mut v = vocab(&m);
     v[UNK as usize] = "x3".into();
