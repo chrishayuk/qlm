@@ -65,7 +65,7 @@ fn spelling() -> SpellSection {
 fn words_and_end() -> usize {
     words().len() + 1
 }
-fn sections(offer: bool, address: bool) -> Sections {
+pub fn sections(offer: bool, address: bool) -> Sections {
     let (library, add) = library();
     let mut config = json!({
         "kind": "numeric_read", "ops": ["ADD", "SUB"], "depth": 2, "beam": 20,

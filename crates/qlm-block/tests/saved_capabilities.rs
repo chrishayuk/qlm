@@ -1,29 +1,27 @@
-//! Acquired capabilities in the checkpoint (section `capabilities/1`):
-//! - a checkpoint with the section loads, with every content id verified; a tampered capability is refused;
-//! - the numeric read names capabilities by id; they resolve against the checkpoint's library, and an unknown id,
-//!   or any id without a library, is refused;
-//! - a composed session loaded from the checkpoint executes the acquired capability in its derivations, and writes
-//!   its Result node with the capability's identity;
-//! - every session writes one Capability node per library capability, whose `ModelRef` resolves to the operation;
-//! - without the section nothing changes: no Capability node, no `capabilities` field in the configuration.
+//! Acquired programs in a saved model:
+//! - the numeric read offers programs by id; an id that the library does not hold, or any id without a library, is
+//!   refused;
+//! - a composed session of a reopened model executes the acquired program in its derivations, and writes its Result
+//!   node with the program's identity;
+//! - every session writes one Capability node per program of the library, whose `ModelRef` resolves to the operation;
+//! - a model without programs has no Capability node.
 
+mod common;
+use common::reopened::reopened;
 use qlm_alu::{AluOp, Value};
 use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::model_library::model_ref;
 use qlm_block::quantity::{Domain, NumeralTokens, Transform};
-use qlm_block::sections::{self, EntryPoint};
+use qlm_block::saved::Opened;
 use qlm_block::spell::SpellParams;
 use qlm_block::state::{Mode, NodeKind};
 use qlm_block::DerivationPolicy;
 use qlm_block::*;
-use qlm_format::{Array, Checkpoint};
 use qlm_program::capability::json::operation_from_json;
 use qlm_program::capability::{Id, Library};
 use serde_json::json;
-use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const UNK: u32 = 3;
@@ -47,7 +45,7 @@ fn model() -> Arc<Model> {
     Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
 }
 
-/// The checkpoint vocabulary (V words; a few carry text the numeric read uses).
+/// The vocabulary (V words; a few carry text the numeric read uses).
 fn vocab(m: &Model) -> Vec<String> {
     let mut w: Vec<String> = (0..m.v).map(|i| format!("x{i}")).collect();
     w[UNK as usize] = "<unk>".into();
@@ -66,33 +64,39 @@ fn acquired_add() -> qlm_program::graph::Operation {
     .unwrap()
 }
 
+/// Another program: r0 = r1 - r2.
+fn difference() -> qlm_program::graph::Operation {
+    operation_from_json(&json!({"frame": {"data": 3, "constants": []},
+        "nodes": [["SUB", 0, 1, 2, 0, 0, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                      "steps": {"base": 4, "per_unit": 0, "max": 64}}}))
+    .unwrap()
+}
+
 /// A library holding the acquired add and a second capability (a difference), and the add's id.
 fn library() -> (ModelLibrary, Id) {
     let mut l = Library::new();
     let add = l.insert(&acquired_add()).unwrap();
-    let sub = operation_from_json(&json!({"frame": {"data": 3, "constants": []},
-        "nodes": [["SUB", 0, 1, 2, 0, 0, [1, 1, 1]]], "operations": [],
-        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
-                      "steps": {"base": 4, "per_unit": 0, "max": 64}}}))
-    .unwrap();
-    l.insert(&sub).unwrap();
+    l.insert(&difference()).unwrap();
     (ModelLibrary::new(l).unwrap(), add)
 }
 
 /// The numeric read: the ALU's SUB only, then the capabilities offered (7 = 3 + 4 only through the acquired add).
 fn numeric(caps: Vec<invoke::Invocable>) -> NumericReadConfig {
     let cap: Value = "1000000000".parse().unwrap();
+    let mut derive = DeriveConfig {
+        ops: vec![AluOp::Sub],
+        depth: 1,
+        beam: 20,
+        max_abs: Some(cap.clone()),
+        bound_from: 2,
+        capabilities: caps,
+        max_expansions: NUMERIC_READ_MAX_EXPANSIONS,
+        max_work: 0,
+    };
+    derive.max_work = numeric_read_max_work(&derive).unwrap();
     NumericReadConfig {
-        derive: DeriveConfig {
-            ops: vec![AluOp::Sub],
-            depth: 1,
-            beam: 20,
-            max_abs: Some(cap.clone()),
-            bound_from: 2,
-            capabilities: caps,
-            max_expansions: 100_000,
-            max_work: 1 << 40,
-        },
+        derive,
         result_bits: 4096,
         work_bits: 1 << 16,
         expression: Expression {
@@ -236,96 +240,13 @@ impl DerivationPolicy for Flat {
     }
 }
 
-struct Tmp(PathBuf);
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn tmp(tag: &str) -> Tmp {
-    let t = Tmp(std::env::temp_dir().join(format!("qlm-ck-caps-{tag}-{}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&t.0);
-    t
-}
-
-/// `m` as a base model checkpoint.
-fn write_model(m: &Model, out: &Path) {
-    let Embeddings::Dense { data, .. } = &m.embed else {
-        unreachable!()
-    };
-    let (v, d, q1) = (m.v, m.d(), m.address.q1);
-    let arrays = BTreeMap::from([
-        ("ein".to_string(), Array::new(vec![v + 2, d], data.clone())),
-        (
-            "eq1".to_string(),
-            Array::new(vec![v + 2, q1], m.address.eq1.clone()),
-        ),
-        (
-            "m".to_string(),
-            Array::new(vec![q1, q1], m.relevance.m.clone()),
-        ),
-        (
-            "bb".to_string(),
-            Array::new(vec![4], m.relevance.bb.to_vec()),
-        ),
-        (
-            "w".to_string(),
-            Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
-        ),
-    ]);
-    let b = m.address.bands;
-    let cfg = json!({"arm": m.arm.name(), "d": d, "dq": q1 - 1, "top": m.top,
-        "bands": [b[0], b[1], b[2]], "use_att": true, "use_memory": false, "requires": []});
-    qlm_format::write(out, &arrays, &vocab(m), cfg, json!({}), json!({}), "then").unwrap();
-}
-
-/// `s` written over `m`'s base checkpoint; the checkpoint's path.
-fn write(s: &sections::Sections, m: &Model, t: &Tmp) -> PathBuf {
-    let base = t.0.join("base");
-    write_model(m, &base);
-    let mut names = vec!["mixture", "spell", "numeric_read", "composition"];
-    if s.capabilities.is_some() {
-        names.push("capabilities");
-    }
-    if s.execution_contracts.is_some() {
-        names.push("execution_contracts");
-    }
-    let prov = (names.iter())
-        .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
-        .collect();
-    let out = t.0.join("ck");
-    sections::write(
-        &Checkpoint::open(&base).unwrap(),
-        &out,
-        s,
-        &prov,
-        &[],
-        EntryPoint::PythonBinding,
-        "now",
-    )
-    .unwrap();
-    out
-}
-
-/// `ck` rewritten as a new checkpoint with its manifest's config changed by `f` (a writer's mistake, or tampering
-/// before the checkpoint was hashed: the checkpoint itself is consistent).
-fn rewrite(ck: &Checkpoint, out: &Path, f: impl Fn(&mut serde_json::Value)) -> Checkpoint {
-    let mut config = ck.manifest["config"].clone();
-    f(&mut config);
-    let m = &ck.manifest;
-    qlm_format::write_typed(
-        out,
-        &ck.arrays,
-        &ck.ints,
-        &ck.vocab,
-        config,
-        m["data"].clone(),
-        m["provenance"].clone(),
-        "now",
-    )
-    .unwrap();
-    Checkpoint::open(out).unwrap()
+/// The model with this composition, after saving and opening it.
+fn reopen(c: &Composition, m: &Model) -> Opened {
+    let words = vocab(m);
+    let sections = c.to_sections(&words, "sentences/1").unwrap();
+    let back = reopened(m, &sections, &words).unwrap();
+    assert!(back.sections == sections);
+    back
 }
 
 fn session(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
@@ -334,103 +255,41 @@ fn session(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
 }
 
 #[test]
-fn a_checkpoint_carries_its_library_and_every_id_is_verified() {
+fn a_saved_model_carries_its_library_and_what_the_read_offers() {
     let m = model();
     let (c, lib, add) = composition(&m);
-    let t = tmp("load");
-    let s = c.to_sections(&vocab(&m), "sentences/1").unwrap();
-    assert_eq!(s.capabilities.as_ref(), Some(&lib));
-    let ck = Checkpoint::open(write(&s, &m, &t)).unwrap();
-    assert!(ck
-        .requires()
-        .unwrap()
-        .contains(&"capabilities/1".to_string()));
-    assert_eq!(ck.manifest["config"]["capabilities"]["version"], 1);
-    let back = Sections::from_checkpoint(&ck).unwrap();
-    assert_eq!(back, s);
+    let back = reopen(&c, &m).sections;
+    assert_eq!(back.capabilities.as_ref(), Some(&lib));
     let l = back.capabilities.as_ref().unwrap();
     assert_eq!(l.len(), 2);
     assert!(l.get(add).is_some());
-    // the numeric read's capability resolved to the library's program
+    // the program that the numeric read offers resolved to the library's, with its bounds
     let cap = &back.numeric.as_ref().unwrap().config.derive.capabilities[0];
     assert_eq!((cap.id, cap.name.as_str()), (add, "arithmetic.add"));
+    assert_eq!((cap.work, cap.store_bits), (100_000, 1 << 16));
+    assert_eq!(cap.domain, Domain::NonNegativeIntegers);
     assert_eq!(Some(&cap.op), l.get(add));
-    // the base loader refuses it (the library is run by a composed session), as every composition section
-    let e = Model::from_checkpoint(&ck).unwrap_err().to_string();
-    assert!(e.contains("capabilities/1"), "{e}");
-    // the configuration names the capability by id, with its bounds
-    let read = &ck.manifest["config"]["numeric_read"]["read"]["capabilities"];
-    assert_eq!(
-        read,
-        &json!([{"id": add.to_string(), "name": "arithmetic.add",
-                 "domain": "non_negative_integers", "work": 100000, "store_bits": 65536}])
-    );
-
-    // a tampered capability (its content no longer has the id it is stored under) is refused
-    let changed = rewrite(&ck, &t.0.join("tampered"), |c| {
-        let e = &mut c["capabilities"]["capabilities"][add.to_string()];
-        e["interface"]["steps"]["max"] = json!(16385);
-    });
-    let e = Sections::from_checkpoint(&changed).unwrap_err().to_string();
-    assert!(e.contains("Mismatch"), "{e}");
-    // an incomplete library (a dependency missing) or an empty one is refused
-    let empty = rewrite(&ck, &t.0.join("empty"), |c| {
-        c["capabilities"]["capabilities"] = json!({});
-        c["numeric_read"]["read"]
-            .as_object_mut()
-            .unwrap()
-            .remove("capabilities");
-    });
-    let e = Sections::from_checkpoint(&empty).unwrap_err().to_string();
-    assert!(e.contains("empty library"), "{e}");
-    // the section and its feature come together
-    let no_feature = rewrite(&ck, &t.0.join("nofeature"), |c| {
-        let r = c["requires"].as_array_mut().unwrap();
-        r.retain(|x| x != "capabilities/1");
-    });
-    assert!(Sections::from_checkpoint(&no_feature).is_err());
 }
 
 #[test]
 fn the_numeric_read_refuses_ids_it_cannot_resolve() {
     let m = model();
     let (c, _, add) = composition(&m);
-    let t = tmp("refuse");
-    let ck = Checkpoint::open(write(
-        &c.to_sections(&vocab(&m), "sentences/1").unwrap(),
-        &m,
-        &t,
-    ))
-    .unwrap();
-    // an id the library does not hold
-    let other = rewrite(&ck, &t.0.join("unknown"), |c| {
-        c["numeric_read"]["read"]["capabilities"][0]["id"] = json!("ab".repeat(32));
-    });
-    let e = Sections::from_checkpoint(&other).unwrap_err().to_string();
-    assert!(e.contains("not in the checkpoint's library"), "{e}");
-    // any id without a library
-    let bare = rewrite(&ck, &t.0.join("bare"), |c| {
-        c.as_object_mut().unwrap().remove("capabilities");
-        let r = c["requires"].as_array_mut().unwrap();
-        r.retain(|x| x != "capabilities/1");
-    });
-    let e = Sections::from_checkpoint(&bare).unwrap_err().to_string();
-    assert!(e.contains("no capabilities section"), "{e}");
-    // a malformed entry: unknown domain, unknown field, an empty list
-    for (k, v) in [
-        ("domain", json!("reals")),
-        ("extra", json!(1)),
-        ("work", json!(-1)),
-    ] {
-        let bad = rewrite(&ck, &t.0.join(format!("bad-{k}")), |c| {
-            c["numeric_read"]["read"]["capabilities"][0][k] = v.clone();
-        });
-        assert!(Sections::from_checkpoint(&bad).is_err(), "{k}");
+    let sections = c.to_sections(&vocab(&m), "sentences/1").unwrap();
+    // a program that the library does not hold, and any program without a library
+    let mut other = Library::new();
+    other.insert(&difference()).unwrap();
+    for library in [Some(ModelLibrary::new(other).unwrap()), None] {
+        let bad = Sections {
+            capabilities: library,
+            ..sections.clone()
+        };
+        let said = bad.check().unwrap_err();
+        assert!(
+            said.contains(&add.to_string()) && said.contains("which the model does not have"),
+            "{said}"
+        );
     }
-    let empty = rewrite(&ck, &t.0.join("emptylist"), |c| {
-        c["numeric_read"]["read"]["capabilities"] = json!([]);
-    });
-    assert!(Sections::from_checkpoint(&empty).is_err());
     // in memory: a composition offering a capability its library does not hold, or with no library
     let (lib, _) = library();
     let cap = lib
@@ -444,12 +303,10 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
         .unwrap();
     let top = || vec![TopStageConfig::Numeric(numeric(vec![cap.clone()]))];
     assert!(Composition::new(config(&m, top()), data(&m), m.v1()).is_err());
-    let mut only_sub = Library::new();
-    only_sub
-        .insert(lib.get(lib.ids().find(|i| *i != add).unwrap()).unwrap())
-        .unwrap();
-    let only_sub = Arc::new(ModelLibrary::new(only_sub).unwrap());
-    assert!(Composition::new_with(config(&m, top()), data(&m), m.v1(), Some(only_sub)).is_err());
+    let mut other = Library::new();
+    other.insert(&difference()).unwrap();
+    let other = Arc::new(ModelLibrary::new(other).unwrap());
+    assert!(Composition::new_with(config(&m, top()), data(&m), m.v1(), Some(other)).is_err());
     // the library resolves only what it holds, and checks the bounds it is given
     assert!(lib
         .invocable("cd".repeat(32).parse().unwrap(), "x", Domain::Any, 1, 1)
@@ -457,19 +314,13 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
 }
 
 #[test]
-fn a_checkpoint_loaded_session_executes_the_acquired_capability() {
+fn a_reopened_session_executes_the_acquired_capability() {
     let m = model();
     let (c, _, add) = composition(&m);
-    let t = tmp("exec");
-    let ck = Checkpoint::open(write(
-        &c.to_sections(&vocab(&m), "sentences/1").unwrap(),
-        &m,
-        &t,
-    ))
-    .unwrap();
-    let r = Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let saved = reopen(&c, &m);
+    let r = Composition::from_sections(saved.sections, &saved.words).unwrap();
     assert_eq!(r.config(), c.config());
-    let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+    let cm = Arc::new(saved.model);
     let (mut a, mut b) = (session(&c, &m), session(&r, &cm));
     let doc: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
     for &tok in doc
@@ -557,18 +408,7 @@ fn without_a_library_nothing_changes() {
         .graph()
         .nodes_of(NodeKind::Capability)
         .is_empty());
-    // the configuration has no capabilities field, and the sections no capabilities section
-    let TopStageConfig::Numeric(n) = &c.config().top[0];
-    assert!(n.to_json().get("capabilities").is_none());
-    let secs = c.to_sections(&vocab(&m), "sentences/1").unwrap();
-    assert!(secs.capabilities.is_none());
-    let t = tmp("none");
-    let ck = Checkpoint::open(write(&secs, &m, &t)).unwrap();
-    assert!(ck.manifest["config"].get("capabilities").is_none());
-    assert!(!ck
-        .requires()
-        .unwrap()
-        .contains(&"capabilities/1".to_string()));
+    assert!(reopen(&c, &m).sections.capabilities.is_none());
 }
 
 /// A contract for `program` over two integers in `0..=max`, and its id.
@@ -648,18 +488,11 @@ fn a_composition_with_contracts_executes_its_capabilities_checked() {
     assert_eq!(starved.outcome.name(), "exhausted");
     assert!(cap.apply_within(&[int(3), int(4)], &alu, 0).1);
 
-    // through a checkpoint: the section travels, and the loaded composition answers as before, checked
-    let t = tmp("checked");
-    let ck = Checkpoint::open(write(
-        &c.to_sections(&vocab(&m), "sentences/1").unwrap(),
-        &m,
-        &t,
-    ))
-    .unwrap();
-    let back =
-        Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    // through a saved model: the contracts travel, and the reopened composition answers as before, checked
+    let saved = reopen(&c, &m);
+    let back = Composition::from_sections(saved.sections, &saved.words).unwrap();
     assert_eq!(back.acquired_execution(), "checked");
-    let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+    let cm = Arc::new(saved.model);
     let mut s = session(&back, &cm);
     for tok in ["question", ":", "3", "and", "4", "?"]
         .map(id)
