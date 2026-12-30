@@ -63,12 +63,6 @@ impl PySession {
         self.inner.tokens()
     }
 
-    /// Summed log-probability (nats) of the appended tokens; None if any was appended unscored.
-    #[getter]
-    fn total_logp(&self) -> Option<f64> {
-        self.inner.total_logp()
-    }
-
     /// Positions appended unscored.
     #[getter]
     fn unscored(&self) -> usize {

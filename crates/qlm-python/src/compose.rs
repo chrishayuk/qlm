@@ -120,12 +120,6 @@ impl PyComposedSession {
         Ok(r)
     }
 
-    /// The id of the engine's supplied operation set (SHA-256 of its entries' content ids, in operation order), in
-    /// which this session's supplied Results name their entries.
-    fn supplied_set(&self) -> PyResult<String> {
-        (self.inner.supplied_set().map(String::from)).map_err(PyValueError::new_err)
-    }
-
     /// A copy of the session's working graph now (a read-only `qlm.graph.Graph`).
     fn graph(&self) -> PyResult<crate::graph::PyGraph> {
         crate::compose_graph::snapshot(&self.inner)
@@ -181,12 +175,6 @@ impl PyComposedSession {
         }
         out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
         Ok(out)
-    }
-
-    /// The stack's distribution over the base vocabulary at the current position (before the
-    /// open vocabulary).
-    fn base_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        Ok(self.inner.base_log_probs().map_err(err)?.into_pyarray(py))
     }
 
     /// Push an id; returns its log-probability (nats). `origin`: what produced it, a provenance
@@ -282,36 +270,6 @@ impl PyComposedSession {
     /// EOW ids are one base token (the unknown token), so `len(tokens())` can be less than `pushed`.
     fn tokens(&self) -> Vec<u32> {
         self.inner.document().tokens().to_vec()
-    }
-    /// Row `name` of the pending position, as the distribution steps read it: one of the block's rows ("block.x",
-    /// "block.base", "block.read.<source>") or a distribution a step reads by name. None: no such row. Read-only.
-    fn position_row(&mut self, name: &str) -> PyResult<Option<Vec<f64>>> {
-        self.inner.position_row(name).map_err(err)
-    }
-    /// Dense row `name` of each Token node of the document's working graph, in order (None where a Token has
-    /// none): what the session's mechanisms keep on the graph, read as it stands.
-    fn token_rows(&self, name: &str) -> Vec<Option<Vec<f64>>> {
-        let g = self.inner.document().graph();
-        let t = g.types.get(name);
-        (g.token_nodes().iter())
-            .map(|&n| t.and_then(|t| g.dense(n, t)).map(<[f64]>::to_vec))
-            .collect()
-    }
-    /// The `rel` edges out of each Token node, in order: [(index of the Token it points at, weight)]. An edge
-    /// to a node that is not a Token has index None.
-    fn token_edges(&self, rel: &str) -> Vec<Vec<(Option<usize>, f64)>> {
-        let g = self.inner.document().graph();
-        let nodes = g.token_nodes();
-        let Some(r) = g.types.get(rel) else {
-            return vec![Vec::new(); nodes.len()];
-        };
-        (nodes.iter())
-            .map(|&n| {
-                (g.edges(n, r).iter())
-                    .map(|e| (nodes.iter().position(|&m| m == e.dst), e.weight))
-                    .collect()
-            })
-            .collect()
     }
     /// The accounts of the values the numeric read emitted (values scored or generated after
     /// `next_log_probs`), in order: a list of dicts with the value's `position` in `words`,

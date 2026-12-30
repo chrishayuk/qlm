@@ -1,6 +1,7 @@
 """Streamed story features and the inspected position, from Python (engine requirement 16), on a small native model
 the Rust CLI fits here (native_fixture.fitted; no published checkpoint):
-- features equal a story session's own states exactly, and the primary read equals what ablating it takes away;
+- features equal a story session's own states exactly, and the base with the reads added is that state (that a read is
+  what ablating it takes away is shown in Rust, crates/qlm-block/tests/read_parts.rs);
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
 - token origins (requirement 14) change no prediction and are carried by the candidates;
 - an inspected position agrees with the features, explains its weights and changes nothing; refusals.
@@ -49,13 +50,7 @@ def states(eng, toks):
     return np.array(out)
 
 
-def ablated(eng, d):
-    """The model's reads' ablations: the primary read with an empty value table."""
-    rows = np.asarray(eng.value_table()).shape[0]
-    return {"primary": eng.with_values(np.zeros((rows, d)))}
-
-
-def features(name, eng, without, d, stories):
+def features(name, eng, d, stories):
     """The streamed features against a story session's own states, read by read, batch by batch."""
     n = sum(map(len, stories))
     one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
@@ -68,11 +63,6 @@ def features(name, eng, without, d, stories):
         total[:, d:2 * d] += arr
     check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads = x")
     check(not a["base"][:, d:2 * d].any(), f"{name}: the base has empty read columns")
-    whole = np.concatenate([states(eng, s) for s in stories])
-    for k, eng2 in without.items():
-        gone = (whole - np.concatenate([states(eng2, s) for s in stories]))[:, d:2 * d]
-        check(np.abs(gone - one[0]["reads"][k]).max() < 1e-12 and np.abs(gone).max() > 1e-6,
-              f"{name}: {k} equals its ablation")
     check(a["token"].tolist() == sum(stories, []), f"{name}: the predicted tokens")
     small = list(eng.story_features(iter(stories), max_rows=max(map(len, stories)), threads=3, dtype="float64"))
     check(len(small) > 1 and all(len(b["x"]) <= max(map(len, stories)) for b in small), f"{name}: bounded batches")
@@ -163,7 +153,7 @@ def main():
     enc = [[0, 1, 2, 3, end], [1, 4, 0, 2, 1, end], [5, 3, end]]
     stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
     d = np.asarray(eng.value_table()).shape[1]
-    features("native", eng, ablated(eng, d), d, stories)
+    features("native", eng, d, stories)
     origins("native", eng, enc, sum(map(len, stories)))
     streams(eng, stories, end)
     print(f"{len(FAILS)} failed")

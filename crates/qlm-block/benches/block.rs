@@ -40,9 +40,6 @@ fn bench(c: &mut Criterion) {
         c.bench_function(&format!("{name} full re-run for the same change"), |b| {
             b.iter(|| m.run(&seq, &Policy::Explicit(routes.clone())))
         });
-        c.bench_function(&format!("{name} slot alternatives (one slot)"), |b| {
-            b.iter(|| m.slot_alternatives(&tr, t, 0))
-        });
     }
     let (n, dd, v) = (2560, 96, bench_data::Sizes::TS10K.v + 1);
     let mut s = 3;

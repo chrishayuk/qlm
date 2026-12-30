@@ -9,8 +9,6 @@
 //! - [`story`]: story execution (`StorySession`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
-//! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
-//!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`spell`]: the refusal of a word that cannot be spelled;
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
@@ -45,7 +43,6 @@ mod compose_graph;
 mod compose_numeric;
 mod effects;
 mod embed_fit;
-mod exact;
 mod features;
 mod graph;
 mod graph_state;
@@ -97,7 +94,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story::register(m)?;
     features::register(m)?;
     steps::register(m)?;
-    exact::register(m)?;
     spell::register(m)?;
     text::register(m)?;
     saved::register(m)?;

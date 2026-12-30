@@ -107,7 +107,6 @@ fn slot_intervention_equals_a_full_rerun() {
             .rev()
             .find(|&t| !tr.routes[t].is_empty() && t > 6)
             .unwrap();
-        let occ = tr.routes[t][0].node;
         let node = (0..t - 1)
             .find(|j| tr.routes[t].iter().all(|s| s.node != *j))
             .unwrap();
@@ -127,18 +126,6 @@ fn slot_intervention_equals_a_full_rerun() {
         assert_eq!(rp.recomputed[Stage::Read as usize], 1);
         assert_eq!(rp.recomputed[Stage::Transform as usize], ffn as usize);
         assert_eq!(rp.recomputed[Stage::Decode as usize], 1);
-        // the batched alternatives agree with intervention, and include the occupant at its base value
-        let (nodes, lps) = m.slot_alternatives(&tr, t, 0);
-        let i = nodes.iter().position(|&j| j == node).unwrap();
-        assert!((lps[i] - full.logp[t]).abs() < 1e-12);
-        let o = nodes.iter().position(|&j| j == occ).unwrap();
-        assert!((lps[o] - tr.logp[t]).abs() < 1e-12);
-        for s in tr.routes[t].iter().skip(1) {
-            assert!(
-                !nodes.contains(&s.node),
-                "a node in another slot is not an alternative"
-            );
-        }
     }
 }
 

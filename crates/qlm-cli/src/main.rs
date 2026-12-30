@@ -20,7 +20,7 @@ qlm: local Rust model execution and acquisition
   qlm source-check MAX_BYTES                  UTF-8 round trip
 
 A saved model, named as PATH for its newest revision or as PATH@REVISION:
-  qlm block <inspect|predict|explain|probe|trace|generate|score|bench> MODEL ...
+  qlm block <inspect|predict|explain|trace|generate|score|bench> MODEL ...
       Its base model, sentence by sentence (see crates/qlm-cli/src/block).
   qlm story <score|generate> MODEL ... --max-tokens N
       The base model over whole stories, with its story memory (crates/qlm-cli/src/block/story.rs).
