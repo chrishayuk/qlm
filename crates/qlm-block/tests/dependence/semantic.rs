@@ -12,7 +12,7 @@ type Live = ComposedSession<Arc<Model>>;
 
 fn setup(m: &Model, ambiguous: bool) -> Composition {
     let mut cfg = config(m);
-    cfg.top.clear();
+    cfg.numeric = None;
     cfg.spell = None;
     cfg.unk = None;
     cfg.stages.retain(|x| matches!(x, StageConfig::Slots(_)));

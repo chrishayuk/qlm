@@ -157,7 +157,7 @@ pub fn config(m: &Model) -> ComposeConfig {
             },
             max_words: None,
         }),
-        top: vec![TopStageConfig::Numeric(numeric_read())],
+        numeric: Some(numeric_read()),
     }
 }
 

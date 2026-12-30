@@ -84,7 +84,7 @@ fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
         unk: spell.then_some(UNK),
         stages,
         spell: spell.then(spell_cfg),
-        top: vec![],
+        numeric: None,
     }
 }
 

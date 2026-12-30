@@ -17,7 +17,7 @@ fn pushed(c: &Composition, m: &Arc<Model>, words: &[u32]) -> Session {
 }
 
 fn pushed_within(c: &Composition, m: &Arc<Model>, words: &[u32], bound: usize) -> Session {
-    let scorer = (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+    let scorer = c.config().numeric.is_some().then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
     let mut s = c
         .session_with(m.clone(), Policy::Threshold, bound, scorer)
         .unwrap();
@@ -321,7 +321,7 @@ fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
 fn identity_controls_word_prediction_without_a_numeric_stage() {
     let m = model();
     let mut cfg = slot_config(&m, BESIDE);
-    cfg.top.clear();
+    cfg.numeric = None;
     let mut inputs = data(&m);
     inputs.numeric = None;
     inputs.words = None;
@@ -1514,7 +1514,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
             let polls = std::cell::Cell::new(0usize);
             let run = |limit: u64, short: bool| {
                 let scorer =
-                    (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+                    c.config().numeric.is_some().then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
                 let bound = if limit == 602 {
                     200
                 } else {
@@ -1855,7 +1855,7 @@ const SUPPORT_WRITES: u64 = (1 + 1) + (1 + 1 + 2 + 1 + 1) + (1 + 1 + 1) + 1;
 fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
     let m = model();
     let mut cfg = slot_config(&m, BESIDE);
-    cfg.top.clear();
+    cfg.numeric = None;
     let mut inputs = data(&m);
     inputs.numeric = None;
     inputs.words = None;
@@ -1979,7 +1979,7 @@ fn changing_only_the_target_reverses_the_read_with_either_edit_order() {
 fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
     let m = model();
     let mut cfg = slot_config(&m, BESIDE);
-    cfg.top.clear();
+    cfg.numeric = None;
     cfg.spell = None;
     cfg.unk = None;
     cfg.stages.drain(..2);
@@ -2629,7 +2629,7 @@ fn a_push_pays_for_the_links_that_choose_a_version_to_retire() {
     words.extend([9, 21, 3, 15].into_iter().flat_map(|w| [20, 7, w, end]));
     let composed = |max| {
         let mut cfg = slot_config(&m, IDENTITY);
-        cfg.top.clear();
+        cfg.numeric = None;
         cfg.spell = None;
         cfg.unk = None;
         cfg.stages.drain(..2);

@@ -70,7 +70,7 @@ mod trace;
 pub use config::IdentityPolicy;
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
-    SpellStageConfig, StageConfig, TopStageConfig, NONPOSITIVE_MAX_VERSIONS,
+    SpellStageConfig, StageConfig, NONPOSITIVE_MAX_VERSIONS,
     UNK_WITHOUT_SPELL, UNK_WITHOUT_SPELL_MISSING,
 };
 pub use document::Document;
@@ -169,7 +169,6 @@ pub struct Composition {
     /// Built once and shared by the sessions: the active gates, END weight,
     /// lexical index and configuration above the open vocabulary.
     numeric_read: Option<Arc<numeric_step::BoundRead>>,
-    top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskEvidence>>,
     /// The exact memory with its mixture as a step's operator, built (and its content id taken) once.
@@ -217,16 +216,9 @@ impl Composition {
         if self.graph_calls.is_some() {
             return Err("graph calls do not support execution contracts".into());
         }
-        for TopStageConfig::Numeric(c) in &mut self.config.top {
-            for cap in &mut c.derive.capabilities {
-                contracts.hold(cap)?;
-            }
+        for cap in (self.config.numeric.iter_mut()).flat_map(|c| &mut c.derive.capabilities) {
+            contracts.hold(cap)?;
         }
-        self.top = (self.config.top.iter())
-            .map(|t| match t {
-                TopStageConfig::Numeric(c) => Arc::new(c.clone()),
-            })
-            .collect();
         self.contracts = Some(Arc::new(contracts));
         Ok(self)
     }
@@ -242,7 +234,7 @@ impl Composition {
         if self.graph_calls.is_some() {
             return "unchecked";
         }
-        let mut caps = (self.top.iter())
+        let mut caps = (self.config.numeric.iter())
             .flat_map(|c| &c.derive.capabilities)
             .peekable();
         if caps.peek().is_none() {
@@ -274,7 +266,7 @@ impl Composition {
         if let Some(a) = data.numeric.as_ref().and_then(|d| d.address.as_ref()) {
             a.check(v1)?;
         }
-        for TopStageConfig::Numeric(c) in &config.top {
+        if let Some(c) = &config.numeric {
             for cap in &c.derive.capabilities {
                 if capabilities.as_ref().and_then(|l| l.get(cap.id)).is_none() {
                     return Err(format!(
@@ -302,8 +294,7 @@ impl Composition {
         for (k, present) in pairs {
             let wanted = match k {
                 "spell" => config.spell.is_some(),
-                "numeric_read" => config.top.iter().any(|t| t.kind() == k),
-                "word stream" => !config.top.is_empty(),
+                "numeric_read" | "word stream" => config.numeric.is_some(),
                 _ => has(k),
             };
             if wanted != present {
@@ -408,9 +399,9 @@ impl Composition {
         let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
         let end = config.end;
         let numeric_read = config
-            .top
-            .first()
-            .map(|TopStageConfig::Numeric(cfg)| {
+            .numeric
+            .as_ref()
+            .map(|cfg| {
                 let words = data.words.as_ref().expect("checked");
                 let ids = words
                     .iter()
@@ -427,11 +418,6 @@ impl Composition {
                 .map(Arc::new)
             })
             .transpose()?;
-        let top = (config.top.iter())
-            .map(|t| match t {
-                TopStageConfig::Numeric(c) => Arc::new(c.clone()),
-            })
-            .collect();
         let lexicon = Lexicon::Rows {
             unknown: config.unk,
         };
@@ -442,7 +428,6 @@ impl Composition {
             vocab,
             v1,
             numeric_read,
-            top,
             evidence,
             exact_mix,
             slot_step,

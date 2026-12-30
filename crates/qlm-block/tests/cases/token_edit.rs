@@ -369,7 +369,7 @@ fn a_fact_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
 #[test]
 fn historical_evidence_is_unchanged_after_an_edit() {
     let m = model();
-    let composition = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let composition = Composition::new(config(&m, None), data(&m, false), m.v1()).unwrap();
     let session = || {
         composition
             .session(m.clone(), Policy::Threshold, 64)

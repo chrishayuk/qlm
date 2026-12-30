@@ -291,7 +291,7 @@ fn mentions_fit_the_documents_budget_at_capacity() {
     let ids: Vec<u32> = words.iter().map(|w| id(w)).collect();
     let make = |max: usize| {
         let top = Composition::new(
-            config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
+            config(&m, Some(numeric_cfg(0.0))),
             data(&m, true),
             m.v1(),
         )

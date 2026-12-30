@@ -33,7 +33,7 @@ fn dependency_numeric() {
         };
         for post in [0., 2.] {
             let mut cfg = config(&m);
-            let TopStageConfig::Numeric(ref mut num) = cfg.top[0];
+            let num = cfg.numeric.as_mut().unwrap();
             num.post_n = post;
             let b = (data.clone(), cfg);
             let mode = if native { "graph" } else { "word" };
@@ -207,10 +207,10 @@ fn dependency_numeric() {
             if post > 0. {
                 let cfg_run = |num: &NumericReadConfig| {
                     let mut x = b.clone();
-                    x.1.top[0] = TopStageConfig::Numeric(num.clone());
+                    x.1.numeric = Some(num.clone());
                     run(&x)
                 };
-                let TopStageConfig::Numeric(ref num) = b.1.top[0];
+                let num = b.1.numeric.as_ref().unwrap();
                 probe(
                     ids,
                     &name("post_n"),
@@ -326,7 +326,7 @@ fn beam_needs_a_second_level_and_window_needs_an_unlabelled_frame() {
             let mut data = source.data().clone();
             Arc::make_mut(&mut data.numeric.as_mut().unwrap().lexicon).frame_window = window;
             let mut cfg = config(&m);
-            let TopStageConfig::Numeric(ref mut num) = cfg.top[0];
+            let num = cfg.numeric.as_mut().unwrap();
             num.derive.depth = depth;
             num.derive.beam = beam;
             num.post_n = post_n;

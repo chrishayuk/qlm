@@ -51,7 +51,7 @@ fn every_observation_matches_execution_including_end_reset_edit_and_replay() {
             unk: None,
             stages: vec![StageConfig::Exact(p.clone())],
             spell: None,
-            top: vec![],
+            numeric: None,
         },
         ComposeData {
             exact: Some(mem.clone()),

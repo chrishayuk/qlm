@@ -44,7 +44,7 @@ fn rows_carry_each_candidates_scorer_terms() {
     };
     let mut cfg = numeric_cfg(0.0);
     cfg.derive.depth = 2;
-    let own = Composition::new(config(&m, vec![TopStageConfig::Numeric(cfg)]), d, m.v1()).unwrap();
+    let own = Composition::new(config(&m, Some(cfg)), d, m.v1()).unwrap();
     let ids: Vec<u32> = (["question", ":", "3", "and", "4", "and", "7", "?"]
         .map(id)
         .into_iter())
@@ -258,7 +258,7 @@ impl ReadPolicy for Fault {
 fn rejects_faulty_policy_evidence() {
     let m = model();
     let top = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.))]),
+        config(&m, Some(numeric_cfg(0.))),
         data(&m, true),
         m.v1(),
     )

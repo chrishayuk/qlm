@@ -49,7 +49,7 @@ fn session(m: &Model) -> Session<'_> {
         unk: None,
         stages: vec![],
         spell: None,
-        top: vec![],
+        numeric: None,
     };
     let c = Composition::new(config, Default::default(), m.v1()).unwrap();
     c.session_with(m, Policy::Threshold, LIMITS.max_tokens, None)

@@ -119,15 +119,15 @@ impl Composition {
             (stages, complete)
         };
         let spell = self.spell_step.clone();
-        let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
+        let own_policy = (self.config.numeric.is_some()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;
         let mut numeric = None;
-        for c in &self.top {
+        if let Some(c) = &self.config.numeric {
             let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
             let p: Box<dyn ReadPolicy> = (read_policy.take().or_else(own))
                 .ok_or(NumericConfigError::MissingDerivationPolicy)?;
             let step = NumericStep::from_bound(
-                c.clone(),
+                Arc::new(c.clone()),
                 self.numeric_read.clone().expect("checked"),
                 spell
                     .clone()
@@ -144,7 +144,7 @@ impl Composition {
             composition: self.saved_as.clone(),
             own_policy,
             acquired_execution: self.acquired_execution(),
-            contracts: (self.top.iter())
+            contracts: (self.config.numeric.iter())
                 .flat_map(|c| &c.derive.capabilities)
                 .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
                 .collect(),
@@ -185,7 +185,7 @@ impl Composition {
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
         // Result stays as a node). The model's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
-        for c in &self.top {
+        if let Some(c) = &self.config.numeric {
             let widest = (self.data.numeric.as_ref()).map_or(0, |n| n.lexicon.frame_window);
             let nodes = (c.max_offered)
                 .unwrap_or(max_tokens.saturating_mul(numeric::kept_per_read(&c.derive, widest)));

@@ -150,7 +150,7 @@ fn composed_step(c: &mut Criterion) {
             }),
         ],
         spell: None,
-        top: vec![],
+        numeric: None,
     };
     let data = ComposeData {
         exact: Some(Arc::new(exact)),

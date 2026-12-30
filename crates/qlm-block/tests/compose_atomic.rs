@@ -39,7 +39,7 @@ fn spelled(m: &Model) -> Composition {
             },
             max_words: None,
         }),
-        top: vec![],
+        numeric: None,
     };
     let data = ComposeData {
         char_ngram: Some(Arc::new(ngram())),
@@ -73,7 +73,7 @@ fn a_push_the_base_refuses_changes_nothing() {
     let cfg = ComposeConfig {
         stages: vec![],
         spell: None,
-        top: vec![],
+        numeric: None,
         end: m.end() as u32,
         unk: None,
     };
@@ -320,7 +320,7 @@ fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<M
         unk: None,
         stages: vec![],
         spell: None,
-        top: vec![],
+        numeric: None,
     };
     let data = ComposeData {
         order: order_of(0, [(Some(0), step)]).unwrap(),

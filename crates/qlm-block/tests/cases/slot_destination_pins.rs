@@ -133,7 +133,7 @@ fn replay_retains_separate_same_word_support_after_a_single_identity_correction(
     let m = model();
     let end = m.end() as u32;
     let mut c = config(&m);
-    c.top.clear();
+    c.numeric = None;
     let StageConfig::Slots(stage) = &mut c.stages[2] else {
         unreachable!()
     };

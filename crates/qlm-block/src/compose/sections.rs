@@ -7,7 +7,7 @@
 use super::evidence::evidence_config;
 use super::{
     ComposeConfig, ComposeData, Composition, Entry, ExactMixConfig, PlacedStep, SlotData,
-    SlotStageConfig, SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
+    SlotStageConfig, SpellStageConfig, StageConfig, StepOperator,
 };
 use crate::lexical::Lexicon;
 use crate::mix::{ExactMix, MaskTerm};
@@ -100,7 +100,7 @@ impl Composition {
             }
         };
         let mut cfg_spell = None;
-        let mut top = Vec::new();
+        let mut read = None;
         let mut exact = exact;
         let mut numeric = numeric;
         for st in &composition {
@@ -223,7 +223,7 @@ impl Composition {
                         data.scorer = Some(Arc::new(s));
                     }
                     data.numeric = Some(n.data);
-                    top.push(TopStageConfig::Numeric(n.config));
+                    read = Some(n.config);
                 }
             }
         }
@@ -300,7 +300,7 @@ impl Composition {
                 .map(|s| s.vocab.unk),
             stages,
             spell: cfg_spell,
-            top,
+            numeric: read,
         };
         let graph_calls = graph_calls
             .map(|body| {
@@ -386,8 +386,7 @@ impl Composition {
             });
             s.composition.push(CompositionStage::Spell);
         }
-        for t in &c.top {
-            let TopStageConfig::Numeric(nc) = t;
+        if let Some(nc) = &c.numeric {
             let words = d.words.as_ref().expect("checked by new");
             let want = vocab.iter().chain(std::iter::once(&nc.end_word));
             if !words.iter().eq(want) {

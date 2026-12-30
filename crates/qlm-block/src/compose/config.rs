@@ -80,27 +80,13 @@ pub struct SpellStageConfig {
     pub max_words: Option<usize>,
 }
 
-/// One stage above the open vocabulary, in stack order.
-#[derive(Clone, Debug, PartialEq)]
-pub enum TopStageConfig {
-    Numeric(NumericReadConfig),
-}
-
-impl TopStageConfig {
-    pub fn kind(&self) -> &'static str {
-        match self {
-            TopStageConfig::Numeric(_) => "numeric_read",
-        }
-    }
-}
-
 /// Refusals of the unknown token's declaration: it is named exactly when the open vocabulary is.
 pub const UNK_WITHOUT_SPELL: &str =
     "an unknown token without an open vocabulary (spell): nothing spells it";
 pub const UNK_WITHOUT_SPELL_MISSING: &str = "an open vocabulary (spell) without its unknown token";
 
-/// The whole composition: base model → stages (in order) → open vocabulary (optional) → stages
-/// above it (in order).
+/// The whole composition: base model → stages (in order) → open vocabulary (optional) → the
+/// numeric read (optional).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposeConfig {
     /// The segment end token of the base vocabulary (END).
@@ -110,8 +96,8 @@ pub struct ComposeConfig {
     pub unk: Option<u32>,
     pub stages: Vec<StageConfig>,
     pub spell: Option<SpellStageConfig>,
-    /// Stages above the open vocabulary (they need it).
-    pub top: Vec<TopStageConfig>,
+    /// The numeric read, above the open vocabulary (it needs it).
+    pub numeric: Option<NumericReadConfig>,
 }
 
 impl ComposeConfig {
@@ -126,16 +112,13 @@ impl ComposeConfig {
             (Some(_), None) => return Err(UNK_WITHOUT_SPELL.into()),
             _ => {}
         }
-        if !self.top.is_empty() && self.spell.is_none() {
+        if self.numeric.is_some() && self.spell.is_none() {
             return Err("stages above the open vocabulary need it".into());
         }
-        for t in &self.top {
-            match t {
-                TopStageConfig::Numeric(c) => c.check()?,
-            }
+        if let Some(c) = &self.numeric {
+            c.check()?;
         }
         let mut kinds: Vec<&str> = self.stages.iter().map(|s| s.kind()).collect();
-        kinds.extend(self.top.iter().map(|t| t.kind()));
         kinds.sort_unstable();
         if kinds.windows(2).any(|w| w[0] == w[1]) {
             return Err("at most one stage of each kind".into());
