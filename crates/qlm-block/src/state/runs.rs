@@ -162,39 +162,12 @@ struct Row {
 /// A bounded snapshot. The returned source path retains each distinct
 /// occurrence, including those sharing a lexical form or a vocabulary row.
 pub struct Runs<'g> {
-    graph: &'g Graph,
     row: Row,
-    stored: bool,
     depth: usize,
+    /// The snapshot borrows its graph, so an edit cannot invalidate a live handle.
+    graph: std::marker::PhantomData<&'g Graph>,
 }
 impl Runs<'_> {
-    /// True when every requested span was read from the materialised relation.
-    pub fn stored(&self) -> bool {
-        self.stored
-    }
-    /// The last occurrence before the pending gap.
-    pub fn anchor(&self) -> Option<NodeId> {
-        self.row.order.last().map(|o| o.token)
-    }
-    /// Resolve a particular follower without reducing by form.
-    pub fn witness(&self, token: NodeId) -> Option<Span> {
-        self.row
-            .order
-            .iter()
-            .position(|w| w.token == token)
-            .and_then(|i| self.at(i))
-            .map(|(_, s)| s)
-    }
-
-    /// The snapshot borrows its graph so an edit cannot invalidate a live handle.
-    pub fn provenance(&self, place: usize) -> Option<&crate::state::Provenance> {
-        self.graph.provenance(self.row.order.get(place)?.token)
-    }
-    /// The revision of the borrowed graph, including unrelated changes.
-    /// It does not identify when the projection was materialised.
-    pub fn revision(&self) -> u64 {
-        self.graph.mutation_revision()
-    }
     pub fn at(&self, place: usize) -> Option<(NodeId, Span)> {
         let span = self.row.spans.get(place)?;
         Some((self.row.order[place].token, span.clipped(self.depth)))
@@ -228,10 +201,9 @@ impl<'g> Path<'g> {
             row.spans.resize(n, Span::default());
         }
         Ok(Runs {
-            graph: self.graph,
             row,
             depth,
-            stored,
+            graph: std::marker::PhantomData,
         })
     }
 }
@@ -424,9 +396,8 @@ mod tests {
         assert!(g.prepare_runs("form", d).unwrap());
         let copy = g.clone();
         let runs = copy.occurrences("form", 3, 1).unwrap().runs(2).unwrap();
-        assert!(runs.stored());
-        assert_eq!(runs.witness(0), Some(Span::default()));
-        assert_eq!(runs.anchor(), Some(0));
+        assert_eq!(runs.at(0), Some((0, Span::default())));
+        assert_eq!(runs.sources().len(), 1);
         assert!(matches!(g.occurrences("form", 3, 0), Err(Error::Limit)));
         assert!(matches!(
             g.occurrences("form", 0, 1),

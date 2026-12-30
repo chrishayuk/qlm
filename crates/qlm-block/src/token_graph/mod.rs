@@ -11,7 +11,6 @@
 //!
 //! - **Token nodes.** One per token taken, in order ([`Graph::add`]: the token index, with its
 //!   statistical features). Each carries
-//!   - the exact attribute [`POSITION`]: its position in its sentence (0-based);
 //!   - the dense row [`KEY`] (width q1): the token's addressing vector, the representation the
 //!     block's attention reads as query and key (`eq1`, [`crate::Addressing::vector`]);
 //!   - the dense row [`VALUE`] (width d): the token's row of the value table
@@ -74,8 +73,6 @@ pub const KEY: &str = "block.address";
 /// The dense type of the value rows the primary read sums: the model's value table
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
 pub const VALUE: &str = "block.value";
-/// The exact attribute holding a token node's position in its sentence.
-pub const POSITION: &str = "block.position";
 
 /// The dense types a token graph writes on each of its nodes, with the table each row comes
 /// from (the addressing row, then the value rows).
@@ -89,7 +86,6 @@ struct RowTypes {
 pub struct TokenGraph {
     graph: SharedGraph,
     rows: RowTypes,
-    position: TypeId,
     /// Values per node ([`row_width`]).
     width: usize,
     max_tokens: usize,
@@ -184,20 +180,17 @@ impl TokenGraph {
         max_tokens: usize,
         width: usize,
     ) -> Result<Self, StateError> {
-        let (rows, position) = {
+        let rows = {
             let mut g = graph.borrow_mut();
             let d = m.d();
-            let rows = RowTypes {
+            RowTypes {
                 key: g.declare_dense(KEY, m.address.q1)?,
                 value: g.declare_dense(VALUE, d)?,
-            };
-            let position = g.types.try_id(POSITION);
-            (rows, position.ok_or(StateError::Budget("type names"))?)
+            }
         };
         let mut tg = TokenGraph {
             graph,
             rows,
-            position,
             width,
             max_tokens,
             tokens: 0,
@@ -231,10 +224,6 @@ impl TokenGraph {
     /// The dense type of the primary read's value rows ([`VALUE`]).
     pub fn value(&self) -> TypeId {
         self.rows.value
-    }
-    /// The position attribute's type ([`POSITION`]).
-    pub fn position_type(&self) -> TypeId {
-        self.position
     }
     /// The current sentence's node.
     pub fn sentence(&self) -> NodeId {
@@ -291,19 +280,6 @@ impl TokenGraph {
         }
     }
 
-    /// The sentence position of a node addressed by [`BlockAttention`] in the current sentence:
-    /// a token node's position, or [`crate::START_NODE`] for the sentence node.
-    pub fn position_of(&self, g: &Graph, n: NodeId) -> usize {
-        if n == self.sentence {
-            return crate::START_NODE;
-        }
-        g.sentence_order(self.sentence)
-            .expect("valid sentence")
-            .iter()
-            .position(|&t| t == n)
-            .expect("addressed sentence member")
-    }
-
     /// Resolve the route against the very same membership and order as attention.
     pub fn positions_of(&self, g: &Graph, nodes: impl Iterator<Item = NodeId>) -> Vec<usize> {
         let order = self.order(g).expect("valid sentence");
@@ -333,16 +309,6 @@ impl TokenGraph {
     /// seen set ([`crate::mix::seen_tokens`]); an id outside `0..n` is left out.
     pub fn seen(&self, n: usize) -> Vec<bool> {
         crate::mix::seen_tokens(&self.graph.borrow(), n).0
-    }
-
-    /// The last `k` tokens on the graph (every sentence's, END included), most recent first; fewer if there are
-    /// fewer.
-    pub fn last_tokens(&self, k: usize) -> Vec<usize> {
-        let g = self.graph.borrow();
-        let toks = g.token_sequence().expect("valid document sequence");
-        (toks.iter().rev().take(k))
-            .map(|&n| g.token(n).expect("a token node") as usize)
-            .collect()
     }
 
     pub fn sentence_tokens(&self) -> Vec<usize> {
@@ -441,8 +407,7 @@ impl TokenGraph {
         Ok(n)
     }
 
-    /// Writes token `tok` as the next Token node of the current sentence, with its position and
-    /// its rows. Refused (nothing written) beyond the token or dense budgets, or inside an open
+    /// Writes token `tok` as the next Token node of the current sentence, with its rows. Refused (nothing written) beyond the token or dense budgets, or inside an open
     /// region.
     pub fn push(&mut self, m: &Model, tok: usize) -> Result<NodeId, StateError> {
         Ok(self.append(m, tok)?.without_text())
@@ -450,7 +415,7 @@ impl TokenGraph {
 
     pub(crate) fn append(&mut self, m: &Model, tok: usize) -> Result<Appended, StateError> {
         self.check_token()?;
-        let node = push(&self.graph, tok, Some((self.sentence, self.len)), |g, n| {
+        let node = push(&self.graph, tok, Some(self.sentence), |g, n| {
             self.write_rows(g, m, n, tok)
         });
         self.len += 1;
@@ -518,7 +483,7 @@ impl Appended {
 pub(crate) fn push(
     graph: &SharedGraph,
     tok: usize,
-    membership: Option<(NodeId, usize)>,
+    sentence: Option<NodeId>,
     rows: impl FnOnce(&mut Graph, NodeId),
 ) -> Appended {
     let mut g = graph.borrow_mut();
@@ -526,7 +491,7 @@ pub(crate) fn push(
     g.add(tok as Token);
     let node = g.current().expect("just added");
     rows(&mut g, node);
-    crate::cycle::write_sequence(&mut g, node, previous, membership)
+    crate::cycle::write_sequence(&mut g, node, previous, sentence)
         .expect("preflighted sequence writes");
     Appended {
         graph: graph.clone(),

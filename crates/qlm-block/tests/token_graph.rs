@@ -13,7 +13,7 @@ use common::array_reader::{candidates, scores, ArrayReader};
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::reads::Address;
 use qlm_block::state::{NodeKind, StateError};
-use qlm_block::token_graph::{KEY, POSITION};
+use qlm_block::token_graph::KEY;
 use qlm_block::*;
 
 fn bits(x: &[f64]) -> Vec<u64> {
@@ -110,7 +110,7 @@ fn matched(m: &Model) -> Policy {
 }
 
 #[test]
-fn token_nodes_carry_their_positions_and_rows() {
+fn token_nodes_carry_their_rows_and_sentences_their_order() {
     let m = bench_data::model(Sizes::SMALL, false, 3);
     let seq = bench_data::sentence(6, m.v, 2);
     let mut tg = TokenGraph::new(&m, 32).unwrap();
@@ -123,7 +123,6 @@ fn token_nodes_carry_their_positions_and_rows() {
     let g = tg.graph();
     let g = g.borrow();
     let key = g.types.get(KEY).unwrap();
-    let pos = g.types.get(POSITION).unwrap();
     assert_eq!(key, tg.key());
     assert_eq!(g.token_nodes().len(), seq.len() + 1);
     check_unresolved(&g, seq.len() + 1);
@@ -132,15 +131,14 @@ fn token_nodes_carry_their_positions_and_rows() {
         assert_eq!(g.dense(n, key).unwrap(), m.address.vector(m.start()));
     }
     for (i, &n) in g.token_nodes().iter().enumerate() {
-        let (tok, p) = if i < seq.len() {
-            (seq[i], i)
-        } else {
-            (seq[0], 0)
+        let (tok, sentence, p) = match i < seq.len() {
+            true => (seq[i], s0, i),
+            false => (seq[0], s1, 0),
         };
         assert_eq!(g.kind(n), Some(NodeKind::Token));
         assert_eq!(g.token(n), Some(tok as i64));
         assert_eq!(g.dense(n, key).unwrap(), m.address.vector(tok));
-        assert_eq!(g.attr(n, pos), Some(&qlm_alu::Value::int(p as u64)));
+        assert_eq!(g.sentence_order(sentence).unwrap()[p], n);
     }
     assert_eq!(tg.len(), 1);
     assert_eq!(tg.query(), *g.token_nodes().last().unwrap());
@@ -217,8 +215,13 @@ fn the_address_scores_equal_the_array_addressing() {
                 );
                 // with the configured candidates: the array reader's, node for node
                 let at = m.graph_attention(&tg, &m.relevance, m.attention.candidates);
+                let order = g.sentence_order(tg.sentence()).unwrap();
+                let position = |n| match n == tg.sentence() {
+                    true => qlm_block::START_NODE,
+                    false => order.iter().position(|&t| t == n).unwrap(),
+                };
                 let got: Vec<(usize, u64)> = (at.scored(&g, from).unwrap().iter())
-                    .map(|&(n, s)| (tg.position_of(&g, n), s.to_bits()))
+                    .map(|&(n, s)| (position(n), s.to_bits()))
                     .collect();
                 let want: Vec<(usize, u64)> = (candidates(&m, &seq, t).iter())
                     .map(|&(n, s)| (n, s.to_bits()))

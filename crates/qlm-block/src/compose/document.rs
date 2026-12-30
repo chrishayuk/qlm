@@ -18,9 +18,8 @@ pub struct Document {
     writes_tokens: bool,
     /// The Token nodes the document has accepted (each push must find, or make, exactly one more).
     accepted: usize,
-    /// For a document that writes its own Tokens and was asked to keep sentences: the open
-    /// sentence and how many Tokens it holds.
-    sentence: Option<(crate::state::NodeId, usize)>,
+    /// For a document that writes its own Tokens and was asked to keep sentences: the open one.
+    sentence: Option<crate::state::NodeId>,
     graph: SharedGraph,
 }
 
@@ -53,7 +52,7 @@ impl Document {
         let sentence =
             crate::cycle::begin_sentence(&mut self.graph.borrow_mut(), "compose.sentence")
                 .map_err(|e| format!("{e:?}"))?;
-        self.sentence = Some((sentence, 0));
+        self.sentence = Some(sentence);
         Ok(())
     }
     /// An empty document over the working graph `graph`, whose Token nodes are the document's
@@ -141,9 +140,6 @@ impl Document {
             drop(g);
             crate::token_graph::push(&self.graph, tok as usize, self.sentence, |_, _| {})
                 .without_text();
-            if let Some((_, len)) = &mut self.sentence {
-                *len += 1;
-            }
         }
         {
             let g = self.graph.borrow();
