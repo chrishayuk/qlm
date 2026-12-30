@@ -1,7 +1,7 @@
 //! What every test here needs: a record of where a model comes from, a store with one revision, and edits of it.
 pub use super::common::reopened::{provenance, Dir};
 use knotrail::{
-    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store, Value},
+    ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, Value},
     Id, Pin,
 };
 use qlm_block::{
@@ -70,6 +70,17 @@ pub fn repoint(s: &Revision<'_>, owner: Id, role: &str, place: usize, to: Id) ->
         target: to,
         port: found.port,
         weight: found.weight,
+        body: Body::new(role, ORIGIN, &properties).unwrap(),
+    })
+}
+/// The edit that makes this use one of another role, to the same node.
+pub fn renamed(edge: &Outgoing<'_>, role: &str) -> Edit {
+    let properties: Vec<_> = edge.record.properties().collect();
+    Edit::ReplaceEdge(EdgeDecl {
+        id: edge.id,
+        target: edge.target,
+        port: edge.port,
+        weight: edge.weight,
         body: Body::new(role, ORIGIN, &properties).unwrap(),
     })
 }

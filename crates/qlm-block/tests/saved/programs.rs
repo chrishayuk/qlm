@@ -1,6 +1,7 @@
 //! Acquired programs, their address and contracts, and the graph calls that run them.
 use super::{
     common::joined,
+    library::{address, contracts, library},
     small::{model, words},
     tools::{edited, open, revision, stored, with_property, Whole, MOST_WORDS},
 };
@@ -12,7 +13,7 @@ use qlm_block::{
     ModelLibrary, Policy, Sections, TextLayer,
 };
 use serde_json::json;
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 /// The small model whose answers come from graph calls.
 pub fn joined() -> Whole {
@@ -99,89 +100,78 @@ fn a_program_that_changed_under_its_name_is_refused() {
     assert!(open(&store, at).is_ok());
 }
 
-fn library() -> (
-    ModelLibrary,
-    qlm_program::capability::Id,
-    qlm_program::capability::Id,
-) {
-    use qlm_program::template::{Kind, Ref, Template, TemplateStep};
-    use qlm_synth::compose::{from_template, json::provenance_json, CallBounds, Case, VerifyPlan};
-    let add = qlm_program::capability::json::operation_from_json(&json!({
-        "frame": {"data": 4, "constants": [0, 1]},
-        "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
-        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
-                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}}))
-    .unwrap();
-    let mut all = qlm_program::capability::Library::new();
-    let add = all.insert(&add).unwrap();
-    let step = TemplateStep {
-        kind: Kind::Invoke,
-        op: add,
-        operands: vec![Ref::Input(0), Ref::Constant(0)],
-    };
-    let int = qlm_alu::Value::int;
-    let case = |n: i64| Case {
-        inputs: vec![int(n)],
-        output: int(n + 1),
-    };
-    let plan = VerifyPlan {
-        cases: (0..6).map(case).collect(),
-        domain: "integers 0..=5".into(),
-    };
-    let alu = qlm_alu::Alu::new(qlm_alu::Limits::bounded(64, 128));
-    let bounds = CallBounds {
-        work: 1000,
-        store_bits: 1 << 12,
-    };
-    let mut meter = qlm_synth::budget::Meter::new(u64::MAX, 1 << 20);
-    let p = from_template(
-        &Template { steps: vec![step] },
-        &[int(1)],
-        &mut all,
-        &plan,
-        &alu,
-        bounds,
-        &mut meter,
-    )
-    .unwrap();
-    let records = BTreeMap::from([(p.id, provenance_json(&p.provenance))]);
-    (
-        ModelLibrary::new(all)
-            .unwrap()
-            .with_provenance(records)
-            .unwrap(),
-        add,
-        p.id,
-    )
-}
 #[test]
 fn promoted_programs_their_address_and_their_contracts_come_back() {
-    use qlm_block::capability_address::{fit_capability_address, CapabilityRecord};
     let (library, add, promoted) = library();
-    let contract = json!({"format": "execution-contract/1", "program": add.to_string(),
-        "inputs": [{"type": "integer", "min": "0", "max": "9"}, {"type": "integer", "min": "0", "max": "9"}],
-        "outputs": ["integer"], "calls": {},
-        "limits": {"total_steps": "4096", "result_bits": "64", "work_bits": "256", "store_bits": "4096"}});
-    let id = qlm_program::contract::json::contract(&contract, 64)
-        .unwrap()
-        .id()
-        .to_string();
-    let contracts = json!({"version": 1, "policy": "execution-qualification/1",
-        "top": {add.to_string(): id.clone()}, "contracts": {id: contract}, "evidence": {}});
-    let contracts =
-        qlm_block::execution_contracts::ExecutionContracts::from_json(&contracts, &library)
-            .unwrap();
-    let records = [CapabilityRecord {
-        features: vec!["n:1".into()],
-        capability: promoted,
-    }];
-    let address = fit_capability_address(&records, 0.5, &["inputs.count".to_string()]).unwrap();
+    let record = library.provenance(promoted).unwrap().clone();
+    assert_eq!(record["mode"], "acquired");
+    assert_eq!(record["composed_from"], json!([add.to_string()]));
+    assert!(record["template"].is_string() && record["constants"].is_string());
+    assert_eq!(record["verification"]["cases"], 6);
     let was = Sections {
         capabilities: Some(library),
-        capability_address: Some(address),
-        execution_contracts: Some(contracts),
+        capability_address: Some(address()),
+        execution_contracts: Some(contracts()),
         ..Sections::default()
     };
     let (store, at) = stored(&model(), &was, &words());
-    assert!(open(&store, at).unwrap().sections == was);
+    let back = open(&store, at).unwrap().sections;
+    assert!(back == was);
+    let library = back.capabilities.unwrap();
+    assert_eq!(library.provenance(promoted), Some(&record));
+    let found = back.capability_address.unwrap();
+    assert_eq!(found.content_id(), address().content_id());
+}
+#[test]
+fn programs_without_a_record_of_their_promotion_come_back_without_one() {
+    let was = Sections {
+        capabilities: Some(ModelLibrary::new(library().0.library().clone()).unwrap()),
+        ..Sections::default()
+    };
+    let (store, at) = stored(&model(), &was, &words());
+    let back = open(&store, at).unwrap().sections;
+    assert!(back.capabilities.unwrap().provenances().is_empty());
+    assert!(back.capability_address.is_none());
+}
+#[test]
+fn program_provenance_is_bound_to_program_and_claim() {
+    use qlm_synth::compose::{from_program, Acquisition, CallBounds, Case, VerifyPlan};
+    let (all, id, _) = library();
+    let mut lib = all.library().clone();
+    let op = lib.get(id).unwrap();
+    let src = Acquisition {
+        request: id,
+        search: "term".into(),
+        steps: 1,
+        max_steps: 10,
+        claim: "small integers".into(),
+    };
+    let plan = VerifyPlan {
+        domain: "positive".into(),
+        cases: vec![Case {
+            inputs: vec![qlm_alu::Value::int(1), qlm_alu::Value::int(2)],
+            output: qlm_alu::Value::int(3),
+        }],
+    };
+    let result = from_program(
+        &op,
+        &src,
+        &mut lib,
+        &plan,
+        &qlm_alu::Alu::new(qlm_alu::Limits::bounded(64, 128)),
+        CallBounds {
+            work: 20,
+            store_bits: 10000,
+        },
+        &mut qlm_synth::budget::Meter::new(0, 100),
+    )
+    .unwrap();
+    let mut record = result.provenance;
+    let model = ModelLibrary::new(lib)
+        .unwrap()
+        .with_provenance([(id, record.clone())].into())
+        .unwrap();
+    assert_eq!(model.provenance(id), Some(&record));
+    record["acquisition"]["claim"] = json!("other");
+    assert!(model.with_provenance([(id, record)].into()).is_err());
 }
