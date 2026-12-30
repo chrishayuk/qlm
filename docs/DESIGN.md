@@ -61,7 +61,7 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 | crate | responsibility | status |
 |---|---|---|
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `SavedModel` | implemented |
 | `qlm-alu` | exact values (including `Value::Ref(NodeId)`) and operations | implemented, parity-tested |
 | `qlm-program` | bounded memory (`store`) and steps (`step`), program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
@@ -243,7 +243,7 @@ against `top_k_full_sort` on random, heavily tied and filtered inputs.
 evaluation sums and slot sweeps.
 
 **Composition, a design for later (not implemented).** *Partly superseded:* further heads exist (`heads`,
-checkpoint feature `heads/1`, with contextual values `context-value/1`); blocks of heads do not. The interfaces still
+with contextual values); blocks of heads do not. The interfaces still
 assume one addressing operation and one transformation. Multiple heads and blocks need:
 - a `Head` as (addressing vectors, relevance, routing rule, budget);
 - a block as a list of heads, a read combiner (concatenation or a sum, its own block of the
@@ -262,8 +262,7 @@ None of this is built until an experiment asks for heads or depth.
 
 ## Representations as first-class, replaceable tables (a design; not implemented)
 
-*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`, checkpoint feature
-`values/1`), as do the further heads' own value tables; the general named-table binding below does not.
+*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`), as do the further heads' own value tables; the general named-table binding below does not.
 
 **The motivation:**
 - the block reads the same static embedding for addressing, reading and transforming;

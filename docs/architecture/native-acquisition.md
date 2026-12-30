@@ -65,7 +65,9 @@ Repeat after reload and replay. Count missing constructions and exhausted runs i
 Report ordinary held-out perplexity and cost alongside these pairs. A numeric success or
 a hand-built relationship alone leaves this test open.
 
-## What actually exists
+## What existed on 19 December 2026
+
+Checkpoints and format 3 are gone since; [a model is saved](persistence.md) as a revision of a Knotrail graph.
 
 * The Rust CLI in `qlm-cli/src/main.rs` runs block, story and composed requests.
   `qlm-synth/src/bin/qlm-synth.rs` accepts acquisition requests and merges libraries.
