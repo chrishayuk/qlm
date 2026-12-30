@@ -18,7 +18,7 @@
 //! **Status, asking and saying** (three separate facts):
 //! - status is the selector's choice alone: a Result with `status/committed` was accepted into the computational
 //!   state (with every Result it consumed), one with `rejected` (the cycle's existing mark, [`crate::cycle::REJECTED`]) was refused and is still on the graph, one
-//!   with neither is a candidate. [`crate::cycle::selection::commit`] and [`reject_result`] are the only writers;
+//!   with neither is a candidate. [`crate::cycle::selection::commit`] writes the first and the cycle, for a step that its goal test refused, the second;
 //! - `asked` runs from what motivated a Result (a Goal here) to the Result the selector chose for it;
 //! - saying is written by emission ([`said_writes`], applied by [`crate::cycle::apply_writes`]): the said Token carries the exact value said, `responds_to`
 //!   the Goal, and `expresses` every Result on the graph known to have produced that value. Saying never changes a
@@ -286,17 +286,6 @@ pub fn result_writes(
         weight: 1.0,
     }));
     w
-}
-
-/// Marks Result `n` rejected. Refused for a committed Result: a selector's acceptance is not withdrawn here.
-pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
-    if g.kind(n) != Some(NodeKind::Result) {
-        return Err(StateError::Malformed("only a Result has a status"));
-    }
-    if g.attr(n, t.committed) == Some(&Value::Bool(true)) {
-        return Err(StateError::Malformed("a committed Result is not rejected"));
-    }
-    g.set_attr(n, t.rejected, Value::Bool(true))
 }
 
 /// The status of Result `n`: (committed, rejected). Neither: a candidate.

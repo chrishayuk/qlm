@@ -117,10 +117,6 @@ impl Completeness {
         cuts.push(cut);
         *self = Completeness::from_cuts(cuts);
     }
-
-    pub fn is_complete(&self) -> bool {
-        *self == Completeness::Complete
-    }
 }
 
 impl CutBy {

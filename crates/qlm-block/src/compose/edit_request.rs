@@ -57,7 +57,7 @@ pub struct RepointWork {
 pub enum GraphEditRequest {
     /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
     TokenSet { node: NodeId, token: u32 },
-    /// Mention `mention` takes value `value` (a number) ([`super::graph_edit::set_mention_value`]).
+    /// Mention `mention` takes value `value` (a number).
     MentionValue { mention: NodeId, value: Value },
     /// Mention `mention` is identified with `to` alone ([`super::graph_edit::repoint`]): a quantity mention with an earlier held Result,
     /// a slot mention (a Token identified with Entities) with an Entity.

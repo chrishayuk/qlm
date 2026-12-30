@@ -58,7 +58,7 @@ as an AddressTable node.
     relations), index-free and value-free; the family list is data, recorded in the table;
   - *scorer*: `CapabilityAddress`, counted P(capability | features) (naive Bayes, add-α smoothing given explicitly;
     class A), fitted by `fit_capability_address(records, smoothing, families)` from records of successful
-    derivations (`records_from_chain` over the cycle's Accepted chains, or `records_from_steps` over supplied
+    derivations (`records_from_steps`, over the cycle's Accepted chains or over supplied
     traces). Deterministic and content-addressed (`content_id`, a checked JSON form with its id);
   - *selection*: the scores enter `InvokeTransform` (`cycle_scorer`), which keeps the `top_caps` best and weights the
     candidates; `CapabilityNodes` is the same scorer as an `Address`.

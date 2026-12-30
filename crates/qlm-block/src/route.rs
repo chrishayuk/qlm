@@ -81,22 +81,6 @@ pub(crate) fn validate_route(t: usize, row: &Route) -> Result<(), String> {
     Ok(())
 }
 
-/// The fitting rule: the top `top` earlier nodes with s > 0, weights s / (Σ s + 1), in rank order.
-pub fn threshold_route(scores: &[f64], top: usize) -> Route {
-    let js = top_k(scores, top, |_, s| s > 0.0);
-    let mut z = 0.0;
-    for &j in &js {
-        z += scores[j];
-    }
-    z += 1.0;
-    js.into_iter()
-        .map(|j| Slot {
-            node: j,
-            weight: scores[j] / z,
-        })
-        .collect()
-}
-
 /// Fill a template's slots (its count and weights, in order) with the top-ranked nodes.
 pub fn matched_route(template: &Route, rank: &[f64]) -> Route {
     top_k(rank, template.len(), |_, _| true)

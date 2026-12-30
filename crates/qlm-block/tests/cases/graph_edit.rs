@@ -441,7 +441,7 @@ fn an_edited_session_makes_no_fitting_rows() {
     assert!(e.to_string().contains("graph edits"), "{e}");
 }
 
-/// The mention edits' records, byte for byte what `ComposedSession::set_mention_value` and `repoint_mention` wrote
+/// The mention edits' records, byte for byte what the first forms of these edits wrote
 /// before they moved onto `apply_graph_edit` (captured from those methods on 16 Dec 2026, on this fixture;
 /// the mentions' node ids are after the lexical forms, which the graph has held since).
 #[test]

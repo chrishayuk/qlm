@@ -229,8 +229,17 @@ fn steps(lib: &ModelLibrary, programs: &[Program], train: bool) -> Vec<Step> {
             for c in &chains {
                 let rs = |f: &[String]| {
                     let (g, t) = (&task.g, &task.t.quantity);
-                    records_from_chain(g, t, f, c, &task.inputs, &task.consts, Some(task.goal))
-                        .unwrap()
+                    records_from_steps(
+                        g,
+                        t,
+                        f,
+                        &c.template.steps,
+                        &c.results,
+                        &task.inputs,
+                        &task.consts,
+                        Some(task.goal),
+                    )
+                    .unwrap()
                 };
                 for (a, b) in rs(&all).into_iter().zip(rs(&inputs_only)) {
                     assert_eq!(a.capability, b.capability);
