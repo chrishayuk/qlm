@@ -21,7 +21,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # a small model fitted and saved on Linux, which the wheel of every system has to open
+  model:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Fit and save a small model
+        run: |
+          cargo build --release --locked -p qlm-cli
+          python python/tests/native_fixture.py "$RUNNER_TEMP/small"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: small-model
+          path: ${{ runner.temp }}/small/model*
+          if-no-files-found: error
+
   wheel:
+    needs: model
     strategy:
       fail-fast: false
       matrix:
@@ -42,12 +61,16 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --locked -o dist -m crates/qlm-python/Cargo.toml
           manylinux: auto
-      # the model of the smoke test: fitted and saved on this system by this revision's own command
-      - name: Fit and save a small model
-        shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          name: small-model
+          path: ${{ runner.temp }}/linux
+      # Saving on Windows waits for Knotrail (DB-101)
+      - name: Fit and save the same model on this system
+        if: runner.os != 'Windows'
         run: |
           cargo build --release --locked -p qlm-cli
-          QLM_BIN="target/release/qlm${{ runner.os == 'Windows' && '.exe' || '' }}" python python/tests/native_fixture.py "$RUNNER_TEMP/small"
+          python python/tests/native_fixture.py "$RUNNER_TEMP/here"
       - name: Clean install and smoke test (3.11 and 3.13)
         shell: bash
         run: |
@@ -59,11 +82,16 @@ jobs:
           import qlm
           import importlib.metadata as md
           assert md.version('qlm-engine') == qlm.__version__, md.version('qlm-engine')
-          m = qlm.load('small/model')
-          p = dict(m.predict('the dog wanted to play with the cat , so the dog ran to the', top=3))
-          assert round(p['park'] * 100, 2) == 46.38, p
+          import os
+          places = [p for p in ('linux/model', 'here/model') if os.path.exists(p)]
+          assert len(places) == (1 if os.name == 'nt' else 2), places
+          for place in places:
+              m = qlm.load(place)
+              p = dict(m.predict('the dog wanted to play with the cat , so the dog ran to the', top=3))
+              assert round(p['park'] * 100, 2) == 46.38, (place, p)
+              print(place, m, p)
           assert qlm.__version__ == '${GITHUB_REF_NAME#v}' or not '${{ github.ref }}'.startswith('refs/tags/'), qlm.__version__
-          print(qlm.__version__, m, p)")
+          print(qlm.__version__)")
           done
       - uses: actions/upload-artifact@v4
         with:
