@@ -1057,7 +1057,6 @@ fn span_versions_survive_saving_and_keep_prior_edges() {
         unreachable!()
     };
     stage.rules.max_versions = 2;
-    assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
     let saved = reopen(&c, &m);
     let mut bad = saved.sections.clone();
@@ -1172,18 +1171,6 @@ fn span_versions_budget_is_part_of_the_operator_and_must_be_declared() {
     assert_ne!(one, step(stage).unwrap().content());
     stage.rules.max_versions = 0;
     assert!(step(stage).is_err());
-    assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
-    // a slot stage that does not declare its budget is refused, naming the declaration (no default)
-    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
-        unreachable!()
-    };
-    stage.rules.max_versions = 2;
-    let mut j = cfg.to_json();
-    for st in j["stages"].as_array_mut().unwrap() {
-        st.as_object_mut().unwrap().remove("max_versions");
-    }
-    let e = ComposeConfig::from_json(&j).unwrap_err().to_string();
-    assert!(e.contains(qlm_block::compose::MISSING_MAX_VERSIONS), "{e}");
 }
 
 #[test]

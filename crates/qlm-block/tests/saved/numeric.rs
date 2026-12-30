@@ -1,10 +1,12 @@
 //! The numeric read's typed settings, the programs it offers and its address table.
 use super::{
+    sections::made::numeric_read,
     small::{model, words},
     tools::{open, provenance, stored},
 };
 use qlm_block::{
-    compose::{AddressTable, EndPrior, NumericData, NumericReadConfig},
+    compose::{numeric_read_max_work, AddressTable, EndPrior, NumericData},
+    quantity::Domain,
     saved::{self, Parts},
     sections::{CompositionStage, NumericSection, SpellSection},
     CharNgram, CountedGate, GateParams, ModelLibrary, QuantityLexicon, Sections, SpellParams,
@@ -67,17 +69,14 @@ fn words_and_end() -> usize {
 }
 pub fn sections(offer: bool, address: bool) -> Sections {
     let (library, add) = library();
-    let mut config = json!({
-        "kind": "numeric_read", "ops": ["ADD", "SUB"], "depth": 2, "beam": 20,
-        "max_abs": "1/3", "bound_from": 2, "result_bits": 4096, "work_bits": 65536,
-        "said_max_abs": "1000000000", "said_max_places": 0, "min_lam": "0.1", "post_n": "8716.0",
-        "sign": "-", "prefixes": ["$"], "group_sep": ",", "group_len": 3, "decimal_sep": null,
-        "question_delimiters": [".", "?"], "question_mark": "?",
-        "value_key": {"question_words": 2, "empty_as_none": false},
-        "bool_key": {"question_words": 1, "empty_as_none": true}, "end_word": "\n"});
+    let mut config = numeric_read();
+    config.derive.max_abs = Some("1/3".parse().unwrap());
+    config.tokens.decimal_sep = None;
     if offer {
-        config["capabilities"] = json!([{"id": add.to_string(), "name": "plus", "domain": "any", "work": 500, "store_bits": 4096}]);
-        config["max_offered"] = json!(7);
+        let plus = library.invocable(add, "plus", Domain::Any, 500, 4096);
+        config.derive.capabilities = vec![plus.unwrap()];
+        config.derive.max_work = numeric_read_max_work(&config.derive).unwrap();
+        config.max_offered = Some(7);
     }
     let families = ["R", "Q", "c1"].map(String::from).to_vec();
     let bins = vec![vec![0, 1, 2], vec![0, 1, 2], vec![]];
@@ -102,7 +101,6 @@ pub fn sections(offer: bool, address: bool) -> Sections {
         boolean: None,
         address: address.then_some(table),
     };
-    let config = NumericReadConfig::from_json_with(&config, Some(&library)).unwrap();
     Sections {
         numeric: Some(NumericSection { config, data }),
         capabilities: offer.then_some(library),

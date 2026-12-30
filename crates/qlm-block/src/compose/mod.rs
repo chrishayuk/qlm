@@ -67,11 +67,11 @@ mod spell_step;
 mod steps;
 mod trace;
 
-pub use config::{identity_from_json, identity_to_json, IdentityPolicy, MISSING_IDENTITY};
+pub use config::IdentityPolicy;
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
-    SpellStageConfig, StageConfig, TopStageConfig, MISSING_MAX_VERSIONS, NONPOSITIVE_MAX_VERSIONS,
-    UNK_WITHOUT_SPELL, UNK_WITHOUT_SPELL_MISSING, VERSION,
+    SpellStageConfig, StageConfig, TopStageConfig, NONPOSITIVE_MAX_VERSIONS,
+    UNK_WITHOUT_SPELL, UNK_WITHOUT_SPELL_MISSING,
 };
 pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};

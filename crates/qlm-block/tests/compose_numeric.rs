@@ -440,32 +440,20 @@ fn an_emitted_value_has_its_trace() {
 }
 
 #[test]
-fn the_configuration_round_trips_and_is_checked() {
+fn the_configuration_is_checked() {
     let m = model();
     let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(8716.0))]);
-    let j = cfg.to_json();
-    assert_eq!(ComposeConfig::from_json(&j).unwrap(), cfg);
-    let mut bad = j.clone();
-    bad["top"][0]["ops"] = serde_json::json!(["ADD", "POW?"]);
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0].as_object_mut().unwrap().remove("sign");
-    assert!(ComposeConfig::from_json(&bad).unwrap_err().contains("sign"));
-    let mut bad = j.clone();
-    bad["top"][0]["kind"] = serde_json::json!("nope");
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0]["min_lam"] = serde_json::json!("-1");
-    assert!(ComposeConfig::from_json(&bad).is_err());
-    let mut bad = j.clone();
-    bad["top"][0]["group_sep"] = serde_json::json!(",,");
-    assert!(ComposeConfig::from_json(&bad).is_err());
+    cfg.check().unwrap();
+    let mut bad = cfg.clone();
+    let TopStageConfig::Numeric(read) = &mut bad.top[0];
+    read.min_lam = -1.0;
+    assert!(bad.check().unwrap_err().contains("min_lam"));
     let mut no_spell = cfg.clone();
     no_spell.spell = None;
-    assert!(ComposeConfig::from_json(&no_spell.to_json()).is_err());
+    assert!(no_spell.check().is_err());
     let mut two = cfg.clone();
     two.top.push(two.top[0].clone());
-    assert!(ComposeConfig::from_json(&two.to_json()).is_err());
+    assert!(two.check().is_err());
 }
 
 #[test]
@@ -1754,20 +1742,6 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         mixed.iter().all(|r| r.0 == Quantity && r.3.is_empty()),
         "a word only partly produced is not a Result"
     );
-    // a saved model's numbers are read up to MAX_DIGITS decimal digits, and refused past it
-    let mut j = numeric_cfg(0.0).to_json();
-    let digits = qlm_block::execution_contracts::MAX_DIGITS;
-    j["max_abs"] = "9".repeat(digits).into();
-    assert!(NumericReadConfig::from_json(&j).is_ok());
-    j["max_abs"] = "9".repeat(digits + 1).into();
-    assert!(NumericReadConfig::from_json(&j).is_err());
-    // a key the engine does not know is refused, never ignored
-    let n = numeric_cfg(0.0);
-    let mut bad = n.to_json();
-    bad["bind_said_result"] = true.into();
-    assert!(NumericReadConfig::from_json(&bad)
-        .unwrap_err()
-        .contains("unknown field"));
 }
 
 #[path = "dependence/score.rs"]

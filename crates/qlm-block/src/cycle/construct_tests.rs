@@ -96,21 +96,21 @@ fn an_invalid_policy_is_refused() {
                 lexical: 0.0,
                 ..ONE_PER_WORD
             },
-            keys::LEXICAL,
+            "lexical",
         ),
         (
             IdentityPolicy {
                 introduced: f64::NAN,
                 ..ONE_PER_WORD
             },
-            keys::INTRODUCED,
+            "introduced",
         ),
         (
             IdentityPolicy {
                 introduced_beside: -1.0,
                 ..ONE_PER_WORD
             },
-            keys::INTRODUCED_BESIDE,
+            "introduced_beside",
         ),
     ];
     for (p, name) in bad {

@@ -250,6 +250,54 @@ pub fn all(reverse: bool) -> Sections {
     }
 }
 
+/// The settings of a numeric read, two operations deep.
+pub fn numeric_read() -> compose::NumericReadConfig {
+    let most: qlm_alu::Value = "1000000000".parse().unwrap();
+    let mut derive = quantity::DeriveConfig {
+        ops: vec![qlm_alu::AluOp::Add, qlm_alu::AluOp::Sub],
+        depth: 2,
+        beam: 20,
+        max_abs: Some(most.clone()),
+        bound_from: 2,
+        capabilities: vec![],
+        max_expansions: compose::NUMERIC_READ_MAX_EXPANSIONS,
+        max_work: 0,
+    };
+    derive.max_work = compose::numeric_read_max_work(&derive).unwrap();
+    compose::NumericReadConfig {
+        derive,
+        result_bits: 4096,
+        work_bits: 65536,
+        expression: quantity::Expression {
+            max_abs: most,
+            max_places: 0,
+        },
+        min_lam: 0.1,
+        post_n: 8716.0,
+        sign: "-".into(),
+        tokens: quantity::NumeralTokens {
+            prefixes: vec!["$".into()],
+            group_sep: Some(','),
+            group_len: 3,
+            decimal_sep: Some('.'),
+        },
+        question: compose::QuestionSpan {
+            delimiters: [".", "?"].map(String::from).to_vec(),
+            mark: "?".into(),
+        },
+        value_key: compose::QuestionKey {
+            question_words: 2,
+            empty_as_none: false,
+        },
+        bool_key: compose::QuestionKey {
+            question_words: 1,
+            empty_as_none: true,
+        },
+        end_word: "\n".into(),
+        max_offered: None,
+    }
+}
+
 /// A numeric read with counted gates (one key naming a word outside the vocabulary), the
 /// Boolean read's comparison and answer table.
 fn numeric() -> NumericSection {
@@ -268,15 +316,6 @@ fn numeric() -> NumericSection {
         (vec![Some("w3"), None, Some("w0")], 3, 3),
     ];
     let gate = CountedGate::from_counts(&vocab, entries, p).unwrap();
-    let cfg = compose::NumericReadConfig::from_json(&json!({
-        "kind": "numeric_read", "ops": ["ADD", "SUB"], "depth": 2, "beam": 20,
-        "max_abs": "1000000000", "bound_from": 2, "result_bits": 4096, "work_bits": 65536,
-        "said_max_abs": "1000000000", "said_max_places": 0, "min_lam": "0.1", "post_n": "8716.0",
-        "sign": "-", "prefixes": ["$"], "group_sep": ",", "group_len": 3, "decimal_sep": ".",
-        "question_delimiters": [".", "?"], "question_mark": "?",
-        "value_key": {"question_words": 2, "empty_as_none": false},
-        "bool_key": {"question_words": 1, "empty_as_none": true}, "end_word": "\n"}))
-    .unwrap();
     let mut lexicon = QuantityLexicon {
         max_chars: 400,
         prefixes: vec!["$".into()],
@@ -305,7 +344,7 @@ fn numeric() -> NumericSection {
         ),
     ]);
     NumericSection {
-        config: cfg,
+        config: numeric_read(),
         data: compose::NumericData {
             address: None,
             lexicon: Arc::new(lexicon),

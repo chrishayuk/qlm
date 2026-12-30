@@ -91,7 +91,7 @@ fn every_slot_mention_has_one_candidate_introduced_once_then_lexical() {
 
 #[test]
 fn the_identity_policy_is_declared_data() {
-    use qlm_block::compose::{IdentityPolicy, MISSING_IDENTITY};
+    use qlm_block::compose::IdentityPolicy;
     use qlm_block::cycle::Operator;
     let m = model();
     let mut cfg = config(&m);
@@ -114,20 +114,6 @@ fn the_identity_policy_is_declared_data() {
     );
     stage.rules.identity.lexical = 0.0;
     assert!(step(stage).is_err(), "an invalid policy is refused");
-    assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
-    // round trip, then a stage that does not declare it is refused, naming the declaration (no default)
-    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
-        unreachable!()
-    };
-    stage.rules.identity = IDENTITY;
-    let back = ComposeConfig::from_json(&cfg.to_json()).unwrap();
-    assert_eq!(back.to_json(), cfg.to_json());
-    let mut j = cfg.to_json();
-    for st in j["stages"].as_array_mut().unwrap() {
-        st.as_object_mut().unwrap().remove("identity");
-    }
-    let e = ComposeConfig::from_json(&j).unwrap_err().to_string();
-    assert!(e.contains(MISSING_IDENTITY), "{e}");
 }
 
 #[test]
