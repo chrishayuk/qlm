@@ -21,6 +21,22 @@ fn open(n: usize) -> Engine {
     std::fs::remove_dir_all(dir).unwrap();
     engine
 }
+/// Programs with nothing that runs them: what graph calls are composed over, and no model to run.
+#[test]
+fn a_model_of_programs_alone_does_not_run() {
+    let at = std::env::temp_dir().join(format!("qlm-programs-alone-{}", std::process::id()));
+    let made = joined::programs(&joined::data()["library"]);
+    qlm_block::saved::Made::over(&made)
+        .save(&at, plain::MAKER)
+        .unwrap();
+    let said = Engine::open(at.to_str().unwrap(), 24).err().unwrap();
+    std::fs::remove_file(at).unwrap();
+    assert!(
+        said.to_string()
+            .contains("the model has no composition section"),
+        "{said}"
+    );
+}
 fn call(engine: &mut Engine, id: u64, reads: u64, scratch: u64, bytes: u64) -> Value {
     let req = json!({"jsonrpc":"2.0","id":1,"method":"graph.invocations",
                     "params":{"session":id,"max_reads":reads,"max_scratch":scratch,"max_evidence_bytes":bytes}});

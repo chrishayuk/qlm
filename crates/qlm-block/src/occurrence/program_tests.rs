@@ -3,41 +3,52 @@ use crate::compose::Document;
 use crate::lexical::{form_of, write_occurrence, FormLimits, LexicalIdentity, FORM};
 use crate::saved::content::settings::taken;
 use crate::state::StateBudgets;
-use qlm_program::capability::Library;
-use qlm_program::lower::{lower, Exit, Frame};
-use qlm_program::parse_rules;
-use qlm_program::step::ParseLimits;
-use qlm_program::store::Reg;
+use qlm_program::capability::{json::operation_from_json, Library};
 
 const WIDTH: usize = 6;
 const LAST: u32 = WIDTH as u32 - 1;
 const STEPS: u64 = 100;
-/// The word after the first earlier use of the last word, or the end of the document when there is none.
-const FOLLOWER: &str = "\
-IF start THEN APPLY SUB r2 r0 #1 GOTO last
-IF last THEN READ r3 r2 GOTO begin
-IF begin THEN WRITE r4 #0 GOTO at
-IF at [r4 < r2] THEN READ r5 r4 GOTO same
-IF at [r4 = r2] THEN HALT GOTO none
-IF same [r5 < r3] THEN APPLY ADD r4 r4 #1 GOTO at
-IF same [r5 = r3] THEN APPLY ADD r4 r4 #1 GOTO found
-IF same [r5 > r3] THEN APPLY ADD r4 r4 #1 GOTO at
-IF found THEN READ r1 r4 GOTO done
-IF done THEN HALT GOTO answer
-";
+/// What a follower does once it has found the first earlier use of the last word.
+#[derive(Clone, Copy)]
+enum Found {
+    /// Reads the word after it.
+    Follower,
+    /// Answers with this symbol, whatever follows.
+    Symbol(i64),
+}
 
-fn operation(rules: &str, steps: u64) -> Operation {
-    let limits = ParseLimits {
-        max_literal_chars: 8,
+/// A program over a document of register 0 Tokens, which may take `steps` steps before it says how it ended. Registers
+/// 1 and 6 are the word and the outcome. Each node is an action and where to go after it when register `a` is less than,
+/// equal to or greater than register `b`; the number of nodes is the end.
+fn program(constants: Value, reads: bool, nodes: Value, steps: u64) -> Operation {
+    let memory = if reads { "read_only" } else { "none" };
+    let steps = json!({"base": steps + 1, "max": steps + 1, "per_unit": 0});
+    let interface = json!({"inputs": [0], "outputs": [6, 1], "memory": memory, "steps": steps});
+    let frame = json!({"data": 7, "constants": constants});
+    operation_from_json(&json!({"frame": frame, "nodes": nodes, "interface": interface})).unwrap()
+}
+/// The word after the first earlier use of the last word, or the end of the document when there is none.
+fn finding(found: Found, outcome: u32, steps: u64) -> Operation {
+    let (word, symbol) = match found {
+        Found::Follower => (json!(["LOAD", 1, 4, 4, 7, 7, [9, 9, 9]]), 0),
+        Found::Symbol(symbol) => (json!(["COPY", 1, 9, 9, 7, 7, [9, 9, 9]]), symbol),
     };
-    let frame = Frame {
-        registers: 6,
-        inputs: &[Reg(0)],
-        outputs: &[Reg(1)],
-        steps,
-    };
-    let exits = [("none", 0), ("answer", 1), ("odd", 2)].map(|(label, code)| Exit { label, code });
-    lower(&parse_rules(rules, limits).unwrap(), "start", frame, &exits).unwrap()
+    let nodes = json!([
+        ["SUB", 2, 0, 7, 7, 7, [1, 1, 1]],     // the last place
+        ["LOAD", 3, 2, 2, 7, 7, [2, 2, 2]],    // and its word
+        ["COPY", 4, 8, 8, 4, 2, [3, 4, null]], // from the first place,
+        ["LOAD", 5, 4, 4, 5, 3, [5, 6, 7]],    // is it the same word?
+        ["COPY", 6, 8, 8, 7, 7, [10, 10, 10]], // no place is left: the end
+        ["ADD", 4, 4, 7, 4, 2, [3, 4, null]],  // no: the next place
+        ["ADD", 4, 4, 7, 7, 7, [8, 8, 8]],     // yes: the place after it
+        ["ADD", 4, 4, 7, 4, 2, [3, 4, null]],
+        word,
+        ["COPY", 6, 10, 10, 7, 7, [10, 10, 10]]
+    ]);
+    program(json!([1, 0, symbol, outcome]), true, nodes, steps)
+}
+fn finder(steps: u64) -> Operation {
+    finding(Found::Follower, EMIT, steps)
 }
 fn policy(capability: Id) -> Policy {
     Policy {
@@ -65,7 +76,7 @@ fn bound(op: &Operation, change: impl Fn(&mut Policy)) -> Result<Program, ReadEr
     Ok(read)
 }
 fn follower() -> Program {
-    bound(&operation(FOLLOWER, STEPS), |_| ()).unwrap()
+    bound(&finder(STEPS), |_| ()).unwrap()
 }
 fn document(ids: &[u32]) -> Document {
     let mut d = Document::new(StateBudgets {
@@ -180,8 +191,8 @@ fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
     let d = document(&[2, 1, 0, 2]);
     let g = d.graph();
     let steps = decide(&follower(), &g).unwrap().steps;
-    // the rules' HALT is a step of the allowance and not of the work
-    let within = |steps| bound(&operation(FOLLOWER, steps), |_| ()).unwrap();
+    // the program's HALT is a step of the allowance and not of the work
+    let within = |steps| bound(&finder(steps), |_| ()).unwrap();
     assert_eq!(word(&within(steps), &g), Ok(1));
     assert!(matches!(
         refusal(&within(steps - 1), &g),
@@ -193,7 +204,7 @@ fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
         |l: &mut Limits| l.store_bits = 1,
         |l: &mut Limits| l.trace_bits = 1,
     ] {
-        let r = bound(&operation(FOLLOWER, STEPS), |p| short(&mut p.limits)).unwrap();
+        let r = bound(&finder(STEPS), |p| short(&mut p.limits)).unwrap();
         assert!(matches!(refusal(&r, &g), Refusal::Failed(_)));
     }
     // no Token: the program reads outside the document
@@ -209,19 +220,17 @@ fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
         Refusal::Unresolved(end)
     );
     // an outcome and a symbol that are not a declared pair
-    let last = "IF done THEN HALT GOTO answer";
-    for (from, to) in [
-        (last, "IF done THEN HALT GOTO odd"),
-        (last, "IF done THEN HALT GOTO none"),
-        ("READ r1 r4 GOTO done", "WRITE r1 #0 GOTO done"),
-        ("READ r1 r4 GOTO done", "WRITE r1 #9 GOTO done"),
-        ("READ r1 r4 GOTO done", "WRITE r1 #-1 GOTO done"),
+    const UNKNOWN: u32 = 2;
+    for (found, outcome) in [
+        (Found::Follower, UNKNOWN),
+        (Found::Follower, END),
+        (Found::Symbol(0), EMIT),
+        (Found::Symbol(9), EMIT),
+        (Found::Symbol(-1), EMIT),
     ] {
-        let r = bound(&operation(&FOLLOWER.replace(from, to), STEPS), |_| ()).unwrap();
-        assert!(
-            matches!(refusal(&r, &g), Refusal::Undeclared { .. }),
-            "{to}"
-        );
+        let r = bound(&finding(found, outcome, STEPS), |_| ()).unwrap();
+        let refused = refusal(&r, &g);
+        assert!(matches!(refused, Refusal::Undeclared { .. }), "{refused:?}");
     }
     let long = document(&[1; 17]);
     assert_eq!(word(&follower(), &long.graph()), Err(ReadError::TokenLimit));
@@ -229,7 +238,7 @@ fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
 
 #[test]
 fn undeclared_policies_and_programs_are_refused() {
-    let op = operation(FOLLOWER, STEPS);
+    let op = finder(STEPS);
     let changes: [fn(&mut Policy); 10] = [
         |p| p.text = "other/1".into(),
         |p| p.width = 2,
@@ -247,12 +256,15 @@ fn undeclared_policies_and_programs_are_refused() {
     }
     assert!(bound(&op, |p| p.symbols = vec!["9".into()]).is_err());
     // a program that reads nothing, and one allowed too many steps
-    let blind = "IF start THEN WRITE r1 #0 GOTO done\nIF done THEN HALT GOTO none";
-    assert!(bound(&operation(blind, STEPS), |_| ()).is_err());
-    assert!(bound(&operation(FOLLOWER, MAX_STEPS), |_| ()).is_err());
-    assert!(bound(&operation(FOLLOWER, MAX_STEPS - 1), |_| ()).is_ok());
+    let blind = json!([
+        ["COPY", 1, 7, 7, 7, 7, [1, 1, 1]],
+        ["COPY", 6, 7, 7, 7, 7, [2, 2, 2]]
+    ]);
+    assert!(bound(&program(json!([0]), false, blind, STEPS), |_| ()).is_err());
+    assert!(bound(&finder(MAX_STEPS), |_| ()).is_err());
+    assert!(bound(&finder(MAX_STEPS - 1), |_| ()).is_ok());
     let (id, _) = library(&op);
-    let (_, other) = library(&operation(FOLLOWER, STEPS + 1));
+    let (_, other) = library(&finder(STEPS + 1));
     let read = Program::new(policy(id)).unwrap();
     assert!(read.operation(Some(&other)).is_err() && read.operation(None).is_err());
     // unbound, it does not run
@@ -271,7 +283,7 @@ fn a_policy_reads_back_from_its_one_spelling() {
     };
     let mut back = sound(&value).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), value);
-    let (_, library) = library(&operation(FOLLOWER, STEPS));
+    let (_, library) = library(&finder(STEPS));
     back.bind(read.bound.as_ref().unwrap().rows.clone(), Some(&library))
         .unwrap();
     assert_eq!(back.content(), read.content());
@@ -291,8 +303,7 @@ fn a_policy_reads_back_from_its_one_spelling() {
 #[test]
 fn one_content_id_never_covers_two_decisions() {
     // the word after the first use is always the declared symbol
-    let named = FOLLOWER.replace("READ r1 r4 GOTO done", "WRITE r1 #1 GOTO done");
-    let op = operation(&named, STEPS);
+    let op = finding(Found::Symbol(1), EMIT, STEPS);
     let read = bound(&op, |_| ()).unwrap();
     let mut other = Program::new(policy(library(&op).0)).unwrap();
     let words = ["0", "1", "2", "4", "3"].map(String::from).to_vec();
@@ -308,7 +319,7 @@ fn one_content_id_never_covers_two_decisions() {
 /// A decision, the end included, is the first word of the row whatever the row below says, or it is refused.
 #[test]
 fn a_decision_is_first_or_refused() {
-    let r = bound(&operation(FOLLOWER, STEPS), |p| p.weight = 0.51).unwrap();
+    let r = bound(&finder(STEPS), |p| p.weight = 0.51).unwrap();
     let mut certain = vec![f64::NEG_INFINITY; WIDTH];
     certain[0] = 0.0;
     for (ids, want) in [(&[2, 1, 0, 2][..], 1), (&[0, 1, 2], LAST)] {
@@ -363,7 +374,7 @@ fn the_callers_cancellation_stops_the_run_at_every_step() {
 
 #[test]
 fn the_whole_trace_a_policy_allows_is_charged_as_held_memory() {
-    let op = operation(FOLLOWER, STEPS);
+    let op = finder(STEPS);
     let d = document(&[2, 1]);
     let held = |trace_bits| {
         let r = bound(&op, |p| p.limits.trace_bits = trace_bits).unwrap();
@@ -377,7 +388,7 @@ fn the_whole_trace_a_policy_allows_is_charged_as_held_memory() {
 
 #[test]
 fn declared_rows_are_indexed_once_in_policy_order_and_charged() {
-    let op = operation(FOLLOWER, STEPS);
+    let op = finder(STEPS);
     let doc = document(&[0, 1, 2, 0]);
     let g = doc.graph();
     let mut empty = None;
@@ -407,7 +418,7 @@ fn declared_rows_are_indexed_once_in_policy_order_and_charged() {
 
 #[test]
 fn both_symbol_allocations_round_up_independently() {
-    let op = operation(FOLLOWER, STEPS);
+    let op = finder(STEPS);
     let (id, library) = library(&op);
     let mut config = policy(id);
     config.width = 5;

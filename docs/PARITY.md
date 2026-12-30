@@ -65,7 +65,7 @@ fblock's `nll`.
 ## Further parity suites
 
 Mechanisms ported later carry their own parity tests; their results are stated where each mechanism is documented:
-- program execution against the Python-induced rule sets and acquired programs: `crates/qlm-program/README.md`;
+- program execution against the programs acquired in Python: `crates/qlm-program/README.md`;
 - effects, application and acquisition, against MID-SEM-001 (`crates/qlm-block/tests/effects_parity.rs`,
   `crates/qlm-synth/tests/effect_acquire_parity.rs`, `python/tests/test_effects.py`): `architecture/effects.md`;
 - dense node features against a seeded synthetic reference (`crates/qlm-block/tests/state/dense.rs`): `architecture/state.md`;

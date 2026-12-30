@@ -2,8 +2,7 @@
 //!
 //! Node by node, on the [`crate::step`] machine: an instruction is one machine step; `HALT` (a cell) is
 //! the machine's `HALT`; a comparison is evaluated by the machine's ALU (`LT`, `EQ`) and costs no
-//! step, exactly as in the rule executor (for a graph without calls the two give the same trace;
-//! tested). An empty cell is [`ExecError::NoRule`], never a guess.
+//! step. An empty cell is [`ExecError::NoRule`], never a guess.
 //!
 //! A [`Call`] runs the operation's own graph on a fresh machine (its frame, the arguments in its
 //! input registers, the caller's ALU limits and store size, the memory the call gives it, the

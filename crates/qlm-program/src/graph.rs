@@ -1,5 +1,4 @@
-//! Program graphs: the node-and-table form in which programs are acquired, and its exact
-//! correspondence with rules.
+//! Program graphs: the node-and-table form of a program, in which it is acquired, saved and run.
 //!
 //! A program is a list of nodes. Node `i` performs one [`Action`] (an instruction, any [`Instr`]
 //! except `HALT`, or a [`Call`] of one of the graph's [`Operation`]s), then chooses its successor
@@ -16,15 +15,10 @@
 //! order), and a call may give it a WINDOW onto the caller's memory ([`WindowRegs`], read-only):
 //! see [`Call`] and [`Memory`].
 //!
-//! [`ProgramGraph::to_rules`] gives the rule set that the rule executor runs (for graphs without
-//! calls; [`crate::exec`] runs any graph). Labels are derived
-//! from node positions only (`start`, `n0`, `n1`, ...): they carry no meaning. Node `i`'s cell
-//! for relation `r` becomes `IF n<i> [a r b] THEN <instruction of the cell's node> GOTO n<that>`
-//! (or `HALT`). Nothing here knows any task or algorithm.
+//! Nothing here knows any task or algorithm.
 
 use crate::step::{Instr, Operand, Target};
 use crate::store::Reg;
-use crate::{Rel, Rule, Test};
 use qlm_alu::Value;
 
 /// Where a cell leads.
@@ -181,19 +175,11 @@ pub enum GraphError {
     WritesConstant(usize),
     /// Operations are nested more than [`MAX_DEPTH`] deep.
     TooDeep,
-    /// The rule form has no calls ([`ProgramGraph::to_rules`]).
-    HasCalls(usize),
 }
 
 /// The deepest nesting of operations accepted (a limit of the engine: execution and validation
 /// recurse once per level).
 pub const MAX_DEPTH: usize = 64;
-
-const RELS: [Rel; 3] = [Rel::Lt, Rel::Eq, Rel::Gt];
-
-fn label(i: usize) -> String {
-    format!("n{i}")
-}
 
 impl Operation {
     /// Whether the operation is well formed: a valid graph that names only its frame's registers
@@ -319,66 +305,6 @@ impl ProgramGraph {
             let to_memory = |t: &Target| matches!(t, Target::Mem(_));
             matches!(&n.action, Action::Instr(Instr::Write { target, .. }) if to_memory(target))
         })
-    }
-
-    /// The equivalent rule set (start label `start`). Empty cells give no rule. A graph with calls
-    /// has none ([`GraphError::HasCalls`]); [`crate::exec`] runs it.
-    pub fn to_rules(&self) -> Result<Vec<Rule>, GraphError> {
-        self.validate()?;
-        let instrs: Vec<Instr> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| match &n.action {
-                Action::Instr(instr) => Ok(instr.clone()),
-                Action::Call(_) => Err(GraphError::HasCalls(i)),
-            })
-            .collect::<Result<_, _>>()?;
-        let step = |next: Next| -> (Instr, String) {
-            match next {
-                Next::Halt => (Instr::Halt, "halt".to_string()),
-                Next::Node(j) => (instrs[j].clone(), label(j)),
-            }
-        };
-        let mut rules = vec![Rule {
-            label: "start".into(),
-            tests: vec![],
-            instr: instrs[0].clone(),
-            next: label(0),
-        }];
-        for (i, n) in self.nodes.iter().enumerate() {
-            match &n.control {
-                Control::Always(Some(t)) => {
-                    let (instr, next) = step(*t);
-                    rules.push(Rule {
-                        label: label(i),
-                        tests: vec![],
-                        instr,
-                        next,
-                    });
-                }
-                Control::Always(None) => {}
-                Control::Compare { a, b, cells } => {
-                    for (rel, cell) in RELS.iter().zip(cells) {
-                        if let Some(t) = cell {
-                            let (instr, next) = step(*t);
-                            let test = Test {
-                                a: Operand::Reg(*a),
-                                rel: *rel,
-                                b: Operand::Reg(*b),
-                            };
-                            rules.push(Rule {
-                                label: label(i),
-                                tests: vec![test],
-                                instr,
-                                next,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Ok(rules)
     }
 }
 

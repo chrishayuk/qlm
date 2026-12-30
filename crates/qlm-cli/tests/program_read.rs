@@ -8,11 +8,8 @@ use qlm_block::model_library::ModelLibrary;
 use qlm_block::occurrence::program::{Policy, Program, MAX_LIMITS};
 use qlm_block::saved::{self, Made};
 use qlm_block::Sections;
-use qlm_program::capability::Library;
-use qlm_program::lower::{lower, Exit, Frame};
-use qlm_program::parse_rules;
-use qlm_program::step::ParseLimits;
-use qlm_program::store::Reg;
+use qlm_program::capability::{json::operation_from_json, Library};
+use qlm_program::graph::Operation;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -123,19 +120,29 @@ fn a_program_finds_every_frozen_participant() {
     frozen("roles", 256);
 }
 
-/// Names the document's words by occurrence: gives the word after the first earlier use of the last one.
-const FOLLOWER: &str = "\
-IF start THEN APPLY SUB r2 r0 #1 GOTO last
-IF last THEN READ r3 r2 GOTO begin
-IF begin THEN WRITE r4 #0 GOTO at
-IF at [r4 < r2] THEN READ r5 r4 GOTO same
-IF at [r4 = r2] THEN HALT GOTO none
-IF same [r5 < r3] THEN APPLY ADD r4 r4 #1 GOTO at
-IF same [r5 = r3] THEN APPLY ADD r4 r4 #1 GOTO found
-IF same [r5 > r3] THEN APPLY ADD r4 r4 #1 GOTO at
-IF found THEN READ r1 r4 GOTO done
-IF done THEN HALT GOTO answer
-";
+/// Names the document's words by occurrence: gives the word after the first earlier use of the last one, or the end.
+/// Register 0 is the document's length, 1 the word and 6 the outcome; 7 and 8 hold one and zero. A node goes on by how
+/// its two last registers compare, and to the number of nodes to end.
+fn follower() -> Operation {
+    let entry = json!({
+        "frame": {"data": 7, "constants": [1, 0]},
+        "interface": {"inputs": [0], "outputs": [6, 1], "memory": "read_only",
+                      "steps": {"base": 1001, "max": 1001, "per_unit": 0}},
+        "nodes": [
+            ["SUB", 2, 0, 7, 7, 7, [1, 1, 1]],     // the last place
+            ["LOAD", 3, 2, 2, 7, 7, [2, 2, 2]],    // and its word
+            ["COPY", 4, 8, 8, 4, 2, [3, 4, null]], // from the first place,
+            ["LOAD", 5, 4, 4, 5, 3, [5, 6, 7]],    // is it the same word?
+            ["COPY", 6, 8, 8, 7, 7, [10, 10, 10]], // no place is left: the end
+            ["ADD", 4, 4, 7, 4, 2, [3, 4, null]],  // no: the next place
+            ["ADD", 4, 4, 7, 7, 7, [8, 8, 8]],     // yes: the place after it
+            ["ADD", 4, 4, 7, 4, 2, [3, 4, null]],
+            ["LOAD", 1, 4, 4, 7, 7, [9, 9, 9]],
+            ["COPY", 6, 7, 7, 7, 7, [10, 10, 10]]
+        ]
+    });
+    operation_from_json(&entry).unwrap()
+}
 const PROMPT: &str = "Zorvik saw Elmina. Zorvik";
 
 /// The `sentences` model with another program, and no other difference.
@@ -144,25 +151,8 @@ fn with_follower() -> Made {
     let Some(qlm_block::occurrence::Form::Program(old)) = &made.sections.occurrences else {
         panic!("not a program read");
     };
-    let limits = ParseLimits {
-        max_literal_chars: 8,
-    };
-    let frame = Frame {
-        registers: 6,
-        inputs: &[Reg(0)],
-        outputs: &[Reg(1)],
-        steps: 1000,
-    };
-    let exits = [("none", 0), ("answer", 1)].map(|(label, code)| Exit { label, code });
-    let op = lower(
-        &parse_rules(FOLLOWER, limits).unwrap(),
-        "start",
-        frame,
-        &exits,
-    )
-    .unwrap();
     let mut library = Library::new();
-    let capability = library.insert(&op).unwrap();
+    let capability = library.insert(&follower()).unwrap();
     let read = Program::new(Policy {
         capability,
         limits: MAX_LIMITS,

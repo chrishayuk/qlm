@@ -32,10 +32,6 @@ fn round_trip() {
         out["program"]["nodes"],
         node_json(a.program.as_ref().unwrap(), &req.task.frame).unwrap()
     );
-    assert!(out["program"]["rules"][0]
-        .as_str()
-        .unwrap()
-        .starts_with("IF start THEN"));
     assert!(out["queries"]
         .as_array()
         .unwrap()

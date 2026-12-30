@@ -9,7 +9,7 @@
 //! - `HALT`.
 //!
 //! Operands are registers or literal values. There is no jump, branch or loop: *which* instruction
-//! runs next is decided outside this crate (by acquired rules, in a separate component).
+//! runs next is decided by a program graph ([`crate::exec`]).
 //!
 //! # Guarantees
 //! - **Atomic:** a step reads everything it needs, computes, then commits all its writes in one
@@ -29,10 +29,9 @@
 //! - **Replayable:** [`replay`] re-executes a trace from its initial state and checks every
 //!   recorded read, write and outcome.
 //!
-//! # Text form
-//! Registers `r0`, `r1`, …; literal values `#` + the `qlm-alu` canonical value (`#-7/3`, `#@5`);
-//! memory targets `[r1]` or `[#12]`. A state snapshot ([`snapshot`]) lists registers then
-//! written memory cells in address order. Versioned by [`TEXT_FORMAT`].
+//! # Text
+//! An instruction and a record print as one line, for people and for messages: registers `r0`, `r1`, …; literal values
+//! `#` and the value; memory targets `[r1]` or `[#12]`. Nothing reads them back.
 
 mod text;
 
@@ -40,11 +39,6 @@ use std::fmt;
 
 use crate::store::{Address, Location, Reg, Store, StoreError, Write};
 use qlm_alu::{Alu, AluError, AluOp, Value};
-
-pub use text::{parse_instr, parse_operand, snapshot, ParseError, ParseLimits};
-
-/// Version of the instruction, trace and snapshot text forms (includes the ALU's value form).
-pub const TEXT_FORMAT: &str = "qlm-step/1 (qlm-alu/1)";
 
 /// A register or a literal value.
 #[derive(Clone, Debug, PartialEq, Eq)]

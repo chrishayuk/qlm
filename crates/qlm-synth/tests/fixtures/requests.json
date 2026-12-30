@@ -150,14 +150,7 @@
        ]
       ]
      ],
-     "operations": [],
-     "rules": [
-      "IF start THEN APPLY ADD r0 r0 r1 GOTO n0",
-      "IF n0 [r0 = r1] THEN APPLY ADD r0 r2 r4 GOTO n1",
-      "IF n0 [r0 > r1] THEN HALT GOTO halt",
-      "IF n1 [r1 = r3] THEN HALT GOTO halt",
-      "IF n1 [r1 > r3] THEN APPLY ADD r0 r0 r1 GOTO n0"
-     ]
+     "operations": []
     },
     "queries": [
      {
@@ -350,13 +343,7 @@
        ]
       ]
      ],
-     "operations": [],
-     "rules": [
-      "IF start THEN APPLY ADD r0 r0 r1 GOTO n0",
-      "IF n0 [r0 = r1] THEN APPLY ADD r0 r2 r4 GOTO n1",
-      "IF n0 [r0 > r1] THEN HALT GOTO halt",
-      "IF n1 THEN APPLY ADD r0 r0 r1 GOTO n0"
-     ]
+     "operations": []
     },
     "queries": [
      {
@@ -675,8 +662,7 @@
        ],
        "operations": []
       }
-     ],
-     "rules": null
+     ]
     },
     "queries": [
      {
@@ -1000,8 +986,7 @@
        ],
        "operations": []
       }
-     ],
-     "rules": null
+     ]
     },
     "queries": [
      {

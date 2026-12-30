@@ -24,7 +24,8 @@ replacement, leaving 55 rows. L27 went with the historical value fit that owned 
 also without a replacement, leaving 54 rows. [W16 and the storage of W01](knotrail.md#edges-and-attributes) transfer
 edges in both directions, exact attributes and their index, leaving 53 rows. L05 to L09 went with formats 1 and 2 (#432), and
 L04 went with K-18 of [the 0.10.1 register](remediation-0101.md), all without a replacement. F01 went with `qlm-format`: a model is
-saved as a Knotrail graph. This leaves 46 rows including 23 structural or shared candidates.
+saved as a Knotrail graph. P04, the rule form of a program and its own executor, went with K-35 without a replacement.
+This leaves 45 rows including 23 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -42,13 +43,13 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 46 | Rows below plus W16, L02, L27, L34, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
+| Graph implementations | 71 | 45 | Rows below plus P04, W16, L02, L27, L34, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
 | Index responsibilities | 15 | 8 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
 | Cache responsibilities | 11 | 5 | L02, L04 and L06 to L09 removed. Derived state requires a separate producer and lifetime audit |
-| Traversal responsibilities | 12 | 5 | W10, L05, L16, L19, L20, L28 and L29 removed. QLM decides membership and dependency roles |
+| Traversal responsibilities | 12 | 4 | P04, W10, L05, L16, L19, L20, L28 and L29 removed. QLM decides membership and dependency roles |
 | Mutation responsibilities | 5 | 3 | W01, L12 and L15. W16 removed, and QLM no longer defines the inverse of an edge or attribute write |
 
 Track duplicate state by identifying both producers of the same logical fact,
@@ -244,14 +245,13 @@ the same result ([the second audit](remediation-0101.md#the-other-sixteen-audite
 | L38 | Dependencies | QLM | Lexical links and retirement · [lexical.rs](../../crates/qlm-block/src/lexical.rs) | Keep detached evidence, shared form uses and last-use retirement distinct |
 | L39 | Index | Shared | Model reference to vocabulary rows · [lexical.rs](../../crates/qlm-block/src/lexical.rs) | Reject collisions and width drift. Unknowns give no row. Rebuild on vocabulary change |
 
-## qlm-program (9)
+## qlm-program (8)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
 | P01 | Index | Shared | Program graph storage and validation · [graph.rs](../../crates/qlm-program/src/graph.rs) | Preserve typed nodes, valid edges, entry and bounded execution |
 | P02 | Identity | QLM | Relabel registers and control references · [compose.rs](../../crates/qlm-program/src/compose.rs) | Preserve control transfers, call identities and operands |
 | P03 | Traversal | QLM | Complete program control traversal · [exec/control.rs](../../crates/qlm-program/src/exec/control.rs) | Preserve exact read, write, refusal and step order |
-| P04 | Traversal | QLM | Labelled transition execution and verification · [rules.rs](../../crates/qlm-program/src/rules.rs) | Match traces, ambiguity and missing rule semantics |
 | P05 | Identity | QLM | Canonical program identity · [capability.rs](../../crates/qlm-program/src/capability.rs) | Preserve reachability, renaming rules and raw identity |
 | P06 | Dependencies | Shared | Library DAG and closure · [capability.rs](../../crates/qlm-program/src/capability.rs) | Preserve content ID, expansion, dependency depth and merge refusal |
 | P07 | Persistence | QLM | Portable program codec · [capability/json.rs](../../crates/qlm-program/src/capability/json.rs) | Round-trip typed graph and explicitly reject unsupported declarations |

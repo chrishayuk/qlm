@@ -1,13 +1,8 @@
 use qlm_alu::{Alu, AluError, AluOp, Limits, NodeId, SymbolId, Value};
-use qlm_program::step::{
-    parse_instr, replay, snapshot, Budget, Instr, Machine, Operand, ParseLimits, StepError, Target,
-};
+use qlm_program::step::{replay, Budget, Instr, Machine, Operand, StepError, Target};
 
 /// Trace budget for tests that do not exercise it.
 const TRACE: u64 = 1 << 40;
-const PL: ParseLimits = ParseLimits {
-    max_literal_chars: 64,
-};
 use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
 
 const CAP: Capacity = Capacity {
@@ -284,7 +279,7 @@ fn externally_driven_loop_is_exact_and_deterministic() {
     let t1: Vec<String> = m1.trace().iter().map(|r| r.to_string()).collect();
     let t2: Vec<String> = m2.trace().iter().map(|r| r.to_string()).collect();
     assert_eq!(t1, t2);
-    assert_eq!(snapshot(m1.store()), snapshot(m2.store()));
+    assert_eq!(m1.store(), m2.store());
 }
 
 #[test]
@@ -300,7 +295,7 @@ fn replay_reproduces_and_detects_tampering() {
     let alu = Alu::new(Limits::bounded(1 << 16, 1 << 17));
     let (m, _) = driven_factorial(12);
     let fin = replay(initial.clone(), alu, m.trace()).unwrap();
-    assert_eq!(snapshot(&fin), snapshot(m.store()));
+    assert_eq!(&fin, m.store());
     // Tamper with one recorded write: replay must report that step.
     let mut t = m.trace().to_vec();
     t[4].writes = vec![Write {
@@ -360,15 +355,15 @@ fn replay_verifies_a_drained_segment() {
     let seg = m.take_trace();
     assert_eq!((first[0].index, seg[0].index), (0, 1));
     let fin = replay(mid.clone(), alu, &seg).unwrap();
-    assert_eq!(snapshot(&fin), snapshot(m.store()));
+    assert_eq!(&fin, m.store());
     let mut gap = seg.clone();
     gap[1].index = 3;
     assert_eq!(replay(mid, alu, &gap).unwrap_err().index, 3);
 }
 
 #[test]
-fn instruction_text_round_trips_and_rejects_non_canonical() {
-    let instrs = vec![
+fn each_instruction_prints_as_one_line() {
+    let instrs = [
         Instr::Halt,
         Instr::Read {
             dst: Reg(3),
@@ -402,46 +397,17 @@ fn instruction_text_round_trips_and_rejects_non_canonical() {
             args: vec![r(0), Operand::Lit(Value::Unknown(SymbolId(2)))],
         },
     ];
-    for i in instrs {
-        let t = i.to_string();
-        assert_eq!(parse_instr(&t, PL), Ok(i), "{t}");
-    }
-    for bad in [
-        "halt",
-        "HALT ",
-        "READ r01 r1",
-        "READ r1 #4/2",
-        "APPLY add r0 r1 r2",
-        "APPLY FACT r0 r1",
-        "WRITE [r1 r0",
-        "WRITE r1  r0",
-        "JUMP 3",
-        "",
-    ] {
-        assert!(parse_instr(bad, PL).is_err(), "{bad:?}");
-    }
-}
-
-#[test]
-fn snapshot_is_canonical() {
-    let mut s = Store::new(vec![Value::int(0), Value::int(1)], CAP).unwrap();
-    s.protect(Reg(1)).unwrap();
-    s.commit(&[
-        Write {
-            to: Location::Mem(Address::Index(5.into())),
-            value: Value::int(2),
-        },
-        Write {
-            to: Location::Mem(Address::Index((-1).into())),
-            value: Value::Bool(true),
-        },
-        Write {
-            to: Location::Mem(Address::Node(NodeId(2))),
-            value: Value::ratio(1, 3).unwrap(),
-        },
-    ])
-    .unwrap();
-    assert_eq!(snapshot(&s), "r0=0 r1!=1\n[-1]=true\n[5]=2\n[@2]=1/3");
+    let lines = [
+        "HALT",
+        "READ r3 r1",
+        "READ r0 #@9",
+        "WRITE r2 #-7/3",
+        "WRITE [#12] r0",
+        "APPLY MOD r2 r0 r1",
+        "APPLY NOT r4 #false",
+        "APPLY EQ r1 r0 #?2",
+    ];
+    assert_eq!(instrs.map(|i| i.to_string()), lines);
 }
 
 #[test]

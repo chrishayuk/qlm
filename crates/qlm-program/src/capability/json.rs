@@ -10,8 +10,7 @@
 //! hash, [`super::Id`]) and finds every dependency ([`Library::from_entries`]).
 //!
 //! **A program** (an ENTRY) is `{"frame": {"data": n, "constants": [c, ...]}, "nodes": [NODE, ...], "operations":
-//! [ENTRY with an interface, ...]}` (`operations`: what its calls refer to, in order; none if absent; `rules` is
-//! allowed and ignored). **An operation** is an entry with `"interface": {"inputs": [r, ...], "output": r, "steps":
+//! [ENTRY with an interface, ...]}` (`operations`: what its calls refer to, in order; none if absent). **An operation** is an entry with `"interface": {"inputs": [r, ...], "output": r, "steps":
 //! {"base": n, "per_unit": n, "max": n}, "memory": "none" | "read_only" | "window"}` ([`operation_from_json`]).
 //! NODE is [`nodes::node_json`]'s form.
 //!
@@ -77,7 +76,7 @@ pub fn program(v: &Value) -> Result<(ProgramGraph, Frame), String> {
     only(
         v,
         "library entry",
-        &["frame", "nodes", "operations", "rules", "interface"],
+        &["frame", "nodes", "operations", "interface"],
     )?;
     let operations = match v.get("operations") {
         None => Vec::new(),

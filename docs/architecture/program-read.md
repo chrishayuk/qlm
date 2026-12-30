@@ -40,11 +40,8 @@ executor that scoped graph calls use.
 A library is admitted only with a read of this form. It may hold operations that the read does not name, as any library
 may: they are data under their own ids, and nothing runs them. A library that no read uses is refused.
 
-## From rules to a capability
-
-`qlm_program::lower` turns a rule set into one operation, or refuses it. It is the inverse of
-`ProgramGraph::to_rules`. The example that converted research checkpoints with it was last at revision `0979580a`.
-`crates/qlm-cli/tests/program_read.rs` makes the same programs from plain data and holds their 334 recorded answers.
+The recorded programs were written as rules by a research search, and converted once (last at revision `0979580a`). Here
+they are operations in JSON. `crates/qlm-cli/tests/program_read.rs` holds their 334 recorded answers.
 
 ## Qualification
 

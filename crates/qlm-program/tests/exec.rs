@@ -1,5 +1,4 @@
-//! Direct execution of program graphs: the same trace as the rule executor on graphs without
-//! calls; calls of operations (programs promoted to one action) executed exactly, nested calls,
+//! Execution of program graphs: calls of operations (programs promoted to one action) executed exactly, nested calls,
 //! the callee's step allowance, and structural checks.
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
@@ -89,27 +88,6 @@ fn host(operation: Operation) -> ProgramGraph {
             control: Control::Always(Some(Next::Halt)),
         }],
         operations: vec![operation],
-    }
-}
-
-#[test]
-fn same_trace_as_the_rule_executor_without_calls() {
-    for n in 0..6 {
-        for k in [-3, 0, 7] {
-            let regs = [0, n, k, 0, 1];
-            let mut a = machine(&regs, &[3, 4], 1000);
-            let mut b = machine(&regs, &[3, 4], 1000);
-            let ra = exec::run(&mut a, &mul(), &mut Work::new(1 << 24));
-            let rb = qlm_program::rules::run(
-                &mut b,
-                &mul().to_rules().unwrap(),
-                "start",
-                &mut Vec::new(),
-            );
-            assert_eq!(ra.is_ok(), rb.is_ok());
-            assert_eq!(a.trace(), b.trace(), "n {n} k {k}");
-            assert_eq!(a.store().register_values(), b.store().register_values());
-        }
     }
 }
 
@@ -229,10 +207,6 @@ fn malformed_calls_are_refused() {
     assert_eq!(
         host(bad_output).validate(),
         Err(GraphError::BadOperation(0))
-    );
-    assert_eq!(
-        host(mul_operation(4)).to_rules(),
-        Err(GraphError::HasCalls(0))
     );
     let mut m = machine(&[0, 1, 1, 0, 1], &[3, 4], 10);
     assert!(matches!(

@@ -1,11 +1,12 @@
-//! Program graphs: structure checks, the rule form, and execution of a graph's rules.
+//! Program graphs: structure checks, and execution of a loop.
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
+use qlm_program::exec::{run, ExecError, Work};
 use qlm_program::graph::{Action, Control, GraphError, GraphNode, Next, ProgramGraph};
-use qlm_program::rules::run;
 use qlm_program::step::{Budget, Instr, Machine, Operand};
 use qlm_program::store::{Capacity, Reg, Store};
-use qlm_program::RunError;
+
+const WORK: u64 = 1 << 24;
 
 fn apply(op: AluOp, dst: usize, a: usize, b: usize) -> Instr {
     Instr::Apply {
@@ -58,12 +59,10 @@ fn machine(regs: &[i64]) -> Machine {
 }
 
 #[test]
-fn graph_rules_execute() {
-    let rules = loop_graph().to_rules().unwrap();
-    assert_eq!(rules.len(), 7);
+fn a_loop_runs_exactly() {
     for (n, k) in [(0i64, 7i64), (1, 9), (5, 7), (40, -3)] {
         let mut m = machine(&[0, n, k, 0, 1]);
-        run(&mut m, &rules, "start", &mut Vec::new()).unwrap();
+        run(&mut m, &loop_graph(), &mut Work::new(WORK)).unwrap();
         assert_eq!(
             m.store().reg(Reg(0)).unwrap(),
             &Value::Int(BigInt::from(n * k))
@@ -77,15 +76,14 @@ fn empty_cell_is_no_rule() {
     if let Control::Compare { cells, .. } = &mut g.nodes[1].control {
         cells[1] = None; // the "=" case of node 1 unobserved
     }
-    let rules = g.to_rules().unwrap();
     let mut m = machine(&[0, 2, 3, 0, 1]);
-    let r = run(&mut m, &rules, "start", &mut Vec::new());
-    assert!(matches!(r, Err(RunError::NoRule { .. })), "{r:?}");
+    let r = run(&mut m, &g, &mut Work::new(WORK));
+    assert!(matches!(r, Err(ExecError::NoRule { node: 1 })), "{r:?}");
 }
 
 #[test]
 fn structure_is_checked() {
-    assert_eq!(ProgramGraph::default().to_rules(), Err(GraphError::Empty));
+    assert_eq!(ProgramGraph::default().validate(), Err(GraphError::Empty));
     let mut g = loop_graph();
     g.nodes[0].control = Control::Always(Some(Next::Node(5)));
     assert_eq!(
