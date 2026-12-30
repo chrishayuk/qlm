@@ -128,8 +128,7 @@ pub struct BooleanData {
     pub table: Arc<AnswerTable>,
 }
 
-/// Beta prior for the END observation. Version 1 checkpoint conversion
-/// copies the value gate's prior once. Future edits are independent.
+/// Beta prior for the END observation. It is independent of the value gate's prior.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EndPrior(f64, f64);
 
@@ -280,7 +279,7 @@ pub(super) fn offer_in_region(
         if let Some(max) = cfg.max_offered {
             if offered_nodes(g) + count > max {
                 return Err(format!(
-                    "numeric read refused: the checkpoint's budget of {max} offered nodes is spent"
+                    "numeric read refused: the model's budget of {max} offered nodes is spent"
                 ));
             }
         }

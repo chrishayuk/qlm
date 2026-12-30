@@ -136,7 +136,7 @@ impl AttentionConfig {
         js.into_iter().zip(w).collect()
     }
 
-    /// The checkpoint form (floats as strings).
+    /// The form as plain data (floats as strings).
     pub fn to_json(&self) -> Value {
         let (sel, k) = match self.selection {
             Selection::All => ("all", None),

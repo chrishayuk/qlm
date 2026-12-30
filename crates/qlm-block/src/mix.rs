@@ -11,7 +11,7 @@
 //! - **linear in probability:** q = (1 - λ) p_base + Σ additions, summed in probability and then logged, with an
 //!   explicit floor ([`crate::cycle::Selection::apply`]). The slot read, the copy read and the value read use it; its
 //!   numbers differ from the log-domain form in the last bits, which is why both are kept: each is what its
-//!   checkpoints were qualified with.
+//!   models were qualified with.
 //!
 //! [`Gate`] is a context-dependent weight λ = σ(bias + Σ_i c_i x_i) on caller-supplied features
 //! x (e.g. log(1 + count) of a context's evidence in the memory).
@@ -110,7 +110,7 @@ pub fn linear(base_lp: &[f64], other_p: &[f64], lam: f64, floor: f64) -> Result<
     let a0 = (-lam).ln_1p();
     let b0 = lam.ln();
     // Flooring only the second distribution can increase total mass.
-    // Preserve it here, just as the checkpoint's linear rule specifies.
+    // Preserve it here, just as the model's linear rule specifies.
     let mut row: Vec<_> = base_lp.iter().map(|&l| a0 + l).collect();
     let terms = other_p
         .iter()

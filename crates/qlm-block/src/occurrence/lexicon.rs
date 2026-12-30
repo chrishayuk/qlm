@@ -1,5 +1,5 @@
 //! Materialize the finite part of the spelling prior visible in one observed
-//! prefix. Never inspect continuations, append to the checkpoint or share a
+//! prefix. Never inspect continuations, append to the model or share a
 //! name table across documents. Training IDs stay fixed.
 use super::{Form, ReadError, ARM, RESIDUAL};
 use crate::{

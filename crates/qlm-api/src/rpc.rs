@@ -1,4 +1,4 @@
-//! Version 1. One worker holds one verified checkpoint and at most one live document.
+//! Version 1. One worker holds one verified model and at most one live document.
 use super::*;
 use serde::Deserialize;
 
@@ -63,7 +63,7 @@ impl Engine {
         let (model, header) = load(path, budget)?;
         let id = header["checkpoint_id"]
             .as_str()
-            .ok_or_else(|| Refusal::Engine("Missing checkpoint ID".into()))?
+            .ok_or_else(|| Refusal::Engine("Missing model ID".into()))?
             .to_owned();
         Ok(Self {
             id,

@@ -76,9 +76,7 @@ impl Composition {
                 || model.id.is_empty()
                 || model.derivation.is_some()
             {
-                return Err("graph calls require the declared model checkpoint"
-                    .to_string()
-                    .into());
+                return Err("graph calls require the declared model".to_string().into());
             }
             max_tokens.min(graph.limit)
         } else {
@@ -185,7 +183,7 @@ impl Composition {
         // a pushed id writes at most one forward and one reverse slot version
         const SLOT_WRITES_PER_TOKEN: usize = 2;
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
-        // Result stays as a node). The checkpoint's declared budget, or one read per pushed id over the widest frame.
+        // Result stays as a node). The model's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
         for c in &self.top {
             let widest = (self.data.numeric.as_ref()).map_or(0, |n| n.lexicon.frame_window);

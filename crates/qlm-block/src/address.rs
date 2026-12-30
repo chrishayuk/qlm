@@ -4,7 +4,7 @@
 //!
 //! Here q and k are the addressing vectors (`eq1`: the first DQ embedding dimensions
 //! renormalised, then a constant 1) and the band is the distance's bucket. The qb term is
-//! present only when the checkpoint has qb (see [`Relevance::qb`]).
+//! present only when the model has qb (see [`Relevance::qb`]).
 //!
 //! [`top_k`] is the shared selection rule ("find the most relevant keys"), used by attention
 //! routing and by the memory's nearest-key lookup.
@@ -17,8 +17,7 @@ pub struct Relevance {
     pub bb: [f64; 4],
     /// Optional query-dependent band offsets (4 x q1, row-major): adds `q · qb[band]` to every
     /// candidate's score, so a band's preference depends on the query (ATTENTION-LEARN-003).
-    /// `None` in the original F-series checkpoints; present (4 x 17) in the learned-attention
-    /// checkpoints derived by ATTENTION-SCALE-001 (e.g. fblock-F1-100k-att-learnBC, -learnB).
+    /// `None`: a band has one bias for every query.
     pub qb: Option<Vec<f64>>,
 }
 

@@ -1,5 +1,5 @@
 //! The reuse read's named path types. Each name is a supplied declaration ([`Path::declaration`]): the engine has
-//! no code for any one of them. The names stay because format 3 checkpoints spell their policy with them.
+//! no code for any one of them. A saved policy and its fitted weights use these names.
 use crate::declared::{
     EngineInput, Feature, Measure, Origin, Path as Walk, Pick, Quantity, Reach, Shape, Step,
 };

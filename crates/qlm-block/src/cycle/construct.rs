@@ -1,6 +1,6 @@
 //! **Identity construction (C3, S2).** The one producer of a mention's identity set: [`construct`] proposes every
 //! candidate a word's mention may be, each with the evidence's strength and kind, under an [`IdentityPolicy`] that
-//! is model data (a checkpoint's `slot_rules.identity`; refused when absent, never defaulted).
+//! is model data (the slot rules' identity policy; refused when absent, never defaulted).
 //!
 //! - **Lexical:** every Entity labelled with the word ([`super::ENTITY_WORD`]), on the graph or introduced earlier
 //!   in the same list, in node order. The label never identifies a node on its own: it only proposes it.
@@ -19,7 +19,7 @@ use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 use qlm_alu::{BigInt, Value};
 
-/// The keys of the policy's checkpoint form (`slot_rules.identity`).
+/// The names of the policy's settings.
 pub mod keys {
     pub const IDENTITY: &str = "identity";
     pub const LEXICAL: &str = "lexical";

@@ -1,4 +1,4 @@
-//! **Text layer**: text to ids and back, named by the checkpoint (the spell section's `text`).
+//! **Text layer**: text to ids and back, named by the model (the spell section's `text`).
 //!
 //! "sentences/1", the layer the research candidates were made with (q-lm-arch
 //! `v6/engine_candidate.py` `CandidateBackend.words/encode/decode` under `v6/openvocab.py`
@@ -157,7 +157,7 @@ impl TextLayer {
         Ok(t)
     }
 
-    /// The layer of a checkpoint: open with a spell section (named by its `text`), else closed.
+    /// The layer of a saved model: open with a spell section (named by its `text`), else closed.
     pub fn of_spelling(
         vocab: Vec<String>,
         spell: Option<&crate::sections::SpellSection>,
@@ -264,7 +264,7 @@ impl TextLayer {
         Ok(ids)
     }
 
-    /// Encode the observed prefix using the checkpoint's boundary policy.
+    /// Encode the observed prefix using the model's boundary policy.
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, EncodeError> {
         let mut out = Vec::new();
         for w in self.words(text) {
