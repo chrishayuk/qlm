@@ -192,7 +192,7 @@ impl Comparison {
     /// malformed memory. Replay the borrowed word iterator for comparison. Even after finding
     /// the first entity, validate the entire question before returning an
     /// answer. Only the selected entity needs a materialised value list.
-    pub fn status_words(
+    pub(crate) fn status_words(
         &self,
         question: impl Iterator<Item = u32> + Clone,
         mem: &SlotView<'_>,
@@ -285,3 +285,7 @@ impl AnswerTable {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "compare_tests.rs"]
+mod tests;

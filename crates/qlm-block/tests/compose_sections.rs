@@ -546,3 +546,6 @@ fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {
     s.next_log_probs().unwrap();
     assert!(s.replay_difference().unwrap().is_none());
 }
+
+#[path = "cases/slot_fixture.rs"]
+mod slot_fixture;
