@@ -107,7 +107,7 @@ The inherited inventory below preserves the original IDs, owners, evidence and s
 | DB-5 | Seven readers outside `Address`; decisions outside `Selection::apply` | parallel decision paths | engine convergence / E5 | per-reader parity or declared delta |
 | DB-6 | Standalone spelling, slot and value transitions removed in candidate | Review on the combined revision. Spelling uses composed replay with [end-of-word refusal checks](remediation-322.md#standalone-end-of-word-refusal-db-6) | engine convergence / E6 | no caller holds state outside the composed graph. For spelling, also require atomic refusal and exact retry of word completion under edge and dense exhaustion |
 | DB-7 | `replace: true` overwrite (`slots/mod.rs:340`, `compose/slot_edit.rs:212`), `move_slot` hand rollback, edge weight as clock | destructive write, legacy clock | semantic graph / S1 | field and `set_edge` deleted |
-| DB-8 | Effects' `version_of`/`state_of` chain (`effects/state.rs`) beside slot versions | duplicate versioning form | semantic graph / S1 | one versioned-relation module |
+| DB-8 | Effects' `version_of`/`state_of` chain (retired on 30 December 2026) beside slot versions | duplicate versioning form | semantic graph / S1 | one versioned-relation module |
 | DB-9 | `entity()` first match (`cycle/writes.rs:195`), `Place::Entity`, `GraphWrite::Entity` | lossy identity interface | semantic graph / S2 | no caller; variants deleted |
 | DB-10 | `QuantityState` from strings; `Source::Text` fallback when room is spent (`frame_state.rs:250,323`) | semantic reconstruction, silent fallback | semantic graph / S3 (Q-systems for the read) | typed refusal or explicit pending; fallback deleted |
 | DB-11 | `said_result` argmax (`frame_state.rs:444`) | premature resolution | Q-systems / D2 | argmax deleted; downstream reversal passes |
@@ -734,14 +734,10 @@ and program contracts. No optimisation or new task knowledge is involved.
 
 ### Relationship interventions and provenance
 
-The local effect probe supplies typed graph relationships and effect programs in
-`tests/effects_support/relationship.rs`. The same Walk policy as the production slot
-reader resolves the roles, with direct Follow parity. The test redirects the source of an
-event to a different owner of an equal holding. It checks the old and new states, a separate
-unrelated holding, the identity of the transfer amount and the queried Result's input edges.
-A scalar caller cannot claim an operand node. A cycle-bound number is now read from its node
-and recorded as a `derived_from` edge in the effect's region. The extra edge is charged
-against the declared budget, and the event is discarded on refusal.
+The probe that redirected the source of an event is retired with effects ([effects.md](effects.md)). On the current
+engine, `changing_only_the_source_changes_the_result_and_restores_exactly` redirects the one edge that chooses an
+operand: two sources of equal value give Results with different provenance, a third gives another value, and restoring
+the edge restores the graph.
 
 The composed regression in `tests/cases/slot_edit.rs` moves a single timestamped relation
 between existing entities and back. The next-id distribution changes, then returns to the

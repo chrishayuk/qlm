@@ -80,9 +80,10 @@ Observe candidate discovery, arbitration, extraction and settlement separately. 
 the surface answer, occurrence, relation and dependency independently. When a stage
 is unobservable record that limitation instead of inferring success from a matching word.
 
-Permanent Rust cases in `crates/qlm-block/tests/effects_support/address_min.rs` exercise
-ambiguous names with a role swap and deletion, inverse lookup after replacement, and
-a superseded operand returning to the same value. The test supplies the read sequence.
+Three Rust cases remain. Ambiguous names: `bound_slot_paths_follow_identity_before_word_projection`. Lookup of a
+holder after a replacement: `identities_versions_and_current_inverse_are_independent_of_labels`. A superseded operand
+whose value comes back: `an_equal_value_does_not_make_a_superseded_version_current`. Each supplies its own bindings.
+The cases that went through effects are retired with them ([effects.md](effects.md)).
 Automatic enforcement across ordinary reads, tombstones, general snapshot queries
 and text-to-graph construction remain open. See [principles §2.7](principles.md).
 
