@@ -123,6 +123,10 @@ pub fn spelling_mode<W: AsRef<[u16]>>(
     Ok(out)
 }
 
+/// The largest size of β. A key is the square root of a distribution, so key·query is at most 1 and exp(β) bounds an
+/// occurrence's weight: the sum over a document's occurrences stays finite.
+const MOST_BETA: f64 = 700.0;
+
 /// The parameters' checks (shared by the session and the step).
 pub fn check(v: &SpellVocab, ngram: &CharNgram, p: &SpellParams) -> Result<(), String> {
     if ngram.n_sym() != v.n_sym() {
@@ -135,8 +139,14 @@ pub fn check(v: &SpellVocab, ngram: &CharNgram, p: &SpellParams) -> Result<(), S
     if !(0.0..=1.0).contains(&p.lam) {
         return Err(format!("lam {} outside [0, 1]", p.lam));
     }
-    if p.half.is_nan() || p.half <= 0.0 || !p.beta.is_finite() {
-        return Err("half must be > 0 and beta finite".into());
+    if p.half.is_nan() || p.half <= 0.0 {
+        return Err(format!("half {} is not above 0", p.half));
+    }
+    if p.beta.is_nan() || p.beta.abs() > MOST_BETA {
+        return Err(format!(
+            "beta {:e} outside [-{MOST_BETA}, {MOST_BETA}]",
+            p.beta
+        ));
     }
     Ok(())
 }

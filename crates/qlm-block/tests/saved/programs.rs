@@ -38,7 +38,7 @@ pub const TEXTS: [(&str, usize); 2] = [
     ("B holds D . A holds B . final A holds D F F G", 11),
     ("B holds D . A holds B . final A holds D F F H", 12),
 ];
-fn winner(p: &[u64]) -> usize {
+pub fn winner(p: &[u64]) -> usize {
     let all = p.iter().map(|b| f64::from_bits(*b)).enumerate();
     all.max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0
 }

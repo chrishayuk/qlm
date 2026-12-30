@@ -2,13 +2,13 @@
 //! prefix graph and occurrence selection serve every candidate. No model,
 //! ledger or policy decisions are input to the search.
 use super::native::scalar::minimum_by;
+use crate::attention::{Candidates, Selection, Weighting};
 use crate::occurrence::{
     Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, CONTEXT, EMPIRICAL, END_MASS,
     NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
 };
 use crate::saved::{self, digest_of, name_of, provenance::BASE, Made, Maker};
 use crate::sections::{CompositionStage, Sections, COMPOSITION};
-use crate::attention::{Candidates, Selection, Weighting};
 use crate::{Addressing, Arm, AttentionConfig, Composition, Embeddings, Model, Readout, Relevance};
 use knotrail::Pin;
 use serde::Serialize;

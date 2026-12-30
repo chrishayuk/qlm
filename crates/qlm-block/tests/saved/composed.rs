@@ -13,6 +13,7 @@ use qlm_block::{
         schema::{name, role, MODEL_ID},
         Opened, Parts,
     },
+    sections::CompositionStage,
     Policy, Sections,
 };
 use std::sync::Arc;
@@ -37,6 +38,22 @@ fn text() -> Vec<u32> {
     let spelt = [spell, letter + 1, letter + 2, spell + 1];
     let after = [21, 5, end, 24, 9, 14];
     [&question[..], &spelt, &after, &spelt].concat()
+}
+/// The answers of a model whose outermost stage is spelling, to a text that spells one word three times. What the letters
+/// counted do not favour is copied from the word's earlier spelling.
+pub fn spelt(o: Opened) -> Vec<Vec<u64>> {
+    let spell = model().v1() as u32;
+    let letter = |digit| spell + 2 + digit;
+    let word = [spell, letter(5), letter(4), spell + 1];
+    said_with(o, None, [[5].as_slice(), &word, &word, &word].concat())
+}
+/// The composition without the numeric read, which would stand above spelling.
+pub fn spelling() -> Opened {
+    let mut o = unsaved();
+    o.sections.numeric = None;
+    (o.sections.composition).retain(|s| *s != CompositionStage::NumericRead);
+    o.provenance = provenance(&o.sections);
+    o
 }
 /// The bits of every probability after each word of the text.
 pub fn said(o: Opened) -> Vec<Vec<u64>> {

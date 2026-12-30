@@ -136,6 +136,14 @@ impl CopyParams {
         {
             return Err("copy read: the floors and clips are positive".into());
         }
+        if self.tiny > f64::EPSILON {
+            return Err(
+                "copy read: tiny is added to every probability, and changes their sum".into(),
+            );
+        }
+        if self.rates.iter().any(|r| !(0.0..=1.0).contains(r)) {
+            return Err("copy read: a rate of decay outside [0, 1]".into());
+        }
         Ok(())
     }
 

@@ -183,6 +183,11 @@ impl EvidenceParams {
         {
             return Err("evidence read: a value is not finite, or a divisor is zero".into());
         }
+        if self.fades.iter().any(|x| !(0.0..=1.0).contains(x)) {
+            return Err("evidence read: a rate of decay outside [0, 1]".into());
+        }
+        crate::mix::log_weight("evidence read: the scale", self.scale)?;
+        crate::mix::log_weight("evidence read: the floor", self.floor.unwrap_or(0.0))?;
         self.state.check()?;
         let width = self.state.projected();
         if self.state.scale.len() != width || width > s {
