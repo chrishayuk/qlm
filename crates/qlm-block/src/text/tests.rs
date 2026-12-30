@@ -2,6 +2,11 @@ use super::*;
 use crate::state::Mode;
 use crate::{bench_data, Policy, StoryLimits, StorySession};
 
+const LIMITS: Limits = Limits {
+    max_tokens: 4096,
+    max_bytes: 1 << 24,
+};
+
 fn lexis(end: usize) -> Lexis {
     Lexis {
         named: vec![true; end],
@@ -100,6 +105,24 @@ fn a_choice_can_be_changed_and_taken_back() {
     assert_eq!(read(&text), [(clauses[0].0, 0.25), (clauses[1].0, 0.75)]);
 }
 
+/// Letting history go keeps every identity and use, and going back past it is refused.
+#[test]
+fn history_can_be_let_go() {
+    let (mut text, mut kept) = (cut_text(), cut_text());
+    let before = text.at();
+    text.push(2, Mode::Observed, &lexis(5)).unwrap();
+    kept.push(2, Mode::Observed, &lexis(5)).unwrap();
+    let held = text.held();
+    text.forget_history().unwrap();
+    assert!(text.held() < held);
+    let state = |t: &Text| t.graph().unwrap().state();
+    assert_eq!(state(&text), state(&kept));
+    assert!(text.go_to(before).is_err());
+    let next = text.push(3, Mode::Observed, &lexis(5)).unwrap();
+    assert_eq!(next, kept.push(3, Mode::Observed, &lexis(5)).unwrap());
+    assert_eq!(state(&text), state(&kept));
+}
+
 #[test]
 fn a_refused_change_changes_nothing() {
     let mut text = cut_text();
@@ -148,7 +171,7 @@ fn saved_models_predict_the_same() {
         let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
         let model = Arc::new(model);
         let mut old = c.session(model.clone(), Policy::Threshold, 4096).unwrap();
-        let mut new = Session::new(model, &c, layer.vocab(), 4096).unwrap();
+        let mut new = Session::new(model, &c, layer.vocab(), LIMITS).unwrap();
         let mut ids = vec![];
         for line in stories.lines() {
             let line: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -206,7 +229,7 @@ fn answers_the_same(name: &str) {
     for (asked, answer) in read("in").zip(read("out").skip(1)) {
         let (asked, answer) = (asked.unwrap(), answer.unwrap());
         let asked: serde_json::Value = serde_json::from_str(&asked).unwrap();
-        let mut text = Session::new(model.clone(), &c, layer.vocab(), 4096).unwrap();
+        let mut text = Session::new(model.clone(), &c, layer.vocab(), LIMITS).unwrap();
         for id in layer.encode(asked["prompt"].as_str().unwrap()).unwrap() {
             text.push(id as usize, Mode::Observed).unwrap();
         }
@@ -244,6 +267,73 @@ fn the_composed_model_answers_the_same() {
     answers_the_same("composed");
 }
 
+/// Not a check: what one prediction and its push cost as the text of the composed model grows, and what is held.
+#[test]
+#[ignore]
+fn costs_by_length() {
+    use std::{sync::Arc, time::Instant};
+    let (place, texts) = (
+        std::env::var("QLM_MODELS").unwrap(),
+        std::env::var("QLM_TEXTS").unwrap(),
+    );
+    let crate::saved::Opened {
+        model,
+        sections,
+        words,
+        ..
+    } = crate::saved::find(&format!("{place}/composed/model.qlm")).unwrap();
+    let layer = crate::spell::TextLayer::for_sections(words, &sections).unwrap();
+    let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
+    let model = Arc::new(model);
+    let mut old = c.session(model.clone(), Policy::Threshold, 4096).unwrap();
+    let mut new = Session::new(model, &c, layer.vocab(), LIMITS).unwrap();
+    let texts = std::fs::read_to_string(texts).unwrap();
+    let ids: Vec<u32> = (texts.lines().cycle())
+        .flat_map(|l| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap();
+            let mut ids = layer
+                .encode_document(line["prompt"].as_str().unwrap())
+                .unwrap();
+            ids.push(layer.end());
+            ids
+        })
+        .take(2000)
+        .collect();
+    let (mut a, mut b, mut p) = (vec![], vec![], vec![]);
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
+    for (i, &id) in ids.iter().enumerate() {
+        let timed = (i + 1) % 500 > 480 || i % 500 == 499;
+        if timed {
+            let t = Instant::now();
+            old.next_log_probs().unwrap();
+            a.push(ms(t));
+        }
+        let t = Instant::now();
+        new.next_log_probs().unwrap();
+        if timed {
+            b.push(ms(t));
+        }
+        old.push_unscored(id).unwrap();
+        let t = Instant::now();
+        new.push(id as usize, Mode::Observed).unwrap();
+        if timed {
+            p.push(ms(t));
+        }
+        if i % 500 == 499 {
+            let mean = |v: &mut Vec<f64>| v.drain(..).sum::<f64>() / 20.;
+            println!(
+                "{} words: prediction {:.2} -> {:.2} ms, push {:.2} ms, held {:.1} MB, {:?}",
+                i + 1,
+                mean(&mut a),
+                mean(&mut b),
+                mean(&mut p),
+                new.text.held() as f64 / 1e6,
+                new.text.graph().unwrap().counts().unwrap()
+            );
+        }
+    }
+}
+
 /// Not a check: what a push and a read cost. Run with `--release --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -275,4 +365,59 @@ fn costs() {
             );
         }
     }
+}
+
+/// On the composed model: moving, removing and restoring one use of the choice changes the prediction, and putting it
+/// back gives the first prediction again.
+#[test]
+#[ignore]
+fn the_prediction_depends_on_the_choice() {
+    let place = std::env::var("QLM_MODELS").unwrap();
+    let crate::saved::Opened {
+        model,
+        sections,
+        words,
+        ..
+    } = crate::saved::find(&format!("{place}/composed/model.qlm")).unwrap();
+    let layer = crate::spell::TextLayer::for_sections(words, &sections).unwrap();
+    let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
+    let mut s = Session::new(std::sync::Arc::new(model), &c, layer.vocab(), LIMITS).unwrap();
+    let story = "once upon a time there was a lonely bug . a girl had a red ball . the bug saw the";
+    for id in layer.encode(story).unwrap() {
+        s.push(id as usize, Mode::Observed).unwrap();
+    }
+    let first = s.next_log_probs().unwrap();
+    let made = s.text.at();
+    let choice = s.text.choice().unwrap().unwrap();
+    let uses: Vec<EdgeDecl> = {
+        let g = s.text.graph().unwrap();
+        let row = g.row(choice).unwrap();
+        row.uses().iter().map(|u| u.declaration()).collect()
+    };
+    assert_eq!(uses.len(), 2);
+    let most = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0., f64::max)
+    };
+    let moved = EdgeDecl {
+        target: uses[0].target,
+        ..uses[1].clone()
+    };
+    s.text.revise(&[Edit::ReplaceEdge(moved)]).unwrap();
+    let redirected = s.next_log_probs().unwrap();
+    s.text.go_to(made).unwrap();
+    s.text.revise(&[Edit::RemoveEdge(uses[0].id)]).unwrap();
+    let removed = s.next_log_probs().unwrap();
+    println!(
+        "largest change: redirected {:.3}, removed {:.3} nats",
+        most(&first, &redirected),
+        most(&first, &removed)
+    );
+    assert!(first != redirected && first != removed && redirected != removed);
+    s.text
+        .revise(&[Edit::InsertEdge(choice, 0, uses[0].clone())])
+        .unwrap();
+    assert_eq!(s.next_log_probs().unwrap(), first);
 }

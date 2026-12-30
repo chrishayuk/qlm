@@ -26,9 +26,17 @@ pub struct Session {
     model: Arc<Model>,
     steps: Vec<StepOperator>,
     lexis: Lexis,
-    max_tokens: usize,
+    limits: Limits,
     pushed: usize,
     pub text: Text,
+}
+
+/// What a session may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub max_tokens: usize,
+    /// Past this, the commits before the present one are let go; a text that is larger on its own takes no more words.
+    pub max_bytes: usize,
 }
 
 fn said(e: impl std::fmt::Debug) -> String {
@@ -41,7 +49,7 @@ impl Session {
         model: Arc<Model>,
         composition: &Composition,
         vocab: &[String],
-        max_tokens: usize,
+        limits: Limits,
     ) -> Result<Self, String> {
         let (below, complete) = composition.order();
         let mut lexis = Lexis {
@@ -74,7 +82,7 @@ impl Session {
             model,
             steps,
             lexis,
-            max_tokens,
+            limits,
             pushed: 0,
             text,
         })
@@ -86,11 +94,18 @@ impl Session {
         if word > self.lexis.end {
             return Err(format!("word {word} outside the vocabulary"));
         }
-        if self.pushed >= self.max_tokens {
+        if self.pushed >= self.limits.max_tokens {
             return Err(format!(
                 "the text is at its limit of {} words",
-                self.max_tokens
+                self.limits.max_tokens
             ));
+        }
+        let most = self.limits.max_bytes;
+        if self.text.held() > most {
+            self.text.forget_history().map_err(said)?;
+            if self.text.held() > most {
+                return Err(format!("the text alone holds more than its {most} bytes"));
+            }
         }
         self.text.push(word, mode, &self.lexis).map_err(said)?;
         self.pushed += 1;

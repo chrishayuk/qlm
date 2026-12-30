@@ -13,7 +13,7 @@ mod features;
 mod predict;
 mod seen;
 
-pub use predict::Session;
+pub use predict::{Limits, Session};
 
 /// The one Text of a session.
 pub const TEXT: Id = 1;
@@ -172,6 +172,33 @@ impl Text {
     pub fn revise(&mut self, edits: &[Edit]) -> Result<(), Error> {
         self.at = commit(&self.store, &[self.at], edits)?.admit(&mut self.store)?;
         Ok(())
+    }
+
+    /// Lets every earlier commit go: the present text, with the identities it has, becomes the first commit of a new
+    /// store. Going back to a commit from before is refused afterwards. Knotrail's own `compact` keeps all ancestors
+    /// of what it keeps, so this is the only public way to hold less.
+    pub fn forget_history(&mut self) -> Result<(), Error> {
+        let g = self.graph()?;
+        let rows = g.rows()?;
+        let mut edits = vec![];
+        for node in g.nodes()? {
+            let row = rows.row(node.id)?;
+            let uses = row.uses().iter().map(Outgoing::declaration);
+            edits.push(Edit::SetRow(node.id, uses.collect()));
+            edits.push(Edit::PutNode(node.id, node.record.into()));
+        }
+        let mut store = Store::new();
+        let at = commit(&store, &[], &edits)?.admit(&mut store)?;
+        if Graph::open(&store, at)?.state() != g.state() {
+            return Err(Error::Invalid);
+        }
+        (self.store, self.at) = (store, at);
+        Ok(())
+    }
+
+    /// The bytes that the text and its earlier commits hold in memory.
+    pub fn held(&self) -> usize {
+        self.store.in_memory()
     }
 
     /// Where the text is, to go back to with [`Text::go_to`].
