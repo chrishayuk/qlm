@@ -30,6 +30,9 @@ a prediction made elsewhere cannot meet that goal.
    Acquisition and inference use the same authoritative graph and decisions.
    Keep executable knowledge in model data. Use shared machinery
    without specialist predictors, benchmark routing or hard-coded answers.
+   Consumers use [supported public APIs only](docs/architecture/principles.md#public-api-and-computational-authority).
+   Qualify the checkpoint in a fresh standard runtime after removing the application,
+   training corpus and derived caches. Guardian withholds native qualification on any violation.
 8. **Statistics support graph computation.** Pool scores for prediction only when later reads
    can still distinguish the necessary identities, paths and alternatives.
    No reduction may destroy distinctions required by a subsequent computation.
@@ -49,7 +52,7 @@ and pending computation.
 Use the same five decisions for all of them. Remove superseded code in the same PR where practical.
 
 The engine owner implements. The independent architecture guardian can block a regression
-even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer the seven questions in the
+even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer all thirteen questions in the
 [PR template](.github/pull_request_template.md). CI checks for answers. Use the
 [production PR checklist](docs/architecture/guardian.md#production-pr-checklist) and
 [record open losses](docs/architecture/status.md#lost-identity-register).
@@ -212,8 +215,8 @@ The element-by-element specification is `docs/architecture/`; the current/transi
 ## Coordination between agents
 
 - **One architecture.** Every track (pre-training, mid-training, acquisition, benchmarks) builds on the
-  specification in `docs/architecture/` and on the current engine `main`. Research code calls Rust directly, through the CLI or through
-  optional thin bindings. It does not keep a second implementation of a mechanism the engine has, and it does not add
+  specification in `docs/architecture/` and on the current engine `main`. Research uses the supported
+  CLI, service, public bindings or `qlm-api` as its sole model-facing Rust dependency. It does not keep a second implementation of a mechanism the engine has, and it does not add
   private state stores, execution engines, library formats or prediction wrappers.
 - **Ownership.** One agent owns architectural convergence: engine changes and shared interfaces. Research agents own
   their experiments. Before starting an engine change, check who owns it. Two agents never implement the same

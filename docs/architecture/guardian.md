@@ -180,9 +180,38 @@ after edits, and generalises to unfamiliar words and situations. Report quality 
 against frozen B2Y separately. Beating B2Y is not a prerequisite for the architectural
 verdict. Until the harness runs, expected ablation outcomes remain hypotheses.
 
+## Computational authority
+
+For every research qualification and integration PR, answer the six public API questions
+at the end of the [template](../../.github/pull_request_template.md). Include the consumer
+dependency manifest, the public commands or calls used, and a trace from each learned
+decision to its native producer and checkpoint state. Follow [the authority rule](principles.md#public-api-and-computational-authority).
+Guardian independently verifies the exact revision and withholds QLM-native qualification
+for a violation or missing evidence. CI can check coverage. It cannot establish ownership.
+
+Run `python3 scripts/architecture/public_api.py /path/to/consumer/Cargo.toml` on each
+external Rust package or virtual workspace. CI checks tracked consumer manifests outside
+the root and direct engine crates. Inspect indirect dependencies and all non-Rust paths
+manually. Dependency names alone cannot establish computational authority.
+
+1. Train from observations through a public surface. Record revisions, budgets, inputs,
+   checkpoint identity, predictions, full distributions and dependency witnesses. Separate
+   fitted parameters and acquired computations from researcher-supplied choices.
+2. Save a native checkpoint. Start the standard runtime in a clean environment with only
+   the checkpoint and new requests. Exclude the application, corpus, auxiliary state and
+   derived caches. Compare predictions, distributions and dependencies exactly. If only
+   post-save results are observable, explicitly leave pre-save parity unverified.
+3. Hold inputs and parameters fixed. Remove or redirect a responsible relationship,
+   test an unrelated edit and compare against the predicted changes. Exercise any warm
+   caches and prepared plans against cold execution after editing. Check restoration and
+   deterministic replay exactly. Every accelerator must rebuild from authoritative state.
+4. Attach commands, receipts, failed controls and unresolved API requirements. Identify
+   predictions that survive removal. An external comparison or a partial check must keep
+   its narrower label. Requalify after every change to computational authority.
+
 ## Production PR checklist
 
-Keep the seven headings in the [PR template](../../.github/pull_request_template.md).
+Keep all thirteen headings in the [PR template](../../.github/pull_request_template.md).
 The [constitution workflow](../../.github/workflows/constitution.yml) checks for answers.
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.
