@@ -2,7 +2,7 @@ PY := .venv/bin/python
 RESEARCH ?= ../esoteric/q-lm
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build cli test test-py test-py-unit test-py-registry parity bench bench-py bench-block check watch qualify
+.PHONY: build cli test test-py test-py-unit test-py-registry parity bench bench-py bench-block check qualify
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -71,5 +71,3 @@ qualify: check test test-py  ## format, lint, Rust and Python tests and the arch
 	$(PY) -B scripts/architecture/knotrail_boundary.py
 	$(PY) -B scripts/architecture/public_api.py
 
-watch:            ## watch a run from outside: make watch RUN=path/to/run
-	python3 python/bin/qlm_watch.py $(RUN)

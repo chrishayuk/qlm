@@ -316,6 +316,34 @@ fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_li
     assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
 }
 
+#[test]
+fn resolving_a_document_at_once_answers_and_refuses_as_each_lookup_does() {
+    let d = document(&FACTS);
+    let rows = selected(1.).rows;
+    let agree = || {
+        let g = d.graph();
+        let mut all = rows.members(&g, WIDTH);
+        // twice: the second pass meets every form again
+        for token in g.token_sequence().unwrap().repeat(2) {
+            assert_eq!(all.member(token), rows.member(&g, token, WIDTH));
+        }
+    };
+    agree();
+    let token = d.graph().token_sequence().unwrap()[4];
+    link_form(&mut d.graph_mut(), token, false).unwrap();
+    agree();
+    let g = d.graph();
+    let last = *g.token_sequence().unwrap().last().unwrap();
+    let (form, _) = rows.member(&g, last, WIDTH).unwrap().unwrap();
+    assert!(matches!(
+        rows.members(&g, WIDTH).member(form),
+        Err(ReadError::Identity(_))
+    ));
+    let other = rows.members(&g, WIDTH + 1).member(last);
+    assert_eq!(other, rows.member(&g, last, WIDTH + 1));
+    assert!(other.is_err());
+}
+
 // C3 and C9. BEN is a non-cut word unique to the second clause. Redirecting to the first holder crosses the clause cut.
 #[test]
 fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {

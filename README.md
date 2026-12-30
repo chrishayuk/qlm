@@ -172,9 +172,7 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
 - **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
   arrays). The engine reads and writes native format 3. Experimental arms can share
   one exact fitted base.
-- **Observability:** mergeable metrics, a standard capability breakdown, run directories
-  that can be watched from outside while a run is going, and verified per-pass computation
-  traces.
+- **Observability:** verified per-pass computation traces.
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
 code is the engine's reference implementation: the working graph is bit-identical to it,
@@ -227,7 +225,7 @@ share the formats, observability and interfaces: the **language model** and **co
               stores; reads/: addressing, walks and paths      │
                                                                │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
+ shared       qlm-format (immutable checkpoints)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
@@ -388,7 +386,6 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
                     model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
-crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-api      shared checkpoint execution and document inspection
 crates/qlm-server   local stdio and loopback HTTP transports
@@ -399,7 +396,6 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
-python/bin          qlm_watch.py (watch a run from outside)
 python/tests        parity with the Python reference (block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -447,7 +443,6 @@ python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
 make parity       # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
-make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
 make bench-py     # engine against the reference on TinyStories (block)
 make qualify      # format, lint, Rust and Python tests and the architecture rules
@@ -484,25 +479,8 @@ for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same fo
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
 ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
-m = qlm.observe.Metrics()                            # sums only: merges exactly across workers
-m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
-print(m.report("model vs reference"))
-run = qlm.observe.Run("runs/x", {"model": "block-s1"})   # watchable from outside
-run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
-
 # capabilities and effects: qlm.capabilities (examples in python/tests/test_capability.py, test_effects.py,
 # test_promote.py). The cycle and every write to the working graph are Rust's alone.
 from qlm.capabilities import acquire_effect, promote_template, fit_capability_address
 ```
 
-## Watching a run
-
-A run directory has `events.jsonl` (appended and flushed per event) and `status.json`
-(replaced atomically). From any terminal, or any machine that can see the directory:
-
-```
-python3 python/bin/qlm_watch.py RUN_DIR          # live view, redraws every 2 s
-python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
-```
-
-Metrics are kept as sums (`qlm.observe.Metrics`), so shards and workers merge exactly.

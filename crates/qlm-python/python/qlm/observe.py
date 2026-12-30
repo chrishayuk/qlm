@@ -1,7 +1,5 @@
-"""Observability: metrics, watchable run directories and file identity.
+"""Observability: a session's graph view, its edits and their refusals.
 
-- ``Metrics`` and ``Run`` (a run directory that ``python/bin/qlm_watch.py`` follows);
-- ``file_sha256`` (the identity checkpoints and dependency manifests record);
 - the names of a composed session's graph view and graph edits (``Session.mentions``, ``reads``, ``apply_graph_edit``):
   the typed edit requests (``TokenSet``, ``MentionValue``, ``MentionRepoint``, ``SlotSet``, ``SlotMove``, ``SlotClear``, and ``ControlEdge``, an edge no read addresses, for a control arm),
   ``GRAPH_VIEW_KEYS`` (the keys of their dicts, by name), ``GRAPH_EDITS_KEY`` (the record's key for the edits),
@@ -36,12 +34,10 @@ from ._engine import (  # noqa: F401
     HeldByOpenRead,
     MentionRepoint,
     MentionValue,
-    Metrics,
     NotATokenNode,
     ReconstructionConflict,
     ReconstructionRefused,
     RegionOpenEdit,
-    Run,
     SlotClear,
     ControlEdge,
     SlotMove,
@@ -56,11 +52,10 @@ from ._engine import (  # noqa: F401
     TokenSet,
     UnknownEpoch,
     UnstampedId,
-    file_sha256,
 )
 
 __all__ = [
-    "Metrics", "Run", "file_sha256", "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY", "GRAPH_EDIT_KEYS",
+    "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY", "GRAPH_EDIT_KEYS",
     "GRAPH_EDIT_PROVENANCE", "GRAPH_EDIT_MARK", "GRAPH_EDIT_HELD_BY_OPEN_READ",
     "HeldByOpenRead", "TokenSet", "MentionValue", "MentionRepoint", "SlotSet", "SlotMove", "SlotClear", "ControlEdge",
     "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",

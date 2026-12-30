@@ -760,14 +760,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "qlm-metrics"
-version = "0.2.2"
-dependencies = [
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "qlm-program"
 version = "0.2.2"
 dependencies = [
@@ -787,7 +779,6 @@ dependencies = [
  "qlm-alu",
  "qlm-block",
  "qlm-format",
- "qlm-metrics",
  "qlm-program",
  "qlm-synth",
  "rayon",

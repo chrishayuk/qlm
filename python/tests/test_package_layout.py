@@ -84,7 +84,6 @@ if __name__ == "__main__":
 def test_engine_binary_is_the_loaded_extension():
     import os
     assert os.path.isabs(qlm.ENGINE_BINARY) and qlm.ENGINE_BINARY == os.path.abspath(_engine.__file__)
-    assert len(qlm.observe.file_sha256(qlm.ENGINE_BINARY)) == 64
 
 
 GRAPH_READS = {"attr", "current", "dense", "edges", "incoming", "kind", "model_ref", "node_ref", "nodes_of", "provenance",

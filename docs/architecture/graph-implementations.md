@@ -280,7 +280,6 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | qlm-alu | [value.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-alu/src/value.rs) | NodeId is a typed carrier. No independent graph lookup. |
 | qlm-api | [rpc.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-api/src/rpc.rs) | Request lifecycle and handles delegate graph execution to block. |
 | qlm-cli | [run.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-cli/src/run.rs) | Dispatch, input order and display use the existing session. |
-| qlm-metrics | [run.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-metrics/src/run.rs) | Reports and run files record results without controlling graph state. |
 | qlm-python | [stamped.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-python/src/stamped.rs) | Bindings guard handles against the shared epoch contract. No independent graph store. |
 | qlm-server | [lib.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-server/src/lib.rs) | Transport and request routing delegate to the API. |
 | qlm-step | [lib.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-step/src/lib.rs) | Machine trace and register replay concern instruction state, outside structural graph ownership. |

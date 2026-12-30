@@ -2,7 +2,6 @@
 //!
 //! One module per bound area:
 //! - [`graph`]: a read-only copy of a session's working graph (`Graph`; conversions in [`graph_state`]);
-//! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
@@ -51,7 +50,6 @@ mod exact;
 mod features;
 mod graph;
 mod graph_state;
-mod metrics;
 mod modes;
 mod native_fit;
 mod promote;
@@ -98,7 +96,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_state::register(m)?;
     embed_fit::register(m)?;
     relevance_fit::register(m)?;
-    metrics::register(m)?;
     block::register(m)?;
     readout::register(m)?;
     native_fit::register(m)?;

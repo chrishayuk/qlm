@@ -16,13 +16,13 @@ the architecture:
   effects: capabilities whose output is a new version of working-graph state;
 - ``qlm.block``: the embedding-native block's steps, sessions and checkpoints;
 - ``qlm.learn``: learning (readout fits, local credit, EM, counting), separate from inference;
-- ``qlm.observe``: metrics, run directories, file identity;
+- ``qlm.observe``: a session's graph view, its edits and their refusals;
 - ``qlm.transitional``: the per-mechanism sessions the convergence will replace (no new private state there).
 
 Build identity: ``qlm.ENGINE_REVISION`` is the source revision the engine was built from (``-dirty`` when a
 tracked file differed from it or ``crates/`` held an untracked file); ``qlm.ENGINE_BINARY`` is the absolute path of the loaded extension module
 (``qlm._engine.__file__``). A run that reports results should record both, and the sha256 of ENGINE_BINARY
-(``qlm.observe.file_sha256(qlm.ENGINE_BINARY)``) as the identity of the build it ran: a revision names sources, the
+(``hashlib.file_digest``) as the identity of the build it ran: a revision names sources, the
 hash names the binary.
 
 Every name of the engine is exposed in exactly one of these (or here).
