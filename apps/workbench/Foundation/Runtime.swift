@@ -3,7 +3,7 @@ import Foundation
 struct WorkbenchCLI {
     let cli,root:URL
     var conversations:URL { root.appendingPathComponent("Conversations") }
-    static let operations = ["info","rpc","fit","append","evaluate","authority"]
+    static let operations = ["info","run","rpc","fit","append","evaluate","authority","call"]
     static let limits = ["--max-tokens","3000000","--max-stories","10000","--max-steps","32","--max-evidence","32"]
     func call(_ args:[String]) async throws -> Data {
         let data = try await invoke(args+Self.limits,timeout:240,outputLimit:64_000_000)
@@ -78,12 +78,8 @@ struct WorkbenchCLI {
         return Inspection(prefix:prompt,prediction:prediction,receipt:nil,index:nil,raw:raw)
     }
     func evaluate(_ model:OpenModel,input:URL) async throws -> (Evaluation,Data) {
-        let raw = try await call(["evaluate",model.reference,"--input",input.path])
-        let value = try JSONDecoder().decode(Evaluation.self,from:raw)
-        guard value.pin == model.id, value.protocol == model.info.capabilities.benchmark,
-              value.vocabulary_pin == model.info.vocabulary_pin, value.engine == model.info.engine,
-              value.version == model.info.version, value.targets > 0 else { throw failure("Wrong panel identity.") }
-        return (value,raw)
+        let result = try await measure(model,input:input,nul:false)
+        return (result.score,result.original)
     }
 }
 

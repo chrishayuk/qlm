@@ -108,6 +108,18 @@ def check(db):
     refuse(lambda: model.generate(**dict(params, evidence_limit=33)))
     cli("evaluate", loc, "--input", data/"held.txt", "--suite", "lt94", ok=False)
     refuse(lambda: model.evaluate(docs, suite="lt94"))
+    embedded = {}
+    for suite, case_id in [("foundation.lt.v1","LT-001"), ("foundation.cap.v1","C001"),
+                           ("foundation.arithmetic.v1","1dc-8")]:
+        selected = dict(suite=suite, case_id=case_id)
+        got = model.evaluate(**selected)
+        assert got == cli("evaluate", loc, "--suite", suite, "--case-id", case_id)
+        row = got["result"]["cases"][0]
+        assert row["row_pin"] == model.predict(row["prompt"])["result"]["row_pin"]
+        assert row["actual"] == model.generate(row["prompt"],steps=got["result"]["steps"])["result"]["continuation"]
+        embedded[suite] = (selected, got)
+        refuse(lambda: model.evaluate(docs, **selected))
+        cli("evaluate", loc, "--suite", suite, "--case-id", "bad", ok=False)
     cases = (data/"held.txt").read_text().splitlines()
     panel = model.evaluate(cases)["result"]
     assert panel == cli("evaluate", loc, "--input", data/"held.txt")["result"]
@@ -133,6 +145,9 @@ def check(db):
             return json.loads(rpc.stdout.readline())
         send("model.run",probe)
         assert read()["result"] == traced
+        for selected, got in embedded.values():
+            send("model.evaluate", selected)
+            assert read()["result"] == got
         send("model.run",params)
         assert read()["result"] == run
         send("observation.verify",dict(telemetry=disk["telemetry"],input=params))

@@ -56,7 +56,7 @@ fn check_report(v: &Value) -> Result<()> {
         .remove("report_sha256")
         .ok_or("missing fingerprint")?;
     if expected != digest(&tmp)
-        || v["protocol"] != SUITE
+        || !v["protocol"].is_string()
         || v["engine"] != ENGINE
         || v["version"] != VERSION
         || v["pin"].as_str().is_none_or(|p| p.len() != 64)
@@ -69,6 +69,9 @@ fn check_report(v: &Value) -> Result<()> {
 pub fn compare(a: &Value, b: &Value) -> Result<Value> {
     check_report(a)?;
     check_report(b)?;
+    if a["protocol"] != SUITE || b["protocol"] != SUITE {
+        return panels::compare(a, b);
+    }
     for k in ["vocabulary_pin", "population_sha256", "targets", "unknown"] {
         if a[k].is_null() || a[k] != b[k] {
             return Err(format!(

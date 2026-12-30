@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {
+      "expected": "snake",
+      "id": "C001",
+      "prompt": "honey tiger milk silver snake glass rice mango honey tiger milk silver"
+    },
+    {
+      "expected": "lily",
+      "id": "C002",
+      "prompt": "the girl named lily had a red ball , and every day the girl named"
+    },
+    {
+      "expected": "mia",
+      "id": "C003",
+      "prompt": "the girl named mia had a red ball , and every day the girl named"
+    }
+  ],
+  "id": "foundation.cap.v1",
+  "metric": "First generated ID and strict gold rank, absent gold unscored",
+  "reference": "cap.canonical",
+  "rule": "known",
+  "source_sha256": "dd66560d7d6d0ccfe1e9c2ab1ae3a06c465078e61ab7e5a4efe184b9a518bbb0",
+  "steps": 1,
+  "title": "QLM-CAP • canonical"
+}

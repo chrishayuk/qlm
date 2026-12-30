@@ -34,7 +34,9 @@ class Model:
         return self.call("experiment.turn", history=history, prompt=prompt, max_tokens=steps,
                          seed=seed, limit=limit, **options)
 
-    def evaluate(self, stories, **options):
+    def evaluate(self, stories=None, **options):
+        if stories is None:
+            return self.call("model.evaluate", **options)
         return self.call("model.evaluate", stories=stories, **options)
 
     def info(self, **options):

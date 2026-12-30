@@ -21,15 +21,25 @@ struct OpenModel: Identifiable {
 struct RuntimeInfo: Decodable {
     struct Features: Decodable {
         let experiment_version, catalogue_version:Int
+        let per_use:Bool
+        let evidence_version:Int
         let authority, benchmark:String
     }
     let schema, engine, pin, vocabulary_pin, version:String
     let stories, tokens:Int
     let enabled:Bool
     let capabilities:Features
+    struct Learner:Decodable {
+        struct Policy:Decodable {
+            struct Rule:Decodable { let active:Bool; let candidates,scans:Int }
+            let rules:[Rule]
+        }
+        let policy:Policy
+    }
+    let learner:Learner
     let parent:String?
     func validate() throws {
-        guard schema == "qlm.runtime.v1", engine == "qlm-foundation/2", pin.count == 64,
+        guard schema == "qlm.runtime.v1", engine == "qlm-foundation/2", pin.count == 64, capabilities.evidence_version == 2,
               pin.allSatisfy(\.isHexDigit), stories > 0, tokens > 0 else { throw failure("Incompatible public Runtime.") }
     }
 }
@@ -43,16 +53,22 @@ struct Prediction:Decodable {
         struct Location:Decodable {
             let story:Int?
             let line, slot:Int
-            var label:String { (story.map { "Story \($0)" } ?? "Prompt") + " · line \(line) · slot \(slot)" }
+            func label(_ scope:String)->String { (scope == "prompt" ? "Prompt" : (story.map { "Story \($0)" } ?? "Unspecified")) + " · line \(line) · slot \(slot)" }
         }
         struct Item:Decodable {
-            let admitted:Bool
             struct Use:Decodable { let direction, lag, prompt_slot:Int; let source:Location }
+            let admitted:Bool
             let definition, index, outcome:Int
             let scope:String
             let target:Location
             let uses:[Use]
         }
+        struct Stage:Decodable {
+            let active:Bool
+            let historical,local,definition,qualification,top,matched,admitted,excluded:Int
+            let probability:Double
+        }
+        let stages:[Stage]
         let items:[Item]
         let inspected, offset, total, matched, admitted, excluded:Int
     }
@@ -60,12 +76,13 @@ struct Prediction:Decodable {
     let forms:[String], mass:[Double], ranked:[Int]
     let steps:[Step]
     let evidence:Evidence
-    func check(_ expected:String) throws {
+    func check(_ expected:String, limit:Int = 32) throws {
         guard pin == expected, row_pin.count == 64, !forms.isEmpty, forms.count == mass.count,
               !ranked.isEmpty, ranked.allSatisfy(forms.indices.contains), mass.allSatisfy({(0...1).contains($0)}),
               evidence.total == evidence.matched, evidence.admitted >= 0, evidence.excluded >= 0,
               evidence.matched >= evidence.admitted, evidence.matched - evidence.admitted == evidence.excluded,
-              evidence.items.count <= 32, evidence.items.allSatisfy({ forms.indices.contains($0.outcome) }),
+              evidence.offset >= 0, evidence.items.count <= limit,
+              evidence.stages.allSatisfy({ forms.indices.contains($0.top) && (0...1).contains($0.probability) }), evidence.items.allSatisfy({ forms.indices.contains($0.outcome) }),
               steps.enumerated().allSatisfy({ $0.offset == $0.element.index && forms.indices.contains($0.element.outcome) })
         else { throw failure("Runtime returned an inconsistent prediction.") }
     }
@@ -110,11 +127,24 @@ struct Inspection {
 struct Evaluation:Decodable {
     let pin, population_sha256, vocabulary_pin, engine, version, `protocol`:String
     let bits,perplexity,top1,top5,top10:Double
-    let targets,unknown:Int
+    let targets,unknown,inspected:Int
 }
 
 struct Definition: Decodable, Identifiable {
     let id,title:String
-    let metric,reason:String?
+    let metric,reason,source,population_sha256,overlap:String?
+    let count:Int?
+    struct Reference:Decodable {
+        let score:String?, original:String?
+        init(from decoder:Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let name = try? value.decode(String.self) { original = name; score = nil }
+            else {
+                struct Archived:Decodable { let score:String? }
+                original = nil; score = try value.decode(Archived.self).score
+            }
+        }
+    }
+    let reference:Reference?
     let executable:Bool
 }

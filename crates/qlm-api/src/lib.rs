@@ -1,6 +1,7 @@
 //! Sole model-facing boundary. All numerical and evidence decisions belong to Foundation.
 mod catalogue;
 mod experiment;
+mod panels;
 mod verification;
 pub use verification::compare;
 mod observe;
@@ -172,13 +173,11 @@ impl Runner {
                 only(&p, &["left", "right"])?;
                 compare(&p["left"], &p["right"])?
             }
+            "model.evaluate" if p.get("suite").is_some_and(|s| s != SUITE) => {
+                self.panel(&p, &o, stop)?
+            }
             "model.evaluate" => {
                 only(&p, &["stories", "suite"])?;
-                if p.get("suite").is_some_and(|s| s != SUITE) {
-                    return Err(format!(
-                        "incompatible scorer, use {SUITE} or the archived harness"
-                    ));
-                }
                 let docs: Vec<String> = parse(p["stories"].clone())?;
                 let mut panel = self
                     .model

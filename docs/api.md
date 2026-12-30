@@ -31,8 +31,9 @@ Use `Runner::train(path, limits, params, stop)` to create a model and `publish` 
 | model.info | Empty object | Schema, engine, version, limits, capabilities, pin, vocabulary pin, counts, authority and policy |
 | model.run | prompt, steps, optional seed, evidence_offset, evidence_limit | Ordered forms, mass, ranked IDs, initial row_pin, steps, stop, continuation, evidence and model pin |
 | model.evaluate | stories, optional suite | Position rows, metrics, ordered population digest, vocabulary pin and report fingerprint |
+| model.evaluate | Embedded suite ID in suite, optional case_id | Frozen prompt report with verdicts, row pins, coverage and fixture identity |
 | benchmark.catalogue | Empty object | Definitions, manifest provenance and eligibility |
-| benchmark.compare | left and right evaluation results | Paired target rows with right minus left bits and both scores |
+| benchmark.compare | left and right evaluation results | Paired target rows with right minus left bits and both scores, or paired case verdicts for embedded suites |
 | experiment.turn | history, prompt, max_tokens, optional seed, limit | Opaque UTF-8 record and SHA-256 |
 | experiment.verify | Original record and sha256 | Exact replay or refusal |
 | experiment.step | receipt, zero-based index, offset and limit | Verified pre-draw prefix, original draw and initial prediction for that prefix |
@@ -46,6 +47,8 @@ Complete text supplies the exact prompt to the learner with no earlier turns. Ch
 A turn record binds literal context, request, limits, version, model, row, evidence page and draws. Store its original string. Cross-revision comparison uses a recorded baseline. First verify that baseline on the source pin. A replay reuses the original seed and budget. Expanding a draw requires exact row-pin agreement. Edited contexts need a new turn.
 
 [CLI examples](cli.md) · [Telemetry](telemetry.md) · [Python](python.md)
+
+See the [embedded panel contract](cli.md#embedded-panels) for protocol names and denominators. Compare two unmodified inner results, keeping the report fingerprints. The digest detects accidental edits. It does not authenticate a producer. Replay against the original model to verify an untrusted result.
 
 ## Prediction evidence
 

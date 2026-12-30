@@ -19,6 +19,7 @@ qlm info PATH[@PIN]
 qlm run|generate PATH[@PIN] --prompt TEXT --steps N [--seed N] [--offset N] [--limit N]
 qlm chat PATH[@PIN] --prompt TEXT --steps N [--seed N] [--history JSON_ARRAY_FILE]
 qlm evaluate PATH[@PIN] --input FILE [--suite foundation.next.v1]
+qlm evaluate PATH[@PIN] --suite EMBEDDED_ID [--case-id ID]
 qlm rpc PATH[@PIN]
 qlm serve PATH[@PIN] --port PORT
 qlm call PATH[@PIN] --method METHOD --params JSON_FILE
@@ -82,6 +83,12 @@ fn run() -> Result<()> {
     let mut params = json!({});
     let mut port = None;
     match cmd.as_str() {
+        "evaluate" if !opts.contains_key("--input") => {
+            params["suite"] = json!(need(&mut opts, "--suite")?);
+            if let Some(id) = opts.remove("--case-id") {
+                params["case_id"] = json!(id);
+            }
+        }
         "fit" | "append" | "evaluate" => {
             let data = file(need(&mut opts, "--input")?)?;
             let docs: Vec<_> = match opts.remove("--format").as_deref() {

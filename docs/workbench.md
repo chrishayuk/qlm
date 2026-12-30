@@ -2,6 +2,8 @@
 
 Workbench is a native SwiftUI client for the local QLM Runtime. Chat, Playground and Laboratory share the same checkpoint selection. The Foundation build uses the bundled public executable for model operations. It does not embed a Python bridge, open the engine's databases, reconstruct predictions or fall back to an archived worker.
 
+See the [Wave 1 review](workbench-wave1.md) for Learning Inspector, scale comparisons, benchmark coverage and signed application checks. The three embedded suites require the separate Wave 1 public Runtime.
+
 ## Build and open on macOS
 
 Use a Mac with Xcode command-line tools, a Swift compiler supporting macOS 14 or later, stable Rust and Python 3 for the example checks. From a combined checkout containing Foundation, Runtime, the Workbench sources and `examples/data`, run

@@ -23,7 +23,7 @@ struct WorkbenchSidebar: View {
                 lab.page = .models
             } label: { Label("Laboratory",systemImage:"flask").frame(maxWidth:.infinity,alignment:.leading).padding(7) }
                 .buttonStyle(.plain).font(.headline)
-            ForEach([Workspace.models,.training,.evaluation,.graph,.notebook,.history]) { page in
+            ForEach([Workspace.models,.training,.evaluation,.curves,.learning,.graph,.notebook,.history]) { page in
                 destination(page).padding(.leading,14)
             }
             Divider().padding(.vertical,4)
