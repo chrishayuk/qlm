@@ -1,4 +1,10 @@
-"""Verify archived development inputs and exact Rust inference. No training."""
+"""Replay the 1,000 recorded answers of the two frozen models from their saved revisions, each time in a new process.
+No training.
+
+The answers were recorded when the models were checkpoints. A revision has another name than the checkpoint it was
+published from, so an answer may differ in the engine's revision and in the model's name, and in nothing else: with
+those two put back, every line has to give the digest that was recorded then.
+"""
 
 import hashlib
 import json
@@ -26,30 +32,21 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def checkpoint(path, expected):
-    m = read(path / "manifest.json")
-    require(m["checkpoint_id"] == expected, path)
-    for record in [m["vocab"], *m["arrays"].values()]:
-        f = path / record["file"]
-        require(sha(f) == record["sha256"], f)
-    print(expected, len(m["arrays"]), "arrays and vocabulary verified", flush=True)
-
-
-def panel(binary, revision, model, payload, count, expected, reference):
+def panel(binary, revision, model, payload, count, pin, recorded_as, reference):
     with tempfile.TemporaryFile() as stream:
         stream.write(payload)
         stream.seek(0)
         with subprocess.Popen(
-            [binary, "run", model], stdin=stream, stdout=subprocess.PIPE
+            [binary, "run", f"{model}@{pin}"], stdin=stream, stdout=subprocess.PIPE
         ) as p:
             header = next(p.stdout)
             meta = json.loads(header)
             require(
                 meta["engine_revision"] == revision
-                and meta["checkpoint_id"] == expected,
+                and meta["checkpoint_id"] == pin,
                 meta,
             )
-            raw, normal = hashlib.sha256(header), hashlib.sha256()
+            raw, normal, named = hashlib.sha256(header), hashlib.sha256(), 0
             for i, line in zip(range(count), p.stdout, strict=True):
                 obj = json.loads(line)
                 require(
@@ -68,23 +65,24 @@ def panel(binary, revision, model, payload, count, expected, reference):
                 expected_field = b'"engine_revision":"' + reference.encode() + b'"'
                 require(field in line, i)
                 raw.update(line)
-                normal.update(
-                    hashlib.sha256(line.replace(field, expected_field)).digest()
-                )
+                line = line.replace(field, expected_field)
+                named += line.count(pin.encode())
+                line = line.replace(pin.encode(), recorded_as.encode())
+                normal.update(hashlib.sha256(line).digest())
             require(p.wait() == 0, "CLI failure")
-    return raw.hexdigest(), normal.hexdigest()
+    return raw.hexdigest(), normal.hexdigest(), named
 
 
 def main(q, binary, revision):
     base = q / "native2-20261222"
     matrix = base / "delivery/matrix"
     pre = base / "pretrain"
-    native = q / "run-20261221/final/del4-native-1"
-    composed = q / "run-20261222/compose-005-repro-a1302561/regulated"
+    native = q / "revisions-20261230/native/model.qlm"
+    composed = q / "revisions-20261230/composed/model.qlm"
+    n_pin = "d0bf7f7de4bcd143a99e5c6b38395823dfd806a7b18f0565d6103ad925495482"
+    c_pin = "41bb1b9d4ccbaa9c75f24b7bb82a2ba00da6257406ededc4c8cc4c1154a348fc"
     n_id = "d551bac50c11cc6148c335a0dbe4ad9f513e04fd1d3abc6f7113d68b30231a45"
     c_id = "6148019aa330b35f61826ef8f7bcc4230c8e7f1aab952c7625d98102b3a94394"
-    checkpoint(native, n_id)
-    checkpoint(composed, c_id)
     items = read(pre / "items.json")[:600]
     prompts = [dict(prompt=x[2], max_tokens=1, distribution=True) for x in items]
     stories = [
@@ -97,9 +95,10 @@ def main(q, binary, revision):
         "panel drift",
     )
     print("binary", sha(binary), "revision", revision, flush=True)
-    for model, body, count, cid, old, target in [
+    for model, pin, body, count, cid, old, target in [
         (
             native,
+            n_pin,
             (matrix / "openings").read_bytes(),
             200,
             n_id,
@@ -108,6 +107,7 @@ def main(q, binary, revision):
         ),
         (
             composed,
+            c_pin,
             payload,
             800,
             c_id,
@@ -115,11 +115,11 @@ def main(q, binary, revision):
             "36a9fcf3f8df2c158bfac4490e7216bd81ef3cc8544feeda18a815ae5b6aa2c3",
         ),
     ]:
-        first = panel(binary, revision, model, body, count, cid, old)
-        print(cid, count, *first, flush=True)
-        require(first[1] == target, "response drift after revision normalization")
+        first = panel(binary, revision, model, body, count, pin, cid, old)
+        print(pin, count, *first, flush=True)
+        require(first[1] == target, "an answer differs in more than the two names")
         require(
-            first == panel(binary, revision, model, body, count, cid, old),
+            first == panel(binary, revision, model, body, count, pin, cid, old),
             "cold replay differs",
         )
         print("exact cold replay", count, flush=True)
