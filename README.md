@@ -140,6 +140,9 @@ pip install qlm-engine
 The [README of the release](https://github.com/chrishayuk/qlm/blob/v0.2.2/README.md) describes that package and the
 models it downloads. The rest of this section is about a checkout.
 
+**On Windows a build of this checkout cannot save a model yet**, so `qlm fit` and `qlm acquire` fail there. It opens a model
+that macOS or Linux saved ([knotrail#163](https://github.com/chrishayuk/knotrail/issues/163)).
+
 ### From Python
 
 `make build cli` builds the extension into `.venv` and the `qlm` command. The model here is fitted in a second from
@@ -299,7 +302,7 @@ engine you run with `qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) an
 
 ### The `qlm` command
 
-Prebuilt binaries (macOS arm64, Linux x86_64, Windows x86_64), or build from source:
+Prebuilt binaries of the last release (macOS arm64, Linux x86_64, Windows x86_64), or build that release from source:
 
 ```
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
