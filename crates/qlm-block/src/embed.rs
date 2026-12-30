@@ -2,6 +2,7 @@
 //!
 //! Dense rows, or sparse rows (CSR) for sparse codes. Both give identical results: a sparse
 //! row skips only exact zeros.
+use std::borrow::Cow;
 
 #[derive(Clone, Debug)]
 pub enum Embeddings {
@@ -92,6 +93,15 @@ impl Embeddings {
                     out[idx[p] as usize] += a * val[p];
                 }
             }
+        }
+    }
+
+    /// Every row in order, bit for bit as a dense table holds them. ([`Embeddings::row`] adds each number to zero, which
+    /// loses the sign of a negative zero.)
+    pub fn table(&self) -> Cow<'_, [f64]> {
+        match self {
+            Embeddings::Dense { data, .. } => data.as_slice().into(),
+            _ => (0..self.rows()).flat_map(|r| self.row(r)).collect(),
         }
     }
 

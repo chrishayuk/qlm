@@ -16,7 +16,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = "registry+https://github.com/rust-lang/crates.io-index"
 STORAGE = {"rusqlite", "libsqlite3-sys", "sqlx", "sqlite", "diesel"}
-REVIEWED_FEATURES = set()  # a feature joins this set in the change that records its review in knotrail.md
+# a feature joins this set in the change that records its review in knotrail.md; `sqlite` turns the other two on
+REVIEWED_FEATURES = {"sqlite", "ordered2", "digest"}
 INCLUDED = re.compile(r'(?:include(?:_str|_bytes)?!\s*[(\[{]|#!?\[\s*path\s*=)[^;\]]*knotrail', re.I)
 
 

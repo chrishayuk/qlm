@@ -16,7 +16,7 @@ use super::fields::{bad, floats, Out, Sec};
 use qlm_format::{Array, Checkpoint, Error, Result};
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "read_policy";
+pub(crate) const NAME: &str = "read_policy";
 
 /// A named policy's parameters and their description.
 #[derive(Clone, Debug, PartialEq)]

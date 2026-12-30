@@ -51,14 +51,7 @@ impl<'a> Part<'a> {
     }
 
     fn table(&mut self, name: &str, e: &'a Embeddings) {
-        let shape = [e.rows(), e.d()];
-        match e {
-            Embeddings::Dense { data, .. } => self.add(name, &shape, data),
-            _ => {
-                let data: Vec<f64> = (0..e.rows()).flat_map(|i| e.row(i)).collect();
-                self.add(name, &shape, data)
-            }
-        }
+        self.add(name, &[e.rows(), e.d()], e.table());
     }
 
     fn relevance(&mut self, name: &str, r: &'a Relevance) {

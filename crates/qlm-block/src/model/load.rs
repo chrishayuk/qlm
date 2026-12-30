@@ -4,7 +4,7 @@ use super::{Arm, Model};
 use crate::address::{Addressing, Relevance};
 use crate::attention::AttentionConfig;
 use crate::embed::Embeddings;
-use crate::memory::Memory;
+use crate::memory::{Memory, Support};
 use crate::readout::Readout;
 use qlm_format::{Checkpoint, Error, Result};
 
@@ -227,7 +227,12 @@ impl Model {
                                     .into(),
                             )
                         })?;
-                    mem.validate_v2(&ck.array("key_counts")?.data, positions as f64)
+                    let support = Support {
+                        counts: ck.array("key_counts")?.data.clone(),
+                        positions: positions as f64,
+                    };
+                    let mem = mem
+                        .supported(support)
                         .map_err(|e| Error::Format(format!("memory v2 contract: {e}")))?;
                     Some(mem)
                 }

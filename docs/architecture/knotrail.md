@@ -104,14 +104,29 @@ checksum in `Cargo.lock`, with default features disabled. The former pin was 0.1
 source that differs is one item in `lib.rs` that Knotrail's own tests use. The rest is in `compute` and `ordered2`.
 Every module that QLM uses (`linked` with its two halves, `attributes`, `undo`, `rows`, `chain`, `postings`, `names`,
 `compact`, `acyclic`, `walk`) has the same source bytes in both, and so has the function `visit` in `lib.rs`. Check
-`cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail` when updating it. No optional feature or additional runtime crate is
-enabled. `compute`, `ordered2` and `digest` add `sha2`, and `sqlite` adds `rusqlite`; each needs its own review.
+`cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail` when updating it. One optional feature is
+enabled, `sqlite`, with the two it needs, `ordered2` and `digest`. `compute` and `query` are not, and each needs its own review.
 
 QLM builds and scores the rows and controls exclusion, reuse and path charges.
 A refused path can already have required a full scored row. Count construction,
 inspected edges, retained values and rollback separately from emitted paths.
 Verify ordinary occurrences, prepared slots and any scoped program calls using
 the same directed walk. Neither DB-75 nor B5.6 closes with a traversal change.
+
+### Review of the `sqlite` feature
+
+It is enabled so that a model can be [a revision of a Knotrail repository](persistence.md). Reviewed on 30 December 2026.
+
+| Question | Answer |
+|---|---|
+| What it adds | `ordered2` (graphs, commits, revisions), `sha2` for their digests, and `rusqlite` 0.40.2 with SQLite 3.53.2 built from source. 30 more packages in `Cargo.lock`, some only for the build or for WebAssembly |
+| Languages | SQLite is C, and building it needs a C compiler. It stores bytes. **No model computation runs in it:** a model is read into Rust structures before the first word, and nothing asks the store during a prediction |
+| Unsafe code | Knotrail forbids it in its own source. SQLite and its binding are not Rust that this check can speak for |
+| Build cost | A small program with Knotrail took 3.5 s of processor time to build without the feature and 85 s with it |
+| Size | A program that does not open a repository is as large as before. The CLI is measured when it opens models |
+| Platforms | The wheel and release builds are macOS on Arm, Linux on x86-64 and Windows on x86-64. Only macOS was built here. `wheels.yml` builds all three for every pull request that changes `Cargo.lock` |
+| Boundary | QLM names no SQLite type, table or file layout. A direct dependency on a storage crate is still refused by `knotrail_boundary.py` |
+| File format | Knotrail may change it between releases. [What QLM does then](persistence.md#when-the-pinned-knotrail-changes) |
 
 ### Names, attributes and postings
 

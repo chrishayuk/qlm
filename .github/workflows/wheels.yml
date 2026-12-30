@@ -7,7 +7,8 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/wheels.yml", "crates/qlm-python/**"]
+    # Cargo.lock: a new dependency may bring code in another language, which only these builds compile on every platform
+    paths: [".github/workflows/wheels.yml", "crates/qlm-python/**", "Cargo.lock"]
   workflow_dispatch:
 
 permissions:

@@ -467,7 +467,10 @@ fn report(ck: &Checkpoint, text: &str, key: &str) {
     use qlm_block::selected_read::SlotTable;
     let sections = Sections::from_checkpoint(ck).unwrap();
     let mut read = sections.selected.clone().unwrap();
-    read.slots = Some(std::sync::Arc::new(SlotTable::of(ck, read.width).unwrap()));
+    let embed = Model::from_checkpoint_base_only(ck).unwrap().embed;
+    read.slots = Some(std::sync::Arc::new(
+        SlotTable::of(&embed, read.width).unwrap(),
+    ));
     let writing = Arm::new(ck, without_selected(&sections));
     let composed = Arm::new(ck, sections.clone());
     for q in &questions(ck, text, key) {

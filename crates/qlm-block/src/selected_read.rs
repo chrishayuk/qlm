@@ -30,7 +30,7 @@ pub use contribution::{Contribution, Evidence, Fitted, Form};
 use qlm_program::capability::Id;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-pub use slot_fit::{SlotRefusal, SlotTable, EMBEDDING};
+pub use slot_fit::{SlotRefusal, SlotTable};
 use std::sync::Arc;
 
 pub const NAME: &str = "selected_read";

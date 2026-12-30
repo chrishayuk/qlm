@@ -1,0 +1,186 @@
+# Saving a model as a Knotrail graph
+
+**Status: `qlm_block::saved` writes and reads every part of a model. No command uses it yet. Fits, the CLI, the Python
+binding and the release tests move to it in the next change, and `qlm-format` is deleted in the one after.** If that next
+change does not come, this module has no reason to stay and is deleted.
+
+One revision of a Knotrail graph holds a whole model. It uses the released Knotrail 0.10.2 with its `sqlite` feature,
+through its public interface only. The owner authorised this on 30 December 2026.
+
+## What a saved model is
+
+| What | In the graph |
+|---|---|
+| Words | A node each, in order under one Vocabulary. END is a node of its own |
+| Learned arrays | A Table that uses the Vocabulary it follows and says what its rows and columns are. Its numbers are blocks of bytes, least significant byte first |
+| Slots, spelling | Typed settings and tables at keys. A rule about a word uses that word's node |
+| Occurrence read | All three forms. A word that a rule or a program names is a use of that word's node, and the program it runs is a use of that program |
+| Numeric read | Typed settings, gates, lexicon, address table, policy parameters and templates. A program it may apply is a use of that program |
+| Programs | A node each, named by content id, which uses the programs it calls. The id is checked again when it is read |
+| Steps | Their place, what they read and write, and their operator's settings and tables |
+| Graph calls | The declaration as typed records. What they report as their origin is the revision that was opened |
+| Meaning | Each part says the engine's own versioned names for it, such as `slots/1`. Another name is refused, so an old revision cannot run under new rules in silence |
+| Identity | The pin of the revision, which its caller supplies. The state pin names the content alone |
+
+**Nothing in a revision goes unread.** Opening notes every node, property and use that a reader asked for, and refuses the
+model if anything is left over. No list of known names is kept beside the readers. A use with another port, weight or
+origin is refused too, and so are settings that say more than their type takes in.
+
+A document's slot versions and other working state are not part of a saved model, and are not in it.
+
+**Counts stay in columns.** A counted continuation is a relation between a context and a word. As a use of its own it
+would take about 60 bytes by Knotrail's own measurements, against 16, so the 49 million of the composed model would need about 3 GB and not 0.8. A table
+of counts uses its Vocabulary, so it is refused when the words or their order change.
+
+## Where a model comes from
+
+No model is saved or opened without its provenance. One node names the engine's revision and the digest of the program that
+ran, when, and the digest of everything the model learned from. It has a record for the base model and for each section:
+who wrote it, its sources by path and digest, and what the fit measured. A source is one node, however many records use it,
+and a record uses the node of the part it is about. A part without a record is refused, and so is a record of a part that
+is not there.
+
+## Tests
+
+`crates/qlm-block/tests/saved` makes small models, saves them, opens them again and compares every probability bit for bit.
+
+| Capability | Made by | An edit of the saved graph that changes the answer |
+|---|---|---|
+| Base model, with read values, query bands and key-value memory | the test | a number of the tables |
+| Slots, spelling, numeric read | the test, through a file | a slot setting, the copy weight, the value gate |
+| Evidence step, copy step | the test | the read's scale, the copy floor |
+| Programs, their address and contracts | the test, by acquisition | two programs that change names are refused |
+| Graph calls | a checked-in checkpoint, until they can be declared without one | the gain |
+| Reuse form, clause read, selected read, exact memory | the test | a weight of each |
+| Read policy, templates, yes-or-no answers | the test | the policy's weights, the answers' smoothing, the gate |
+| Rules and program forms of the occurrence read | checked-in checkpoints, until the same | the word that a rule or program points at |
+
+The other tests refuse damage at 40 places of a pack, a missing pack, an unknown revision, a revision that holds something
+else, another meaning, a missing or unknown part, anything that nobody reads, and a second writer that read an older
+revision.
+
+`meanings.rs` pins the answers of eleven small models beside the meaning names of their parts, to nine decimal places. If
+an operation changes those answers, the test fails until the operation has a new name. It sees only what those models do.
+The capability address and the execution contracts have names too, but no answer there depends on them.
+
+**What an interrupted save leaves.** Knotrail moves the branch only when everything is on disk. A stop before that leaves a
+repository without this model, and perhaps a pack that nothing names. Opening it is refused. Saving to the same path is
+refused too, because `save` never writes over a file: remove the files first. A stop after that leaves the whole model.
+
+## Evidence from the trial
+
+This module began as a trial outside the repository. Its results are here because the frozen models are too large for a
+test. They have to be repeated with this code before it replaces checkpoints.
+
+Each reopening was in a new process, given the repository and a pin.
+
+- **The composed model `6148019a`:** all 800 recorded answers, byte for byte apart from the engine revision label, with
+  the checkpoint folders blocked by the operating system and a control read that failed.
+- **A model with slots, spelling, numeric read, policy, templates and mask terms** (the learned data of `97cd2d6f` over a
+  stand-in base that nobody fitted): all 80 answers, on the same terms. This shows persistence, not quality.
+- **Rules and program forms of the occurrence read**, from the engine's own checkpoints: equal answers. In the saved
+  graph, swapping two of a program's words changes the words written in 6 of 6 answers. Pointing a rule at another word
+  changes one prediction in six for 3 of the 8 rules. The other 5 change none, so nothing here shows that they are read.
+- **Meanings:** an older and an unknown one on each part of the two large models, each refused for that reason.
+- **Without write access** to the files or their folder, the model opens and gives the same 80 answers.
+- **Programs, graph calls and steps:** 6 tests on small models and the engine's own fixture, with equal probabilities.
+- **What was learned still matters.** One slot count, one spelling count and one numeric gate count were each changed in
+  a revision of its own. The slot count moved 1 answer and the gate count 27, all of them answers in which that read
+  acted. The spelling count moved the letters of 48 prompts. The first revision's answers stayed exact each time.
+- **Refusals:** words swapped or changed, a missing block, an unknown property, use, stage or step, a number that is not
+  finite, a program under another's name, damaged and missing files, an unknown pin, and an edit from a revision that
+  is no longer the newest.
+- **Kills at random moments**, in 24 first publications and 60 edits. After an edit the old revision was always exact.
+  A first publication that had not finished left files that refuse to open, or a complete revision. Every
+  publication that had been acknowledged was exact. 21 edits were cut short and 39 had finished.
+
+| Composed model | Checkpoint | Repository, blocks of 16,000 bytes |
+|---|---:|---:|
+| Size | about 805 MB | 812 MB |
+| Open until ready | 8.7 s | 5.4 to 6.4 s |
+| Peak memory when opened | 1.69 GB | 1.65 to 1.67 GB |
+| Changing one learned number | a whole new checkpoint | 1.2 MB |
+
+The machine was busy, so the times are rough: in the last run, beside two builds, opening took 19 s. Publishing took 3 s and 4.2 GB at peak, because the draft and the finished
+commit are both held.
+
+## What happens to `qlm-format`
+
+| Part | Lines, all | Outcome |
+|---|---:|---|
+| `checkpoint`, `native`, `npy`, `assemble` | 1,148 | Delete. A revision, its pins and typed nodes replace them |
+| `pull` | 312 | Move to the CLI: it fetches a published file and checks its digest. It then fetches a repository |
+| `canonical`, SHA-256 | about 100 | Move to `qlm-block`: programs and policies name their content with them |
+| `text` | 80 | Move to `qlm-block`'s text layer |
+| `Error`, `Array`, the engine revision | about 150 | The errors go. The rest moves to its users |
+
+`qlm-block/src/sections` (4,029 lines with comments) is the other half of the format, and most of it is replaced too. The
+trial, which writes and reads everything in the table above, is 2,600 lines.
+
+**What stays QLM's:** what each node means, the checks that a model is one this engine can run, and which revision to
+open. It keeps no revision system, file format or recovery code. It does own a schema: labels, roles, how numbers are laid
+out in blocks, and the meaning of each part.
+
+## Before it can replace checkpoints
+
+1. **Every fit publishes a revision,** and a refit starts from one.
+2. **Consumers that read `manifest.json`** ask the engine: Workbench's list, the release tests and the parity scripts.
+3. **The two frozen models are published once** from their archived checkpoints, by a tool that never enters `main`. Their
+   1,000 recorded answers are compared again, and every byte that differs is named.
+4. **Graph calls, rules and program forms** are made in a test without a checkpoint.
+5. **One way to copy a model.** It is a small file and at least one pack whose name contains the file's, so renaming one
+   breaks it, with a clean refusal. The CLI needs an export (Knotrail's `backup`), and `pull` and Workbench must use it.
+6. **The largest model this machine can publish** is measured. Publishing held about five times the model's size.
+7. **Rule 10 of the constitution** names format 3 checkpoints. Its new text merges before or with the change that stops
+   loading them.
+
+## How a model is opened
+
+**The rule, set by the owner on 30 December 2026: a model that is opened to be read is opened with `Repository::look` and
+`Verify::Now`.** The whole file is then verified before any of it is used, and nobody needs to be allowed to write it. The
+engine has one function for it, `saved::revision::look`, and `saved::open` uses it.
+
+A program that publishes an edit opens the repository to write, and verifies the whole file first as well. Otherwise it could
+publish on top of damage that its edit did not happen to read. With one bit flipped at any of the places tried in a small
+model's file, both kinds of opening refuse it.
+
+The composed model gave 800 of 800 equal answers this way and held 1.67 GB at most.
+
+## Moving from Knotrail 0.10.1 to 0.10.2
+
+The same trial code, built with each release, saves both models under the same commit and in byte-identical files. Each
+release opens what the other one wrote. In all four combinations the 800 answers of the composed model are equal to the engine's
+own from the checkpoint, and so are the 80 of the model with slots, spelling and numeric read. On 0.10.2 the first revision
+is unchanged after an edit, all 22 changed meanings are refused, and every damaged, missing or interrupted file is refused.
+
+## When the pinned Knotrail changes
+
+Knotrail refuses a file of another format by name and leaves it as it is. So a change of the pinned version either opens the
+models of the old one, shown by equal answers from the same files, or it changes the file format. Then the same pull request
+publishes each kept model again, from a build with the old version, and shows equal answers. No reader for the old format
+stays in the engine.
+
+## Risks
+
+- **Knotrail calls its file format experimental.** 0.10.2 and 0.10.1 open each other's files, but a later release may not. The exact version is pinned,
+  and moving to another would mean publishing the models again from a build that still reads the old files.
+- **Dependencies.** `sqlite` brings SQLite and its bindings into every build that opens a model.
+
+## Upstream gaps
+
+- **U-3: publish a graph without holding it whole.** `ordered2::load` takes rows as they come, but the finished commit
+  holds every pack in memory until it is published. *Use:* a model of 0.8 GB. *Workaround:* none, 4.2 GB at peak. *Proposed:*
+  publication that writes each part as it is complete. *Cost:* memory in proportion to one part.
+- **U-4: remove what an interrupted publication left.** `Repository::unreferenced` lists the files, and the caller deletes
+  them while nobody else is packing, which it cannot know. *Proposed:* a call that removes them under the repository's
+  own lock.
+- **U-5: reads that stay slow after `look` with `Verify::OnRead`.** Each read of an occurrence costs about 7 µs more, and
+  reading it again costs the same. On 100,000 occurrences of 100 bytes a later pass takes 92 to 114 ms after `Verify::Now` or
+  `Repository::open`, and 938 ms here. The documentation says that an object read once stays in memory. *Use:* opening a
+  model from files it may not write. *Cause, from Knotrail's maintainers:* `look` reads everything
+  into memory with either setting, and `OnRead` then computes each object's digest at every read. *What QLM does:* `look`
+  with `Verify::Now`, which is the right choice there and not a stopgap. They plan a fix or a corrected sentence after 0.10.2,
+  which is as slow: 860 to 1,060 ms, against 127 to 159 ms after `Verify::Now`.
+  *Reproduction:* `repro/look-on-read` in the trial, public calls only.
+- **Resources outside the graph** are named by digest and length but neither stored nor verified. QLM does not need them
+  while its numbers are in the graph, so this is not a request.

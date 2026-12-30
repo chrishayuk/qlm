@@ -1,5 +1,5 @@
 //! The slot fit of an outcome: how well the outcome's own embedding agrees with what the base row expects next. It is a
-//! fixed function of frozen model data (the checkpoint's input embedding `ein`) and the incoming row, with nothing
+//! fixed function of frozen model data (the model's input embedding) and the incoming row, with nothing
 //! fitted in it: `fit(c) = ê_c · Σ_w p(w) ê_w` over the row's outcomes, `ê` the embedding row scaled to unit length
 //! (a zero row stays zero). The row is the one the conditions see: after the selected read's redistribution, before its
 //! contribution. So the eligible words' shifted mass is inside the expectation, the same in the fit, at inference and in
@@ -8,10 +8,7 @@
 //! It is a vocabulary-row quantity: equal words share one value whatever their occurrences (the COMPOSE-identity row
 //! of the lost-identity register). Its cost is one pass over the row's outcomes and the embedding's width per
 //! position, plus the width per candidate.
-use qlm_format::Checkpoint;
-
-/// The array the table is built from.
-pub const EMBEDDING: &str = "ein";
+use crate::embed::Embeddings;
 
 /// Unit embedding rows for the outcomes of a row of `width`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,8 +21,6 @@ pub struct SlotTable {
 /// Why no table could be built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlotRefusal {
-    /// The checkpoint has no embedding, or one that is not a matrix.
-    NoEmbedding,
     /// The embedding has fewer rows than the read has outcomes.
     TooFewRows { rows: usize, width: usize },
     /// The data is not `rows` × `dim` values.
@@ -41,26 +36,21 @@ pub enum SlotRefusal {
 impl std::fmt::Display for SlotRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoEmbedding => write!(f, "the checkpoint has no {EMBEDDING} matrix"),
             Self::TooFewRows { rows, width } => {
-                write!(f, "{EMBEDDING} has {rows} rows for {width} outcomes")
+                write!(f, "the embedding has {rows} rows for {width} outcomes")
             }
             Self::Shape { values, rows, dim } => {
-                write!(f, "{EMBEDDING} has {values} values for {rows} × {dim}")
+                write!(f, "the embedding has {values} values for {rows} × {dim}")
             }
-            Self::NotFinite => write!(f, "{EMBEDDING} has a value that is not finite"),
+            Self::NotFinite => write!(f, "the embedding has a value that is not finite"),
         }
     }
 }
 
 impl SlotTable {
-    /// The table of a checkpoint's input embedding, for a read of `width` outcomes.
-    pub fn of(ck: &Checkpoint, width: usize) -> Result<Self, SlotRefusal> {
-        let a = ck.arrays.get(EMBEDDING).ok_or(SlotRefusal::NoEmbedding)?;
-        let [rows, dim] = a.shape[..] else {
-            return Err(SlotRefusal::NoEmbedding);
-        };
-        Self::new(&a.data, rows, dim, width)
+    /// The table of a model's input embedding, for a read of `width` outcomes.
+    pub fn of(embed: &Embeddings, width: usize) -> Result<Self, SlotRefusal> {
+        Self::new(&embed.table(), embed.rows(), embed.d(), width)
     }
 
     /// The table of a row-major `rows` × `dim` embedding.
