@@ -339,7 +339,7 @@ at 10k with matched readout refits:
 
 **In a saved model** the attention settings are one Settings node: `selection`, `k`, `weighting`, `temp`, `self`,
 `start` and `window`. They are checked at opening. For example, damped and unit-sum weighting need positive selection.
-`AttentionConfig::damped_top(top)` is the rule of the first models. A test compares it with `threshold_route`.
+`AttentionConfig::damped_top(top)` is the rule of the first models. A test compares it with the rule written out again.
 
 **Inspection.** `Model::explain(words)` (Python: `Model.attention(text)`) gives each candidate's score and its terms, and
 the weights of the route the engine used.

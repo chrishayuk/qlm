@@ -4,8 +4,7 @@
 use super::features::{capability_features, StateView};
 use super::table::{CapabilityAddress, CapabilityRecord};
 use crate::cycle::{
-    Chain, CycleTypes, Kind, Partial, PolicyIdentity, Scored, Scorer, ScorerError, StepScore,
-    TemplateStep, Verdict,
+    CycleTypes, Kind, Partial, PolicyIdentity, Scored, Scorer, ScorerError, StepScore, TemplateStep,
 };
 use crate::invoke::{operand_nodes, Invocable};
 use crate::model_library::ModelLibrary;
@@ -220,34 +219,6 @@ impl Address<ScorerError> for CapabilityNodes<'_> {
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(out)
     }
-}
-
-/// The records of one chain: for each Invoke step, the features of the derivation before it (its inputs and
-/// constants, as the cycle was run, and the chain's earlier steps and Results) and the capability it used. Only an
-/// Accepted chain gives records (a Continued one is not a successful derivation): `Err` otherwise.
-pub fn records_from_chain(
-    g: &Graph,
-    t: &QuantityTypes,
-    table_families: &[String],
-    chain: &Chain,
-    inputs: &[NodeId],
-    constants: &[NodeId],
-    goal: Option<NodeId>,
-) -> Result<Vec<CapabilityRecord>, String> {
-    if chain.verdict != Verdict::Accept {
-        return Err("records come from Accepted chains only".into());
-    }
-    let steps = &chain.template.steps;
-    records_from_steps(
-        g,
-        t,
-        table_families,
-        steps,
-        &chain.results,
-        inputs,
-        constants,
-        goal,
-    )
 }
 
 /// The records of a successful derivation given by its steps and their Results (a supplied trace, or an Accepted

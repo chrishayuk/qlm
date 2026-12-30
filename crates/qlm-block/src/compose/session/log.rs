@@ -80,7 +80,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // a read the failed transition made and committed on its own (a word start's, inside a push) goes with it:
         // the request is atomic
         self.log.truncate(before.log);
-        let side = match self.replay(None) {
+        let mut side = match self.replay(None) {
             Ok(side) if self.same_ids(&side, before.committed_nodes) => side,
             _ => {
                 self.incomplete = true;
@@ -90,13 +90,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut history = self.base.history().to_vec();
         history.truncate(before.history);
         self.traces.truncate(before.traces);
-        let epochs = std::mem::take(&mut self.epochs);
-        self.adopt(side);
+        side.epochs = std::mem::take(&mut self.epochs);
+        self.replace_with(side);
         // Adoption keeps the calling session's records, including any
         // read inside the failed request. Restore just the committed cost.
         self.record_costs(before.costs);
         self.base.set_history(history);
-        self.epochs = epochs;
     }
 
     /// Whether `side` made the same committed transitions as this session, each ending at the same node (the last at
@@ -108,7 +107,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         ends(self) == ends(side) && side.log.last().map_or(0, |c| c.nodes.end) == committed
     }
 
-    /// Where a transition starts: the number of nodes and of Token nodes on the graph.: the number of nodes and of Token nodes on the graph.
+    /// Where a transition starts: the number of nodes and of Token nodes on the graph.
     pub(super) fn transition_start(&self) -> (usize, usize) {
         let g = self.doc.graph();
         (g.len(), g.token_nodes().len())
@@ -163,17 +162,23 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.log.iter().map(|c| &c.transition)
     }
 
-    /// Takes `side`, a reconstruction of this session, in place of it: the session becomes `side`, keeping its own
-    /// records (the scored history and the sources).
+    /// Takes `side`, a reconstruction of this session, in place of it, as a new epoch: `side` may number its nodes
+    /// otherwise.
     pub(in crate::compose) fn adopt(&mut self, mut side: Self) {
+        let epochs = std::mem::take(&mut self.epochs);
         side.epochs = {
             let (lg, sg) = (self.document().graph(), side.document().graph());
             let (lk, sk) = (
                 crate::compose::reconstruct::KeyMap::of(&lg, &self.log),
                 crate::compose::reconstruct::KeyMap::of(&sg, &side.log),
             );
-            self.epochs.advanced(&lg, &lk, &sk)
+            epochs.advanced(&lg, &lk, &sk)
         };
+        self.replace_with(side);
+    }
+
+    /// The session becomes `side`, keeping its own records (the scored history and the sources).
+    fn replace_with(&mut self, mut side: Self) {
         // records of what the session emitted (never rewritten): the scored history and the values said
         side.base.set_history(self.base.history().to_vec());
         side.traces = std::mem::take(&mut self.traces);

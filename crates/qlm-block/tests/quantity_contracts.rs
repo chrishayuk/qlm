@@ -248,16 +248,7 @@ fn gate_errors_and_back_off() {
         g.lam(&[Some("a"), Some(":"), Some("q1")]).unwrap()
             > g.lam(&[Some("a"), Some(":"), Some("q2")]).unwrap()
     );
-    // ids: the same as words
-    let ids: Vec<u32> = ["a", ":", "q1"]
-        .iter()
-        .map(|w| g.symbol(Some(w)).unwrap())
-        .collect();
-    assert_eq!(
-        g.lam_ids(&ids).unwrap(),
-        g.lam(&[Some("a"), Some(":"), Some("q1")]).unwrap()
-    );
-    assert_eq!((g.len(), g.n_words()), (4, 4));
+    assert_eq!(g.len(), 4);
     assert!(g.nbytes() > 4 * 16);
     // errors: hits above n, a key longer than the width, parameters, too many words for the bits
     assert!(CountedGate::from_counts(&none, [(vec![Some("a")], 1, 2)], p).is_err());

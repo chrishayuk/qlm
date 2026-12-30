@@ -148,7 +148,7 @@ pub use quantity::{
 };
 pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
-pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
+pub use route::{matched_route, node_token, Policy, Route, Slot, START_NODE};
 pub use sections::{
     CompositionStage, Mixture, NumericSection, ReadPolicySection, Sections, SlotRead, SlotSection,
     SpellSection,

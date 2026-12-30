@@ -55,13 +55,9 @@ pub struct CopyParams {
     /// `<label>.running`, `<label>.gate`, and the relation `<label>.read`.
     pub label: String,
     /// The meaning of a copy read ([`super::COPY_READ_SEMANTICS`]) that the gate was fitted under. Provenance, not
-    /// part of the content id: the read runs under the engine's meaning, and a reader compares the two. A section
-    /// that does not record it was fitted before it was recorded, under [`FITTED_BEFORE_RECORDED`].
+    /// part of the content id: the read runs under the engine's meaning, and a reader compares the two.
     pub fitted_under: String,
 }
-
-/// The meaning every copy read was fitted under before `fitted_under` was recorded (B2Y's gate, among others).
-pub const FITTED_BEFORE_RECORDED: &str = "qlm-block/copy-read/1";
 
 /// What every recorded meaning of a copy read starts with.
 const SEMANTICS_PREFIX: &str = "qlm-block/copy-read/";

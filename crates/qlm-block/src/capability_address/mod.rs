@@ -11,7 +11,7 @@
 //! - **The scorer** ([`CapabilityAddress`]) is a counted table P(capability | features), class A: fitted by
 //!   [`fit_capability_address`] from execution records ([`CapabilityRecord`]: the features at a step and the
 //!   capability a successful derivation used there), collected from the cycle's own Accepted chains
-//!   ([`records_from_chain`]) or supplied. Smoothing is explicit; fitting is deterministic; the table is
+//!   ([`records_from_steps`]) or supplied. Smoothing is explicit; fitting is deterministic; the table is
 //!   content-addressed ([`CapabilityAddress::content_id`]) and has a checked JSON form.
 //! - **Selection** is the cycle's: the scores enter [`crate::cycle::InvokeTransform`] (through
 //!   [`CapabilityAddress::cycle_scorer`]), which keeps the `top_caps` best and weights the candidates by them.
@@ -30,10 +30,7 @@ pub use features::{
     capability_features, check_families, feature_in_families, StateView, FAMILIES, GOAL_ATTRIBUTES,
     INPUT_FAMILIES,
 };
-pub use nodes::{
-    capability_candidates, records_from_chain, records_from_steps, CapabilityCandidates,
-    CapabilityNodes,
-};
+pub use nodes::{capability_candidates, records_from_steps, CapabilityCandidates, CapabilityNodes};
 pub use table::{fit_capability_address, CapabilityAddress, CapabilityRecord, SEMANTICS};
 
 /// Every family, as owned names (the default a caller fits with).

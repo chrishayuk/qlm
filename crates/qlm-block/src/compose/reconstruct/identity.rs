@@ -239,16 +239,16 @@ impl Epochs {
     }
 
     /// These epochs and one more: the reconstruction from `live` (keys `lk`) to the graph of keys `sk`.
-    pub(crate) fn advanced(&self, live: &Graph, lk: &KeyMap, sk: &KeyMap) -> Epochs {
+    /// The earlier maps are taken, not copied: a session holds one set of epochs.
+    pub(crate) fn advanced(mut self, live: &Graph, lk: &KeyMap, sk: &KeyMap) -> Epochs {
         let map = (0..live.len())
             .map(|n| match super::authority::node_is_authoritative(live, n) {
                 true => lk.key(n).and_then(|k| sk.node(k)),
                 false => None,
             })
             .collect();
-        let mut maps = self.maps.clone();
-        maps.push(map);
-        Epochs { maps }
+        self.maps.push(map);
+        self
     }
 
     /// The node now of id `id` taken in `epoch`: itself in the current epoch; carried through every reconstruction

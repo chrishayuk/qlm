@@ -169,6 +169,20 @@ fn interventions_need_a_full_mode_provenance() {
     );
 }
 
+/// The fitting rule, written again from its definition: the `top` best earlier nodes with a positive score s, each
+/// weighing s / (Σ s + 1), in rank order.
+fn fitted_route(scores: &[f64], top: usize) -> Route {
+    let mut best: Vec<usize> = (0..scores.len()).filter(|&j| scores[j] > 0.0).collect();
+    best.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+    best.truncate(top);
+    let z = best.iter().map(|&j| scores[j]).sum::<f64>() + 1.0;
+    let slot = |node| Slot {
+        node,
+        weight: scores[node] / z,
+    };
+    best.into_iter().map(slot).collect()
+}
+
 #[test]
 fn the_damped_top_of_the_positive_scores_is_the_fitted_route() {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
@@ -176,7 +190,7 @@ fn the_damped_top_of_the_positive_scores_is_the_fitted_route() {
     let seq = bench_data::sentence(40, m.v, 7);
     for (t, route) in routes(&m, &seq).into_iter().enumerate() {
         let s = scores(&m, &seq, t, &m.relevance);
-        assert_eq!(route, threshold_route(&s, m.top), "t {t}");
+        assert_eq!(route, fitted_route(&s, m.top), "t {t}");
     }
 }
 

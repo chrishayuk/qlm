@@ -209,7 +209,7 @@ fn the_read_of_the_current_word_start_holds_every_mention() {
         Some(HeldByOpenRead { mention: b, by })
     );
     // the typed refusal, before anything is written
-    let e = set_mention_value(&mut g, a, Value::int(9)).unwrap_err();
+    let e = set_value_charged(&mut g, a, Value::int(9), &mut |_| Ok(())).unwrap_err();
     assert_eq!(e, MentionEditError::Held(HeldByOpenRead { mention: a, by }));
     assert!(e.to_string().contains(HELD_BY_OPEN_READ));
 }

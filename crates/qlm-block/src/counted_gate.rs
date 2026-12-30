@@ -314,12 +314,6 @@ impl CountedGate {
         Ok(backoff(hits, n, self.params.s, primary))
     }
 
-    /// λ of a key given as symbol ids (unseen keys back off to their coarse key, then to
-    /// a / (a + b)). Errors only for a malformed key.
-    pub fn lam_ids(&self, ids: &[u32]) -> Result<f64, String> {
-        self.estimate(ids.iter().copied().map(Some))
-    }
-
     /// λ of a key given as words. A word outside the pool is in no counted key: the key is
     /// unseen, and so is its coarse key if the word is among the first `coarse_len`.
     pub fn lam(&self, key: &[Word<'_>]) -> Result<f64, String> {
@@ -339,10 +333,6 @@ impl CountedGate {
     }
     pub fn is_empty(&self) -> bool {
         self.fine.keys.is_empty()
-    }
-    /// Words in the pool.
-    pub fn n_words(&self) -> usize {
-        self.words.len()
     }
     /// Bytes of the tables and the word pool (the pool's strings and index estimated).
     pub fn nbytes(&self) -> usize {

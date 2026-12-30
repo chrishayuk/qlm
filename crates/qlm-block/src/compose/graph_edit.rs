@@ -440,16 +440,6 @@ pub(super) fn editable_checked(
     }
 }
 
-/// Sets mention `n`'s value. Refused for a node that is not a mention, for a value that is not a number, and for a
-/// mention identified with a Result (its operand is the Result: re-point it instead, so the edit is not silently
-/// without effect).
-pub fn set_mention_value(
-    g: &mut Graph,
-    n: NodeId,
-    v: Value,
-) -> Result<GraphEdit, MentionEditError> {
-    set_value_charged(g, n, v, &mut |_| Ok(()))
-}
 type Charge<'a> = dyn FnMut(u64) -> Result<(), MentionEditError> + 'a;
 pub(super) fn set_value_charged(
     g: &mut Graph,

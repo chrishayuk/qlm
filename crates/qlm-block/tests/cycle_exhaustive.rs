@@ -822,7 +822,6 @@ fn completeness_names_every_bound_that_removed_something() {
 #[test]
 fn a_cut_is_reported_once_in_declaration_order() {
     let mut c = Completeness::Complete;
-    assert!(c.is_complete());
     c.add(CutBy::Full);
     c.add(CutBy::Beam { not_applied: 2 });
     c.add(CutBy::Full);
@@ -830,7 +829,6 @@ fn a_cut_is_reported_once_in_declaration_order() {
         c,
         Completeness::Cut(vec![CutBy::Beam { not_applied: 2 }, CutBy::Full])
     );
-    assert!(!c.is_complete());
     assert_eq!(Completeness::from_cuts(vec![]), Completeness::Complete);
     assert_eq!(
         (
