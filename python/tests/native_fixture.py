@@ -6,6 +6,7 @@ test that needs a model takes it from here, so there is one builder.
 - fitted(folder, name): the fitted model saved as NAME in FOLDER; its path. It is an F1 base with an
   exact memory mixed log-linearly as its composition's only stage (the composition `qlm fit` builds). Its vocabulary
   is the corpus's words seen at least twice (WORDS, by descending count) and <unk>; END's id is their number.
+- the same from a shell: python python/tests/native_fixture.py FOLDER  (prints the path)
 - binary(): the qlm binary the fit runs ($QLM_BIN, else the release build under $CARGO_TARGET_DIR or target/).
 
 `qlm fit` makes no open vocabulary (spell), so the spell stage is covered by the Rust tests.
@@ -14,6 +15,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -86,3 +88,7 @@ def fitted(folder, name="model"):
     if run.returncode != 0:
         raise RuntimeError(f"qlm fit failed ({run.returncode}): {run.stderr.strip()}")
     return str(out)
+
+
+if __name__ == "__main__":
+    print(fitted(sys.argv[1]))

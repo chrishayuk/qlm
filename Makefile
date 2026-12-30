@@ -14,7 +14,7 @@ test:             ## Rust unit tests
 # The Python tests, as CI runs them (.github/workflows/python.yml). The model they run is a small one that the Rust CLI
 # fits from a tiny corpus the tests write (`qlm fit`, python/tests/native_fixture.py; target cli).
 test-py: build cli  ## the Python tests
-	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py python/tests/test_promote.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_effects.py python/tests/test_trace.py python/tests/test_position_evidence.py python/tests/test_saved.py
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py python/tests/test_promote.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_effects.py python/tests/test_trace.py python/tests/test_position_evidence.py python/tests/test_saved.py python/tests/test_front_page.py
 	$(PY) python/tests/test_session_ids.py
 	$(PY) python/tests/test_composed_load.py
 	$(PY) python/tests/test_array_layout.py

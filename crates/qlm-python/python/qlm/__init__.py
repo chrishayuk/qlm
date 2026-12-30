@@ -3,8 +3,8 @@
 The stable API (``qlm.__all__``): text in, words out.
 
     import qlm
-    model = qlm.load("model")                    # a saved model, or "model@REVISION"
-    model.predict("the dog ran to the", top=3)   # [('park', 0.0988), ...]
+    model = qlm.load("model")                    # a model `qlm fit` saved, or "model@REVISION"
+    model.predict("the dog ran to the", top=3)   # [('dog', 0.2590), ...]
     ids = model.encode("the dog ran ."); model.decode(ids)
     s = model.session()                          # the whole model: push_text, generate
 

@@ -116,7 +116,7 @@ yet coherent.
 ## Quick start
 
 Build the current research engine from a checkout with Rust and Cargo. These tests
-exercise acquisition, checkpoint reload, combined prediction and graph edits.
+exercise acquisition, saving and reopening, combined prediction and graph edits.
 
 ```sh
 cargo test --locked -p qlm-cli --test occurrence
@@ -137,18 +137,26 @@ Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 pip install qlm-engine
 ```
 
-The example below is the historical published checkpoint `fr`: it no longer loads with a current build (role
-blocks are not supported; formats 1 and 2 have left the engine), and its archive is the tag `archive/model/fr`. Run
-it with the engine revision of that tag.
+The [README of the release](https://github.com/chrishayuk/qlm/blob/v0.2.2/README.md) describes that package and the
+models it downloads. The rest of this section is about a checkout.
+
+### From Python
+
+`make build cli` builds the extension into `.venv` and the `qlm` command. The model here is fitted in a second from
+three tiny stories, so its answers say nothing about quality:
+
+```sh
+.venv/bin/python python/tests/native_fixture.py small     # runs `qlm fit`; saves small/model
+```
 
 ```python
 >>> import qlm
->>> model = qlm.load("fr")        # downloads a published TinyStories model once, and verifies its hash
+>>> model = qlm.load("small/model")
 >>> text = "the dog wanted to play with the cat , so the dog ran to the"
 >>> model.predict(text, top=3)
-park 11.01%  store 3.49%  kitchen 2.46%
+park 46.38%  dog 20.63%  boat 11.73%
 >>> model.predict(text, top=3, attend="dog")      # force all of attention onto "dog"
-cat 21.59%  dog 8.68%  little 3.55%
+park 60.35%  dog 16.57%  boat 9.74%
 ```
 
 The package is `qlm-engine` on PyPI and is imported as `qlm` (the PyPI name `qlm` is an unrelated project).
@@ -168,9 +176,9 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
   intervention invalidates (a read slot, a memory key or value, a decoder column). Any
   prediction can be **explained** stage by stage: each earlier word's score by term, the
   weights, the read, each word's logit by part, and the prediction with the read removed.
-- **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
-  arrays). The engine reads and writes native format 3. Experimental arms can share
-  one exact fitted base.
+- **Saved models:** a model is a revision of a [Knotrail](https://github.com/chrishayuk/knotrail) graph, named by its
+  content and verified when it is opened. An edit publishes another revision that shares what it did not change
+  ([`docs/architecture/persistence.md`](docs/architecture/persistence.md)).
 - **Observability:** verified per-pass computation traces.
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
@@ -191,7 +199,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
 - principles;
 - representation;
-- state (an immutable model graph, today a content-addressed checkpoint of named arrays, and a typed working graph);
+- state (an immutable model graph, saved as a Knotrail revision, and a typed working graph);
 - addressing;
 - transformation;
 - capabilities;
@@ -303,28 +311,27 @@ cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.2 qlm-cli      
 
 ## The embedding-native block from the command line
 
-`qlm block` runs a FBLOCK checkpoint (written by the research layer, `q-lm/v6/ckpt.py`) without
-Python:
+`qlm block` runs a saved model, `PATH` or `PATH@REVISION`:
 
 ```
-qlm block inspect  CKPT                                   # configuration, provenance, parameters
-qlm block predict  CKPT "once upon a time , there was a little" --top 6
-qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
-qlm block explain  CKPT "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
-qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
-qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
-qlm story score    CKPT stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
-qlm story generate CKPT --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
-qlm run            CKPT requests.jsonl                 # a whole composed model, one JSON request per line
-qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
-qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
+qlm block inspect  MODEL                                   # configuration, provenance, parameters
+qlm block predict  MODEL "once upon a time , there was a little" --top 6
+qlm block explain  MODEL "the dog ran to the" --top 5      # one prediction, stage by stage
+qlm block explain  MODEL "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
+qlm block trace    MODEL "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
+qlm block score    MODEL sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
+qlm story score    MODEL stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
+qlm story generate MODEL --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
+qlm run            MODEL requests.jsonl                 # a whole composed model, one JSON request per line
+qlm block generate MODEL --prompt "once upon a time" --seed 1 --samples 4   # reproducible
+qlm block bench    MODEL --sentences 500                    # session, Fast and parallel throughput
 ```
 
 For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
 stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
 
-`bc` and `fr`, the two models published with earlier releases, open with those releases. `checkpoints.json` lists them for
-that, and the tag `archive/model/fr` has the engine of `fr`.
+`bc` and `fr`, the two models published with release 0.2.0, open with releases up to 0.2.2, which read
+`checkpoints.json` to download them. The tag `archive/model/fr` has the engine of `fr`.
 
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):

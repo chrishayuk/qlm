@@ -42,6 +42,12 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --locked -o dist -m crates/qlm-python/Cargo.toml
           manylinux: auto
+      # the model of the smoke test: fitted and saved on this system by this revision's own command
+      - name: Fit and save a small model
+        shell: bash
+        run: |
+          cargo build --release --locked -p qlm-cli
+          QLM_BIN="target/release/qlm${{ runner.os == 'Windows' && '.exe' || '' }}" python python/tests/native_fixture.py "$RUNNER_TEMP/small"
       - name: Clean install and smoke test (3.11 and 3.13)
         shell: bash
         run: |
@@ -49,13 +55,13 @@ jobs:
             python$v -m venv "venv$v" 2>/dev/null || py -$v -m venv "venv$v"
             bin="venv$v/bin"; [ -d "$bin" ] || bin="venv$v/Scripts"
             "$bin/python" -m pip install -q dist/*.whl
-            (cd "$RUNNER_TEMP" && QLM_HOME="$RUNNER_TEMP/home$v" "$GITHUB_WORKSPACE/$bin/python" -I -c "
+            (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$bin/python" -I -c "
           import qlm
           import importlib.metadata as md
           assert md.version('qlm-engine') == qlm.__version__, md.version('qlm-engine')
-          m = qlm.load('bc')
+          m = qlm.load('small/model')
           p = dict(m.predict('the dog wanted to play with the cat , so the dog ran to the', top=3))
-          assert round(p['park'] * 100, 2) == 9.88, p
+          assert round(p['park'] * 100, 2) == 46.38, p
           assert qlm.__version__ == '${GITHUB_REF_NAME#v}' or not '${{ github.ref }}'.startswith('refs/tags/'), qlm.__version__
           print(qlm.__version__, m, p)")
           done

@@ -8,6 +8,7 @@ use crate::occurrence::{
 };
 use crate::saved::{self, digest_of, name_of, provenance::BASE, Made, Maker};
 use crate::sections::{CompositionStage, Sections, COMPOSITION};
+use crate::attention::{Candidates, Selection, Weighting};
 use crate::{Addressing, Arm, AttentionConfig, Composition, Embeddings, Model, Readout, Relevance};
 use knotrail::Pin;
 use serde::Serialize;
@@ -286,7 +287,12 @@ fn base(counts: &BTreeMap<String, usize>) -> Result<(Model, Vec<String>)> {
             qb: None,
         },
         top: 1,
-        attention: AttentionConfig::legacy(1),
+        // the base attends to nothing: every word is read alike
+        attention: AttentionConfig {
+            candidates: Candidates::default(),
+            selection: Selection::PositiveTopK(1),
+            weighting: Weighting::Damped,
+        },
         memory: None,
         readout: Readout {
             din: 1,
