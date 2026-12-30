@@ -63,7 +63,7 @@ Build: `cargo build --release -p qlm-cli`. `qlm --help` lists everything.
 | Reuse, clause and selected reads | yes, `qlm fit` with a task | yes | Their effect on ordinary text is measured in [dependence-on-text](architecture/dependence-on-text.md) |
 | Rules read | yes, `qlm acquire` | yes | |
 | Programs, graph calls | acquired by `qlm-synth` | yes | No delivered language model uses one |
-| Slots, spelling, numeric read, copy step, evidence step | **no** (DB-96) | yes | Their learned numbers came from outside this engine. The only kept model with slots or a numeric read is a stand-in whose numbers nobody fitted |
+| Slots, spelling, numeric read, copy step, evidence step | **no** (DB-96) | yes | Their learned numbers came from outside this engine. The only kept model with them holds the learned slots, spelling and numeric read of `97cd2d6f` over a base nobody fitted |
 
 **Two milestones.** The first is this one, the integrated remediation baseline: main at the qualified revision named
 at the top of this page, tagged `baseline/foundation-1a-2026-12-30`. The second, native computational architecture,
@@ -89,8 +89,9 @@ and reopens, but the engine cannot fit any of them. Where each lives in `crates/
 
 What each depends on, and what a fit would have to supply, is in the [state audit](architecture/state-audit.md): its
 class E rows are the choices inside these five that nothing yet states or fits (spelling priors, selection thresholds,
-rule search limits, word classes). The fitting code that exists for the other parts is under `fit/`. The numbers of the
-stand-in model were not fitted by anyone, so it qualifies opening and running, not acquisition. DB-14, DB-15 and DB-16
+rule search limits, word classes). The fitting code that exists for the other parts is under `fit/`. The kept model with
+them holds the learned slots, spelling and numeric read of `97cd2d6f` over a base nobody fitted: it qualifies opening and
+running learned behaviour, not acquisition by this engine. DB-14, DB-15 and DB-16
 (pooled operands and string role flags, word-keyed gates, cosine similarity and word-keyed counts) sit inside the numeric read and the slots, and the
 owner's shortcut decisions below touch them.
 
@@ -107,11 +108,13 @@ checkpoint id is the name it had before saved models were Knotrail revisions. Th
 | reuse-400 | exact memory, reuse read | `855e6d3a7f8c8a86fad03b6b4455ca2f33c9bb58efba0ba14d8ab274865fd9d4` | `d6450da1…` | `0aafd52e…` |
 | clause-W | exact memory, reuse and clause reads | `950d43c334d39b25a594753723041156ce27380a52095ea514998932c4e3e015` | `e9bfe7cf…` | `a41931b7…` |
 | mixed | exact memory, reuse, clause and selected reads | `f81f202e36caf8278be5a953824e5389ed14838b82ea8b5e364f93d01cd81e40` | `6f5f0a63…` | `4c4a4b52…` |
-| stand-in for `97cd2d6f` | exact memory, slots, spelling, numeric read | `a9559cb0fede7177e4547f7dab9c2537d9674549b477270bb7275a58595ef866` | `97cd2d6f…` | `219740fb…` |
+| `97cd2d6f` over a stand-in base | learned slots, spelling and numeric read; exact memory | `a9559cb0fede7177e4547f7dab9c2537d9674549b477270bb7275a58595ef866` | `97cd2d6f…` | `219740fb…` |
 
 - `tests/release/frozen.py` replays the 1,000 recorded answers: 200 of native and 800 of composed, warm and in a new
   process, by their recorded digests.
-- The stand-in's numbers were not fitted by anyone, so it shows only that its parts open and run.
+- The `97cd2d6f` model holds the learned slots, spelling and numeric read of `97cd2d6f` over a base nobody fitted. Its
+  80 recorded answers show persistence, not quality ([persistence](architecture/persistence.md)). Never report it as
+  "NR7 reproduced".
 - The archive also holds the held-out capability families of 22 December. They are for evaluation only, and each is
   measured once per registered protocol.
 - The protocol for the exact-memory ablation (item 5 below) is in the archive. Guardian accepted it. It is not yet fixed
