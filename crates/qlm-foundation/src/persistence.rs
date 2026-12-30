@@ -139,6 +139,28 @@ fn resolve(g: &Graph) -> Result<(Vec<u8>, bool)> {
     }
 }
 impl Model {
+    /// Current repository footprint, shared by all pins. No estimate of bytes
+    /// exclusive to a revision, file-system allocation or transient journals.
+    pub fn storage(&self) -> Result<Report> {
+        let r = Repository::open(&self.path, Durability::Device).map_err(err)?;
+        let head = r.head(BRANCH).map_err(err)?.ok_or("missing branch")?;
+        let packs = r.packs().map_err(err)?;
+        let database = self.path.metadata().map_err(err)?.len();
+        let bytes = packs
+            .iter()
+            .try_fold(0u64, |n, p| n.checked_add(p.length))
+            .ok_or("pack size overflow")?;
+        let total = database
+            .checked_add(bytes)
+            .ok_or("repository size overflow")?;
+        if r.head(BRANCH).map_err(err)? != Some(head) {
+            return Err("repository head changed".into());
+        }
+        Ok(
+            json!({"scope":"whole_repository","head":hex(head),"database_bytes":database,
+                  "pack_count":packs.len(),"pack_bytes":bytes,"total_bytes":total}),
+        )
+    }
     pub fn open(path: &Path, expected: Option<&str>, limits: &Limits) -> Result<Self> {
         let (_, store, head) = repo(path)?;
         let revision = if let Some(s) = expected {

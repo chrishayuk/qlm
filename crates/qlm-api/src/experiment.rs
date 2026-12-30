@@ -52,7 +52,7 @@ impl Runner {
             },
             stop,
         )?;
-        let record=json!({"schema":"qlm.turn.v2","model":self.info(),"request":p,"context":context,"prediction":prediction}).to_string();
+        let record=json!({"schema":"qlm.turn.v2","model":self.receipt_info(),"request":p,"context":context,"prediction":prediction}).to_string();
         if record.len() > 8 * 1024 * 1024 {
             return Err("receipt too large".into());
         }

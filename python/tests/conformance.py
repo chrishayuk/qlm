@@ -124,6 +124,16 @@ def check(db):
     panel = model.evaluate(cases)["result"]
     assert panel == cli("evaluate", loc, "--input", data/"held.txt")["result"]
     assert model.call("benchmark.compare",left=panel,right=panel)["result"]["unchanged"] == panel["targets"]
+    line, slot = panel["positions"][0][0][:2]
+    drill = dict(report=panel, stories=cases, story=0, line=line, slot=slot, offset=0, limit=4)
+    inspected = model.call("benchmark.position", **drill)
+    actual = inspected["result"]
+    assert actual["prediction"] == model.predict(actual["prompt"], evidence_limit=4)["result"]
+    assert actual["mass"] == actual["prediction"]["mass"][actual["outcome"]]
+    refuse(lambda: model.call("benchmark.position", **dict(drill,stories=cases[1:])))
+    learning = model.call("model.learning")["result"]
+    assert learning["pin"] == pin and learning["reused_programs"] is None
+    assert model.call("model.resources")["result"]["total_bytes"] >= db.stat().st_size
     altered = model.evaluate(cases[1:])["result"]
     refuse(lambda: model.call("benchmark.compare",left=panel,right=altered))
     cap = dict(level="RESEARCH", experiment="e", request="p", max_events=64, max_bytes=262144, every=1)
@@ -145,6 +155,10 @@ def check(db):
             return json.loads(rpc.stdout.readline())
         send("model.run",probe)
         assert read()["result"] == traced
+        send("benchmark.position",drill)
+        assert read()["result"] == inspected
+        send("model.learning",{})
+        assert read()["result"]["result"] == learning
         for selected, got in embedded.values():
             send("model.evaluate", selected)
             assert read()["result"] == got
@@ -191,6 +205,15 @@ def check(db):
             server.terminate()
             server.wait(timeout=20)
     assert model.append((data/"append.txt").read_text().splitlines())["result"]["stories"]==120
+    newer = model.evaluate(cases)["result"]
+    points = [dict(report=panel,learning=learning),
+              dict(report=newer,learning=model.call("model.learning")["result"])]
+    assert model.call("benchmark.curve",points=points)["result"]["points"][1]["stories"] == 120
+    refuse(lambda: model.call("benchmark.position", **drill))
+    observed_pair = model.call("experiment.evidence", previous_pin=pin, prompt=prompt,
+                               outcome=0, limit=32)["result"]
+    assert observed_pair["left"]["pin"] == pin and observed_pair["right"]["pin"] == newer["pin"]
+    assert observed_pair["pre_payload_reference"] is None and observed_pair["causal_effect"] is None
     cli("append",loc,"--input",data/"append.txt",ok=False)
     assert cli("generate",loc,*flags)==run
     print("Public conformance passed", pin, "HTTP", "--skip-http" not in sys.argv)

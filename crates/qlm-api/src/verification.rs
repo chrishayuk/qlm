@@ -10,6 +10,8 @@ impl Runner {
             "model.info"
                 | "model.run"
                 | "model.evaluate"
+                | "benchmark.position"
+                | "experiment.evidence"
                 | "experiment.turn"
                 | "experiment.step"
                 | "experiment.verify"
@@ -48,7 +50,7 @@ impl Runner {
         )
     }
 }
-fn check_report(v: &Value) -> Result<()> {
+pub(super) fn check_report(v: &Value) -> Result<()> {
     let mut tmp = v.clone();
     let expected = tmp
         .as_object_mut()
@@ -70,7 +72,7 @@ pub fn compare(a: &Value, b: &Value) -> Result<Value> {
     check_report(a)?;
     check_report(b)?;
     if a["protocol"] != SUITE || b["protocol"] != SUITE {
-        return panels::compare(a, b);
+        return panels::compare(a, b, None);
     }
     for k in ["vocabulary_pin", "population_sha256", "targets", "unknown"] {
         if a[k].is_null() || a[k] != b[k] {

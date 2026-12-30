@@ -1,6 +1,7 @@
 //! Frozen response panels. Only Foundation chooses outputs. Scorers inspect the
 //! public response after the draw, with no access to the model or training data.
 use super::*;
+pub(crate) mod external;
 use serde::Deserialize;
 const FILES: [&str; 3] = [
     include_str!("../../../benchmarks/wave1/lt.json"),
@@ -14,6 +15,7 @@ enum Rule {
     Known,
     Exact,
     Content,
+    Prefix,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +68,9 @@ fn load(protocol: &Value) -> Result<(Panel, String)> {
             return Ok((p, sha256(raw.as_bytes())));
         }
     }
+    if external::entries()?.iter().any(|e| e["id"] == *protocol) {
+        return Err("this diagnostic requires the pinned JSONL fixture".into());
+    }
     Err(format!(
         "incompatible scorer, use {SUITE} or an executable catalogue entry"
     ))
@@ -101,7 +106,9 @@ impl Panel {
         let mut row = json!({"id":item.id,"group":item.group,"prompt":item.prompt,"expected":item.expected,
            "actual":pred.continuation,"row_pin":pred.row_pin,"stop":pred.stop,"draws":pred.steps.len(),
            "outcome":pred.steps[0]["outcome"],"rank":null,"gold_id":null,"gold_mass":null});
-        if self.rule == Rule::Content {
+        if self.rule == Rule::Prefix {
+            external::verdict(&mut row, &item.expected, pred, self.steps);
+        } else if self.rule == Rule::Content {
             let key = item.key.as_ref().ok_or("missing content key")?;
             let known = pred
                 .forms
@@ -162,6 +169,9 @@ fn summary(rows: &[Value]) -> Value {
     };
     let mut v = json!({"total":rows.len(),"known":count("known"),"hits":hits,"scored":scored,
         "accuracy":accuracy});
+    if rows[0]["within_budget"].is_boolean() {
+        v["within_budget"] = json!(count("within_budget"));
+    }
     if rows[0]["phrase_hit"].is_boolean() {
         v["phrase_hits"] = json!(count("phrase_hit"));
         v["phrase_accuracy"] = json!(count("phrase_hit") as f64 / rows.len() as f64);
@@ -176,12 +186,16 @@ impl Runner {
         o: &Observer,
         stop: &dyn Fn() -> bool,
     ) -> Result<Value> {
-        only(p, &["suite", "case_id"])?;
+        only(p, &["suite", "case_id", "fixture"])?;
         let selected = p
             .get("case_id")
             .map(|v| v.as_str().ok_or("invalid case_id"))
             .transpose()?;
-        let (panel, fixture) = load(&p["suite"])?;
+        let (panel, fixture) = if let Some(f) = p.get("fixture") {
+            external::load(&p["suite"], f)?
+        } else {
+            load(&p["suite"])?
+        };
         let cases = panel
             .cases
             .iter()
@@ -256,7 +270,7 @@ fn checked_rows<'a>(report: &'a Value, panel: &Panel, fixture: &str) -> Result<&
     Ok(rows)
 }
 
-pub(super) fn compare(a: &Value, b: &Value) -> Result<Value> {
+pub(super) fn compare(a: &Value, b: &Value, raw: Option<&Value>) -> Result<Value> {
     for k in ["protocol", "vocabulary_pin", "population_sha256"] {
         if !a[k].is_string() || a[k] != b[k] {
             return Err(format!(
@@ -264,7 +278,15 @@ pub(super) fn compare(a: &Value, b: &Value) -> Result<Value> {
             ));
         }
     }
-    let (panel, fixture) = load(&a["protocol"])?;
+    let (panel, fixture) = if let Some(f) = raw {
+        external::load(&a["protocol"], f)?
+    } else {
+        if let Some(pair) = external::recorded(a)? {
+            pair
+        } else {
+            load(&a["protocol"])?
+        }
+    };
     let x = checked_rows(a, &panel, &fixture)?;
     let y = checked_rows(b, &panel, &fixture)?;
     let (mut improved, mut degraded, mut unscored) = (0, 0, 0);
