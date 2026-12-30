@@ -92,7 +92,7 @@ def test_a_graph_can_only_be_read():
         graph()
 
 
-def test_a_composition_comes_only_from_a_checkpoint():
+def test_a_composition_comes_only_from_a_saved_model():
     for made in (qlm.block.Composition, qlm.block.ComposedSession):
         with pytest.raises(TypeError):
             made()

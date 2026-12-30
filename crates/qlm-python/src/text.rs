@@ -1,5 +1,5 @@
-//! Bindings for the text layer (qlm_block::spell::TextLayer): `TextLayer`, a checkpoint's text
-//! to ids and back ("sentences/1"), closed or open (a checkpoint with a spell section).
+//! Bindings for the text layer (qlm_block::spell::TextLayer): `TextLayer`, a saved model's text
+//! to ids and back ("sentences/1"), closed or open (a model with a spell part).
 
 use crate::args::err;
 use pyo3::exceptions::PyValueError;
@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use qlm_block as b;
 
 /// Text to ids and back over a base vocabulary (ids 0..V-1; END = V): closed (a word outside it is `<unk>`) or, for a
-/// checkpoint with a spell section, open (a word outside it is spelled).
+/// model with a spell part, open (a word outside it is spelled).
 #[pyclass(name = "TextLayer", module = "qlm", frozen)]
 pub struct PyTextLayer {
     pub(crate) inner: b::TextLayer,
@@ -15,7 +15,7 @@ pub struct PyTextLayer {
 
 #[pymethods]
 impl PyTextLayer {
-    /// A closed layer. An open one comes from a checkpoint.
+    /// A closed layer. An open one comes from a saved model.
     #[new]
     fn new(vocab: Vec<String>) -> PyResult<Self> {
         Ok(PyTextLayer {

@@ -1,15 +1,17 @@
-//! `qlm run`: a whole model answering requests from its checkpoint alone. A synthetic checkpoint with
-//! an open vocabulary: no data needed.
+//! `qlm run`: a whole model answering requests from its repository alone. A synthetic model with an open vocabulary: no
+//! data needed.
 mod common;
 
-use common::{base, qlm, text, Tmp};
-use qlm_block::sections::{self, CompositionStage};
+use common::{folder, model, qlm, save, text, with, Tmp};
+use qlm_block::sections::CompositionStage;
 use qlm_block::*;
-use qlm_format::Checkpoint;
 use serde_json::{json, Value};
 
-fn composed(tag: &str) -> (Tmp, String, String) {
-    let (t, base, _, v1) = base(tag, &["<unk>"]);
+/// A folder, the model's path and revision, and the path of its base alone.
+fn composed(tag: &str) -> (Tmp, [String; 2], String) {
+    let t = folder(tag);
+    let made = model(&["<unk>"]);
+    let v1 = made.model.v1();
     let vocab = SpellVocab::new(v1, 0, "abc?.".chars().collect(), 3).unwrap();
     let words: Vec<(Vec<u16>, f64)> = (["ab", "cab", "a"].iter())
         .map(|w| {
@@ -35,29 +37,12 @@ fn composed(tag: &str) -> (Tmp, String, String) {
         composition: vec![CompositionStage::Spell],
         ..Default::default()
     };
-    let exposure = json!({"fitted": {"value": "no"}});
-    let prov = (["spell", "composition"].iter())
-        .map(|n| {
-            (
-                n.to_string(),
-                json!({"writer": "test", "sources": [], "exposure": exposure}),
-            )
-        })
-        .collect();
-    let out = t.0.join("composed");
-    let bk = Checkpoint::open(&base).unwrap();
-    sections::write(
-        &bk,
-        &out,
-        &s,
-        &prov,
-        &[],
-        qlm_block::sections::EntryPoint::PythonBinding,
-        "now",
-    )
-    .unwrap();
+    let (base, out) = (t.0.join("base"), t.0.join("composed"));
+    save(&made, &base);
+    let exposure = json!({"exposure": {"fitted": {"value": "no"}}});
+    let id = save(&with(made, s, &exposure), &out);
     let path = |p: std::path::PathBuf| p.to_str().unwrap().to_string();
-    (t, path(out), path(base))
+    (t, [path(out), id], path(base))
 }
 
 /// The lines `qlm run` prints for `requests`, and its exit code.
@@ -80,8 +65,7 @@ fn run_with(t: &Tmp, ckpt: &str, requests: &[Value], more: &[&str]) -> (Vec<Valu
 
 #[test]
 fn it_says_what_answers_and_answers_each_request_alone() {
-    let (t, ckpt, _) = composed("run");
-    let id = Checkpoint::open(&ckpt).unwrap().id;
+    let (t, [ckpt, id], _) = composed("run");
     let greedy = json!({"prompt": "wb wc cab", "max_tokens": 5, "ends": 0});
     let sampled = |u: f64| {
         json!({"prompt": "wb wc", "max_tokens": 9, "ends": 0,
@@ -115,7 +99,7 @@ fn it_says_what_answers_and_answers_each_request_alone() {
 
 #[test]
 fn timings_are_added_only_when_asked_and_change_nothing_else() {
-    let (t, ckpt, _) = composed("timings");
+    let (t, [ckpt, _], _) = composed("timings");
     let req = [
         json!({"prompt": "wb wc cab", "max_tokens": 5, "ends": 0}),
         json!({"prompt": "wb wc", "max_tokens": 3, "ends": 0}),
@@ -147,7 +131,7 @@ fn timings_are_added_only_when_asked_and_change_nothing_else() {
 
 #[test]
 fn a_bad_request_is_answered_with_its_error_and_the_next_one_runs() {
-    let (t, ckpt, _) = composed("run-bad");
+    let (t, [ckpt, _], _) = composed("run-bad");
     let good = json!({"prompt": "wb", "max_tokens": 1});
     let bad = [
         (json!({"prompt": "wb"}), "max_tokens"),
@@ -193,7 +177,7 @@ fn a_bad_request_is_answered_with_its_error_and_the_next_one_runs() {
 }
 
 #[test]
-fn a_checkpoint_it_cannot_run_whole_is_refused() {
+fn a_model_it_cannot_run_whole_is_refused() {
     let (_t, _, base) = composed("run-base");
     let out = qlm(&["run", &base]);
     assert_eq!(out.status.code(), Some(2));

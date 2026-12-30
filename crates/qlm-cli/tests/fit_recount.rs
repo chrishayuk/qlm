@@ -1,10 +1,10 @@
-//! `qlm fit` over a finished checkpoint: its exact memory counted from another text, and the mixture fitted again.
-use qlm_api::base::parent::{Parent, Unfit};
+//! `qlm fit` over a finished model: its exact memory counted from another text, and the mixture fitted again.
+use qlm_api::base::parent::Parent;
 use qlm_api::base::{Refusal, Stage, Task};
-use qlm_block::sections::{replace, Sections};
-use qlm_format::{sha256_hex, Checkpoint};
+use qlm_block::saved::{find, provenance::BASE, Opened};
+use qlm_block::Model;
+use qlm_format::sha256_hex;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -59,18 +59,25 @@ fn fit(dir: &Path, request: &Value, out: &str) -> Output {
     qlm(dir, &["fit", &name, out, &progress, CREATED])
 }
 
-fn saved(dir: &Path, request: &Value, out: &str) -> (Value, Checkpoint) {
+fn saved(dir: &Path, request: &Value, out: &str) -> (Value, Opened) {
     let result = fit(dir, request, out);
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{error}");
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
-    let ck = Checkpoint::open(dir.join(out)).unwrap();
-    assert_eq!(report["checkpoint_id"], ck.id);
+    let ck = find(dir.join(out).to_str().unwrap()).unwrap();
+    assert_eq!(report["checkpoint_id"], ck.model.id);
     (report, ck)
 }
 
+/// Everything the base model holds, but for its name.
+fn base_of(model: &Model) -> String {
+    let mut model = model.clone();
+    model.id.clear();
+    format!("{model:?}")
+}
+
 /// A finished base, and the request that counts its own text again.
-fn base(tag: &str) -> (Dir, Checkpoint, Value) {
+fn base(tag: &str) -> (Dir, Opened, Value) {
     let dir = std::env::temp_dir().join(format!("qlm-fit-recount-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let dir = Dir(dir);
@@ -99,7 +106,7 @@ fn base(tag: &str) -> (Dir, Checkpoint, Value) {
     });
     let (_, ck) = saved(&dir.0, &request, "base");
     let again = json!({
-        "parent": {"path": dir.0.join("base"), "id": ck.id},
+        "parent": {"path": dir.0.join("base"), "id": ck.model.id},
         "text": [splits[0], splits[1]],
         "heldout": splits[2],
         "mixture": {"start": [1.0, 0.0], "limits": limits(45)},
@@ -111,42 +118,45 @@ fn base(tag: &str) -> (Dir, Checkpoint, Value) {
 fn the_parents_own_text_gives_its_memory_and_weights_again() {
     let (dir, parent, request) = base("same");
     let (report, copy) = saved(&dir.0, &request, "copy");
-    for part in ["config", "arrays", "vocab", "format_version"] {
-        assert_eq!(copy.manifest[part], parent.manifest[part], "{part}");
-    }
+    assert_eq!(base_of(&copy.model), base_of(&parent.model));
+    assert_eq!(copy.sections, parent.sections);
+    assert_eq!(copy.words, parent.words);
 
-    let (old, new) = (parent.provenance(), copy.provenance());
-    assert_eq!(new["model"], old["model"], "the base is the parent's");
-    let step = &new["parents"][0];
-    assert_eq!(step["id"], parent.id);
-    let replaced = json!(["exact_memory", "mixture", "composition"]);
-    assert_eq!(step["replaced"], replaced);
-    for key in ["hashes", "engine_revision"] {
-        assert_eq!(step["recorded"][key], old[key], "{key}");
-    }
-    assert_eq!(new["hashes"]["engine"], report["engine"]);
+    let (old, new) = (&parent.provenance, &copy.provenance);
+    assert_eq!(
+        new.records[BASE], old.records[BASE],
+        "the base is the parent's"
+    );
+    let step = &new.earlier[0];
+    assert_eq!(step["model"], parent.model.id);
+    assert_eq!(step["engine_revision"], old.engine_revision);
     // the copy names the route that made it, and keeps its parent's apart
-    assert_eq!(old["entry_point"], "qlm fit");
-    assert_eq!(new["entry_point"], "qlm fit with a parent");
-    assert_eq!(step["recorded"]["entry_point"], "qlm fit");
-    assert_ne!(new["hashes"]["population"], old["hashes"]["population"]);
+    assert_eq!(old.entry_point, "qlm fit");
+    assert_eq!(new.entry_point, "qlm fit with a parent");
+    assert_eq!(step["entry_point"], "qlm fit");
+    assert_ne!(new.population, old.population);
 
-    let (old, new) = (&old["sections"], &new["sections"]);
-    let memory = &new["exact_memory"];
+    let (old, new) = (&old.records, &new.records);
+    let memory = &new["exact_memory"].detail;
+
     let sent = std::fs::read(dir.0.join("copy.json")).unwrap();
     assert_eq!(memory["request_sha256"], sha256_hex(&sent));
-    assert_eq!(memory["settings"], old["exact_memory"]["settings"]);
-    assert_eq!(memory["sources"], old["exact_memory"]["sources"]);
+    assert_eq!(memory["settings"], old["exact_memory"].detail["settings"]);
+    assert_eq!(new["exact_memory"].sources, old["exact_memory"].sources);
     let splits = &memory["counted"]["splits"];
     assert_eq!(splits, &report["corpus"]["text"]);
     let text = std::fs::read(dir.0.join("first-readout.txt")).unwrap();
     assert_eq!(splits[1]["text_sha256"], sha256_hex(&text));
-    for key in ["fit", "settings", "sources"] {
-        assert_eq!(new["mixture"][key], old["mixture"][key], "{key}");
+    for key in ["fit", "settings"] {
+        let of = |r: &std::collections::BTreeMap<_, qlm_block::saved::provenance::Record>| {
+            r["mixture"].detail[key].clone()
+        };
+        assert_eq!(of(new), of(old), "{key}");
     }
+    assert_eq!(new["mixture"].sources, old["mixture"].sources);
 
     let again = saved(&dir.0, &request, "again").1;
-    assert_eq!(again.id, copy.id);
+    assert_eq!(again.model.id, copy.model.id);
 }
 
 /// The start weight is one that the default JSON reader misses by a unit in the last place.
@@ -161,8 +171,8 @@ fn a_real_of_the_request_is_read_as_its_digits_name_it() {
     let out = qlm(&dir.0, &["fit", "reals.json", "reals", "progress", CREATED]);
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{error}");
-    let ck = Checkpoint::open(dir.0.join("reals")).unwrap();
-    let mixture = &ck.provenance()["sections"]["mixture"];
+    let ck = find(dir.0.join("reals").to_str().unwrap()).unwrap();
+    let mixture = &ck.provenance.records["mixture"].detail;
     assert_eq!(mixture["settings"]["start"], json!(["1.0", start]));
 }
 
@@ -184,58 +194,35 @@ fn another_text_changes_the_memory_and_the_weights_and_nothing_else() {
     let stages = report["stages"].as_array().unwrap().iter();
     let names: Vec<_> = stages.map(|s| s["stage"].as_str().unwrap()).collect();
     assert_eq!(names, ["exact_memory", "mixture"]);
-    assert_eq!(copy.arrays, parent.arrays, "every array of the base");
-    assert_eq!(copy.vocab, parent.vocab);
-    assert_ne!(copy.ints, parent.ints);
-    assert_ne!(copy.config("mixture"), parent.config("mixture"));
-    let floor = |ck: &Checkpoint| ck.config("mixture").unwrap()["exact"]["floor"].clone();
-    assert_eq!(floor(&copy), floor(&parent));
-    assert_eq!(copy.config("exact_memory"), parent.config("exact_memory"));
+    assert_eq!(base_of(&copy.model), base_of(&parent.model));
+    assert_eq!(copy.words, parent.words);
+    let (new, old) = (&copy.sections, &parent.sections);
+    assert_ne!(new.exact, old.exact);
+    assert_ne!(new.mixture, old.mixture);
+    let settings = |s: &qlm_block::Sections| format!("{:?}", s.exact.as_ref().unwrap().config());
+    assert_eq!(settings(new), settings(old));
 
     // a copy is itself a parent, and its history grows
-    request["parent"] = json!({"path": dir.0.join("copy"), "id": copy.id});
+    request["parent"] = json!({"path": dir.0.join("copy"), "id": copy.model.id});
     let next = saved(&dir.0, &request, "next").1;
-    let parents = next.provenance()["parents"].as_array().unwrap();
-    let ids: Vec<_> = parents.iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, [&parent.id, &copy.id]);
-    assert_eq!(next.manifest["arrays"], copy.manifest["arrays"]);
-}
-
-/// The parent as the older general replacement writes it, whose format is 2.
-fn older(dir: &Path, parent: &Checkpoint) -> Value {
-    let sections = Sections::from_checkpoint(parent).unwrap();
-    let written = parent.provenance()["sections"].as_object().unwrap().clone();
-    let written: BTreeMap<String, Value> = written.into_iter().collect();
-    let path = dir.join("older");
-    let id = replace(
-        parent,
-        &path,
-        &sections,
-        &written,
-        None,
-        qlm_block::sections::EntryPoint::PythonBinding,
-        CREATED,
-    )
-    .unwrap();
-    json!({"path": path, "id": id})
+    let earlier = next.provenance.earlier.iter();
+    let ids: Vec<_> = earlier.map(|p| p["model"].as_str().unwrap()).collect();
+    assert_eq!(ids, [&parent.model.id, &copy.model.id]);
+    assert_eq!(base_of(&next.model), base_of(&copy.model));
 }
 
 #[test]
 fn each_refusal_is_typed_and_writes_nothing() {
-    let (dir, parent, request) = base("refuse");
+    let (dir, _, request) = base("refuse");
     let refusal = |r: &Value| Task::new(r.to_string().as_bytes(), &|| false).err();
 
-    let mut r = request.clone();
-    r["parent"]["id"] = json!("0");
-    let error = String::from_utf8(fit(&dir.0, &r, "wrong").stderr).unwrap();
-    assert!(error.contains("parent: its id is"), "{error}");
-    assert!(!dir.0.join("wrong").exists());
-    let id = refusal(&r);
-    assert!(matches!(id, Some(Refusal::Parent(Unfit::Id { expected, .. })) if expected == "0"));
-    let mut r = request.clone();
-    r["parent"] = older(&dir.0, &parent);
-    let format = refusal(&r);
-    assert!(matches!(format, Some(Refusal::Parent(Unfit::Format(2)))));
+    for id in ["0".to_string(), "0".repeat(64)] {
+        let mut r = request.clone();
+        r["parent"]["id"] = json!(id);
+        assert!(!fit(&dir.0, &r, "wrong").status.success());
+        assert!(!dir.0.join("wrong").exists());
+        assert!(matches!(refusal(&r), Some(Refusal::Saved(_))));
+    }
 
     let undeclared = |change: &dyn Fn(&mut Value)| {
         let mut r = request.clone();
@@ -259,7 +246,7 @@ fn a_parent_opens_with_its_own_vocabulary() {
     let (_dir, parent, request) = base("open");
     let named: Parent = serde_json::from_value(request["parent"].clone()).unwrap();
     let opened = named.open().unwrap();
-    assert_eq!(opened.checkpoint.id, parent.id);
+    assert_eq!(opened.saved.model.id, parent.model.id);
     let word = |w: &str| opened.text.encode(w).unwrap();
     assert_eq!(word("plum"), [opened.text.unk().unwrap()]);
     assert_ne!(word("cat"), word("plum"));
@@ -292,5 +279,5 @@ fn the_documented_example_is_a_valid_request() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/fit-recount-request.json");
     let result = Task::new(&std::fs::read(path).unwrap(), &|| false);
-    assert!(matches!(result.err(), Some(Refusal::Format(_))));
+    assert!(matches!(result.err(), Some(Refusal::Saved(_))));
 }

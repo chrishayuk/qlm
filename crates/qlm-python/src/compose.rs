@@ -1,4 +1,4 @@
-//! Bindings for the native composition (qlm_block::compose): `Composition` (what a checkpoint describes,
+//! Bindings for the native composition (qlm_block::compose): `Composition` (what a saved model describes,
 //! shared by its sessions) and `ComposedSession` (one document over a `BlockModel`'s story
 //! session, the stages and the open vocabulary). Python makes neither from parts.
 
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pyo3::create_exception!(_engine, MissingDerivationPolicy, PyValueError);
 
-/// The composition a checkpoint describes, shared by its sessions.
+/// The composition a saved model describes, shared by its sessions.
 #[pyclass(name = "Composition", module = "qlm", frozen)]
 pub struct PyComposition {
     pub(crate) inner: Arc<Composition>,
@@ -23,7 +23,7 @@ pub struct PyComposition {
 #[pymethods]
 impl PyComposition {
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
-    /// `max_tokens` ids. Numeric reads require the checkpoint's native templates.
+    /// `max_tokens` ids. Numeric reads require the model's native templates.
     #[pyo3(signature = (model, max_tokens, policy=None, *, allowance=None))]
     fn session(
         &self,
@@ -111,8 +111,8 @@ impl PyComposedSession {
     }
 
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
-    /// checkpoint as it is), "engine_revision", "routes" ("model"),
-    /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
+    /// revision as it is), "engine_revision", "routes" ("model"),
+    /// "composition" (the revision it was read from), "read_policy" ("composition": its own
     /// scorer, "none": no numeric read)}. Caller-supplied configuration can be untracked.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let r = crate::to_py_json(py, &self.inner.record())?;

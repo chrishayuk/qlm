@@ -1,11 +1,14 @@
-//! What the command-line tests share: a synthetic checkpoint in a temporary folder.
-use qlm_block::bench_data::{self, Sizes};
-use qlm_block::*;
-use qlm_format::Array;
-use serde_json::json;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+//! What the command-line tests share: a synthetic model saved in a temporary folder.
+use qlm_block::{
+    bench_data::{self, Sizes},
+    saved::{self, name_of, provenance::BASE, EntryPoint, Made, Maker},
+    Sections,
+};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+const LETTERS: usize = 26;
 
 pub struct Tmp(pub PathBuf);
 impl Drop for Tmp {
@@ -14,49 +17,70 @@ impl Drop for Tmp {
     }
 }
 
-/// A synthetic base model checkpoint (`base` in the folder): the folder, its path, and the sizes V
-/// and V + 1.
-pub fn base(tag: &str, first_words: &[&str]) -> (Tmp, PathBuf, usize, usize) {
+fn record(more: &Value) -> Value {
+    let mut record =
+        json!({"writer": "test", "sources": [{"path": "none", "sha256": name_of(&[0; 32])}]});
+    let more = more.as_object().unwrap().clone();
+    record.as_object_mut().unwrap().extend(more);
+    record
+}
+
+/// A synthetic base model. Its words are ones that the command line's tokeniser keeps whole: runs of letters.
+pub fn model(first_words: &[&str]) -> Made {
+    let model = bench_data::model(Sizes::SMALL, false, 3);
+    let word =
+        |i: usize| format!("w{}", char::from(b'a' + (i % LETTERS) as u8)).repeat(1 + i / LETTERS);
+    let mut words: Vec<String> = (0..model.v).map(word).collect();
+    for (word, given) in words.iter_mut().zip(first_words) {
+        *word = given.to_string();
+    }
+    let mut made = Made {
+        model,
+        sections: Sections::default(),
+        words,
+        records: Default::default(),
+        population: [1; 32],
+        label: None,
+        earlier: vec![],
+    };
+    made.learned(BASE, &record(&json!({}))).unwrap();
+    made
+}
+
+/// The same model with these parts, whose records also say `more`.
+#[allow(dead_code)] // each test program compiles its own copy, and not all of them compose
+pub fn with(mut made: Made, sections: Sections, more: &Value) -> Made {
+    for part in saved::parts(&sections) {
+        made.learned(part, &record(more)).unwrap();
+    }
+    made.sections = sections;
+    made
+}
+
+/// Saves it, and names its revision.
+pub fn save(made: &Made, to: &Path) -> String {
+    let by = Maker {
+        by: EntryPoint::PythonBinding,
+        engine: [2; 32],
+        created: "then",
+    };
+    name_of(&made.save(to, by).unwrap())
+}
+
+pub fn folder(tag: &str) -> Tmp {
     let t = Tmp(std::env::temp_dir().join(format!("qlm-cli-{tag}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&t.0);
     std::fs::create_dir_all(&t.0).unwrap();
-    let m = bench_data::model(Sizes::SMALL, false, 3);
-    let Embeddings::Dense { data, .. } = &m.embed else {
-        unreachable!()
-    };
-    let (v, d, q1, v1) = (m.v, m.d(), m.address.q1, m.v1());
-    let arrays = BTreeMap::from([
-        ("ein".to_string(), Array::new(vec![v + 2, d], data.clone())),
-        (
-            "eq1".to_string(),
-            Array::new(vec![v + 2, q1], m.address.eq1.clone()),
-        ),
-        (
-            "m".to_string(),
-            Array::new(vec![q1, q1], m.relevance.m.clone()),
-        ),
-        (
-            "bb".to_string(),
-            Array::new(vec![4], m.relevance.bb.to_vec()),
-        ),
-        (
-            "w".to_string(),
-            Array::new(vec![m.width() + 1, v1], m.readout.w.clone()),
-        ),
-    ]);
-    let b = m.address.bands;
-    let cfg = json!({"arm": "F1", "d": d, "dq": q1 - 1, "top": m.top, "bands": [b[0], b[1], b[2]],
-        "use_att": true, "use_memory": false, "requires": []});
-    // words the CLI's tokeniser keeps whole (runs of letters)
-    let mut vocab: Vec<String> = (0..v)
-        .map(|i| format!("w{}", char::from(b'a' + (i % 26) as u8)).repeat(1 + i / 26))
-        .collect();
-    for (w, given) in vocab.iter_mut().zip(first_words) {
-        *w = given.to_string();
-    }
-    let base = t.0.join("base");
-    qlm_format::write(&base, &arrays, &vocab, cfg, json!({}), json!({}), "then").unwrap();
-    (t, base, v, v1)
+    t
+}
+
+/// The synthetic base model saved as `base` in a folder of its own.
+#[allow(dead_code)]
+pub fn base(tag: &str, first_words: &[&str]) -> (Tmp, PathBuf) {
+    let t = folder(tag);
+    let path = t.0.join("base");
+    save(&model(first_words), &path);
+    (t, path)
 }
 
 pub fn qlm(args: &[&str]) -> Output {

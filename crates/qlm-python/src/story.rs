@@ -34,7 +34,7 @@ impl PyStorySession {
 #[pymethods]
 impl PyStorySession {
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
-    /// checkpoint as it is), "engine_revision", "routes"}.
+    /// revision as it is), "engine_revision", "routes"}.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         crate::to_py_json(py, &self.inner.record())
     }

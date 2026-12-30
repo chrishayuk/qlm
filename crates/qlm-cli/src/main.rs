@@ -1,4 +1,4 @@
-//! `qlm`: run, fit and inspect Q-LM checkpoints from the command line.
+//! `qlm`: run, fit and inspect Q-LM models from the command line.
 mod acquire;
 mod block;
 mod fit;
@@ -12,21 +12,21 @@ use std::process::exit;
 
 const USAGE: &str = "\
 qlm: local Rust model execution and acquisition
-  qlm rpc CKPT --max-tokens N                 JSON-RPC 2.0 over stdio
-  qlm serve --model CKPT --port PORT --max-tokens N   loopback HTTP
+  qlm rpc MODEL --max-tokens N                 JSON-RPC 2.0 over stdio
+  qlm serve --model MODEL --port PORT --max-tokens N   loopback HTTP
   qlm acquire CORPUS OUT LEDGER CREATED MAX_DOCS MAX_TOKENS MAX_PATHS MAX_TRIALS MAX_RULES MAX_POSITIONS MAX_SYMBOLS MAX_BYTES
   qlm fit REQUEST OUT PROGRESS CREATED        fit a base model, recount one (\"parent\"), or fit a composed read
                                               over one (\"task\": reuse_read, clause_read or selected_read);
                                               REQUEST --plan: check the sources only
   qlm source-check MAX_BYTES                  UTF-8 round trip
 
-A checkpoint's model:
-  qlm block <inspect|predict|explain|probe|trace|generate|score|bench> CKPT ...
-      An embedding-native block checkpoint, sentence by sentence (see crates/qlm-cli/src/block).
-  qlm story <score|generate> CKPT ... --max-tokens N
-      The same checkpoint over whole stories, with its story memory (crates/qlm-cli/src/block/story.rs).
-  qlm run CKPT [FILE] [--max-tokens N]
-      A checkpoint's whole model answering requests, one JSON object per line, from the checkpoint
+A saved model, named as PATH for its newest revision or as PATH@REVISION:
+  qlm block <inspect|predict|explain|probe|trace|generate|score|bench> MODEL ...
+      Its base model, sentence by sentence (see crates/qlm-cli/src/block).
+  qlm story <score|generate> MODEL ... --max-tokens N
+      The base model over whole stories, with its story memory (crates/qlm-cli/src/block/story.rs).
+  qlm run MODEL [FILE] [--max-tokens N]
+      The whole model answering requests, one JSON object per line, from the saved model
       alone (crates/qlm-cli/src/run.rs).
   qlm pull <name> [--dir DIR] [--registry URL-OR-FILE]
       Download a published checkpoint (checkpoints.json), check the archive's sha256, unpack it

@@ -1,11 +1,9 @@
 """Test reference (not part of the package): the text layer "sentences/1" over a closed vocabulary, in Python, to
-qualify the engine byte for byte (python/tests/test_text_layer.py). ``model_ids`` is ``qlm.Model.ids``; ``read_vocab``
-reads ``vocab.txt``.
+qualify the engine byte for byte (python/tests/test_text_layer.py). ``model_ids`` is ``qlm.Model.ids``.
 
 It mirrors q-lm-arch v6/engine_candidate.py's ``CandidateBackend.words/encode/decode``. It differs only in refusals:
 unknown words without ``<unk>`` and ids outside 0..END, where the research code returns None or raises IndexError.
 """
-import os
 import re
 
 from qlm import _engine
@@ -81,8 +79,3 @@ def model_ids(vocab, words):
             raise ValueError(f"{w!r} is not in the vocabulary")
         out.append(index.get(w, unk))
     return out
-
-
-def read_vocab(path):
-    """The old ``qlm.Model``'s vocabulary: ``vocab.txt`` read beside the engine's verified open."""
-    return open(os.path.join(path, "vocab.txt"), encoding="utf-8").read().splitlines()

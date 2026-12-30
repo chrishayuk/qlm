@@ -1,6 +1,7 @@
 //! Why a model was not saved or not opened.
 use super::schema::label;
 use knotrail::ordered2::Failure;
+use std::path::PathBuf;
 
 /// The reasons a caller can tell apart. Anything the storage found wrong comes as it said it: a damaged, missing or
 /// foreign file, an unknown revision, a branch that has moved on.
@@ -8,6 +9,8 @@ use knotrail::ordered2::Failure;
 pub enum Refusal {
     /// The repository, which verifies every byte before the model is read.
     Repository(Failure),
+    /// There is something where a new repository was to go. It is left as it was.
+    Taken(PathBuf),
     /// A graph operation on an open revision.
     Graph(knotrail::Error),
     /// The revision holds a graph whose first node is this, and no model.
@@ -30,6 +33,7 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Repository(e) => write!(f, "the repository: {e}"),
+            Self::Taken(path) => write!(f, "{} already exists", path.display()),
             Self::Graph(e) => write!(f, "the graph: {e}"),
             Self::NotAModel(found) => {
                 write!(f, "the revision holds a {found} and no {}", label::MODEL)

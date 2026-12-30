@@ -5,13 +5,12 @@ The open layer is compared with the research code in Rust (qlm-block tests/open_
 
 Every comparison is exact: the same words, the same ids, byte-identical text, or both sides refusing. Compared:
 - synthetic vocabularies (punctuation, ``<unk>`` inside a word, no ``<unk>``; a repeated word is refused);
-- for each checkpoint given, its vocabulary (the engine's verified read against ``vocab.txt`` read by Python) and
-  ``qlm.Model``'s text methods;
+- for each saved model given, ``qlm.Model``'s text methods over its vocabulary;
 - words, encode, decode(encode) and ids on adversarial strings, on the bench smoke texts (the smoke samples' arguments
-  in $QLM_BENCH_ARTIFACTS/smoke, if there) and, for a checkpoint, on TinyStories validation stories;
+  in $QLM_BENCH_ARTIFACTS/smoke, if there) and, for a saved model, on TinyStories validation stories;
 - decode of random id sequences, and of ids outside the vocabulary.
 
-    HF_DATASETS_OFFLINE=1 .venv/bin/python python/tests/test_text_layer.py [CHECKPOINT ...]
+    HF_DATASETS_OFFLINE=1 .venv/bin/python python/tests/test_text_layer.py [MODEL ...]
 
 Exits 1 on any mismatch.
 """
@@ -203,18 +202,17 @@ def main():
     rng = random.Random(20261208)
     research = research_reference()
     smoke, smoke_files = smoke_texts()
-    ckpts = sys.argv[1:]
-    ts = tinystories() if ckpts else []  # only a checkpoint is compared on them
+    models = sys.argv[1:]
+    ts = tinystories() if models else []  # only a saved model is compared on them
     print(f"texts: {len(smoke)} bench smoke ({len(smoke_files)} files), {len(ts)} TinyStories, "
           f"{len(ADVERSARIAL)} adversarial; research reference {'read from ' + ARCH if research else 'absent'}")
     texts = smoke + ts + ADVERSARIAL
     total_n, total_bad = 0, []
-    for path in ckpts:
+    for path in models:
         rep = Report()
         m = qlm.load(path)
         tag = f"[{os.path.basename(path)}]"
-        rep.same(f"{tag} vocab", m.text.vocab, R.read_vocab(path))
-        compare_layer(rep, tag, m.text, R.ClosedVocab(R.read_vocab(path)), texts, rng,
+        compare_layer(rep, tag, m.text, R.ClosedVocab(m.vocab), texts, rng,
                       research_backend(research, m.vocab) if research else None, model=m)
         print(f"{tag}: {rep.n} compared, {len(rep.bad)} mismatches")
         total_n, total_bad = total_n + rep.n, total_bad + rep.bad
