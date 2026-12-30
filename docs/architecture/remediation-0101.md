@@ -299,7 +299,7 @@ expected cost in time and memory.
 - **It would retire** the workaround above and the invariants between the stores that QLM now maintains.
 - **Cost.** No more than today: one reversal for each edit, and a region close in proportion to the region.
 
-### U-6: an identity for a large value without hashing it
+### U-7: an identity for a large value without hashing it
 
 - **Capability.** `compute::Operations::identity` must name a value by its content, and a session asks for it many times.
   For a row of 12,000 numbers the hash costs more than the operation that made the row.
