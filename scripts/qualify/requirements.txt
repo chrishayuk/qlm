@@ -1,7 +1,0 @@
-# The Python environment of the tests in python/tests. pyarrow reads TinyStories for test_text_layer.py.
-maturin
-numpy
-scipy
-scikit-learn
-pytest
-pyarrow==26.0.1
