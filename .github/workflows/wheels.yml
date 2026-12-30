@@ -83,6 +83,7 @@ jobs:
           echo "$said"
           grep -q 'the repository: a file or other destination failed: Access is denied' <<<"$said"
           test ! -e "$RUNNER_TEMP/refused/model" || echo "it leaves a file behind"
+          case "$GITHUB_REF" in refs/tags/v*) echo "no release while Windows cannot save a model (DB-101)"; exit 1;; esac
       - name: Clean install and smoke test (3.11 and 3.13)
         shell: bash
         run: |
