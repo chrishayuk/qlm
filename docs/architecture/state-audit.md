@@ -102,3 +102,29 @@ DB-14, DB-15 and DB-16 stay open as [scientific debt](status.md#debt-burndown-re
 
 A deleted structure is not a retired policy. The four obligations retired because their mechanism, with its policy, is
 gone.
+
+## Against the graph-native directive
+
+On 30 December the owner said that the graph-native form comes first, and that lower predictive quality is acceptable
+when a shortcut is removed on purpose and the loss is measured. These are proposals for the owner. Nothing below is
+deleted yet.
+
+Of the kept models, only the stand-in for `97cd2d6f` runs a numeric read or slots, and nobody fitted its base. So rows 1 to
+4 cost nothing on the delivered composed models. Their loss can only be measured on a model fitted by the commands that
+DB-96 asks for.
+
+| # | Mechanism | What is wrong with it | A graph-native form now | Proposal |
+|---|---|---|---|---|
+| 1 | The numeric gate (DB-15, LI-5) | Keyed by the last two words and the question's words | In part: the address table keys on counts and the kind of word, but also on word classes | Replace: the address table is the only gate |
+| 2 | The scorer's dense term and its role flags (DB-14, LI-3, LI-4) | A mean of word vectors pools the operands of one sentence. The flags compare strings | None: role paths need a writer of holders and units (LI-2) | Retire both, and record what is lost |
+| 3 | The comparison's class (DB-16, LI-6) | Works the class out again by cosine and drops the stored `slot/<class>` edge | Yes: the stored class | Replace |
+| 4 | The slot read's continuation (DB-16, LI-7) | Counts keyed by context words, not by the node read | None without a new fit | Retire |
+| 5 | The exact memory | A count model over word contexts, beside the graph's reads, in every kept model | None in 1A | Measure its worth on held-out stories, then the owner decides |
+| 6 | The policies kept for parity (`cycle/selection.rs`) | Selection fixed in code | Stated in the saved model, under a new meaning name | Replace. With the numeric read's search limit and the unused `min_lam` |
+| 7 | One run per form in the reuse read (LI-10) | Keeps the longest run and drops the other witnesses | A run per witness, which needs new learning | Measure, then decide in 1B |
+| 8 | Slot reads and edits by word (LI-1a, LI-1b) | A unique label stands in for the Entity | Name the occurrence or the Entity | Retire the forms by word |
+| 9 | The new-word prior and the space of rules of `qlm acquire` | Constants in code | Stated in the saved model | State them |
+
+A retirement is its own change, with a new recorded baseline that replays exactly in a new process. DB-14 to DB-16
+close through learned navigation, so retiring them in 1A needs new exit conditions: the mechanism is deleted, its loss
+measured on a natively fitted model, and the capability recorded as lost.
