@@ -88,7 +88,7 @@ until the deletion and acceptance checks above pass.
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
 | PY-07 | Closed. Python could supply a native model's learned parameters through `qlm.block.write_sections` | Done: the route is deleted, and the models its tests used come from Rust fits (`python/tests/native_fixture.py`). |
-| PY-08 | The composed-session callback, registry and research session adapters were removed. See [native session checks](../SECTIONS.md). The isolated derive comparator still takes Python scores outside the composed model. | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
+| PY-08 | The composed-session callback, registry and research session adapters were removed. See [saved models](persistence.md). The isolated derive comparator still takes Python scores outside the composed model. | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count
 

@@ -95,7 +95,7 @@ replacement to remove its predecessor. See the [implementation status and regist
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
     caches checked against Token nodes in debug builds.
   - Slot, value and spelling prediction now use the composed document. The old standalone
-    APIs were removed. See [caller migration](docs/SECTIONS.md#slot-and-value-reads).
+    APIs were removed. See [caller migration](https://github.com/chrishayuk/qlm/blob/0979580a/docs/SECTIONS.md#slot-and-value-reads).
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
   - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
   - Supplied rules remain (for example the slot read's `SlotRules`).
@@ -232,12 +232,11 @@ share the formats, observability and interfaces: the **language model** and **co
               stores; reads/: addressing, walks and paths      │
                                                                │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- shared       qlm-format (immutable checkpoints)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
 `qlm_block::reads` supplies borrowed rows to `knotrail::visit`. The dependency runs
-in process. It requires no database server, extra Python package or checkpoint conversion.
+in process. It requires no database server, or extra Python package.
 
 **Where code goes** (the rules for both tracks; see `AGENTS.md`):
 1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
@@ -373,11 +372,10 @@ A command refuses an option that it does not declare, one that is given twice, a
 For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset, see the [local API guide](docs/LOCAL-API.md).
 
 ```
-crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
                     state/ (the working graph) and reads/ (addressing, walks, paths); trace, replay, explain; story/ and compose/ (sessions
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
-                    model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
+                    model_library.rs, capability_address/, sections/ (the parts of a model), saved/ (a model as a Knotrail graph); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-api      shared checkpoint execution and document inspection

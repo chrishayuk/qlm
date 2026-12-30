@@ -36,7 +36,7 @@ the caller's, from its own reference; the engine never derives them from evaluat
 are): never part of an identity, so an identical program reached by two routes is one capability. It records the
 template id AND the hash of the constant values (`constants`): a template id is relative to its constants, so
 `add(x, c0)` over `[1]` and over `[2]` share it. A checkpoint persists it in the `capabilities/1` section's optional
-`provenance` map, outside the content ids ([SECTIONS.md](../SECTIONS.md)); a fitted capability address persists as
+`provenance` map, outside the content ids ([persistence](persistence.md)); a fitted capability address persists as
 the `capability-address/1` section.
 
 **Rules**
@@ -70,7 +70,7 @@ the `capability-address/1` section.
     claims. Naive Bayes counts correlated families (depth, `state:results`, `prev:none`) as independent evidence; by
     mean rank the full family set is no better than the input families (4.8 against 4.6).
   - *persisted* as the checkpoint section `capability-address/1` beside `capabilities/1` (its JSON form, content id
-    verified on load; [SECTIONS.md](../SECTIONS.md)). *Not yet*: the composed session does not use it; the numeric
+    verified on load; [persistence](persistence.md)). *Not yet*: the composed session does not use it; the numeric
     read still offers its configured list.
 - A capability is applied only inside its validated domain and within caller-stated bounds. **The domain half is not
   enforced everywhere yet** (below).

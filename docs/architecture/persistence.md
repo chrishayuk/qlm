@@ -1,7 +1,6 @@
 # Saving a model as a Knotrail graph
 
-**Status: every fit, the CLI, the Python binding and the release tests save and open revisions. Checkpoints have no
-production caller left, and the next change deletes `qlm-format`.**
+**Status: the only way a model is saved. `qlm-format` and its formats 1, 2 and 3 are deleted.**
 
 One revision of a Knotrail graph holds a whole model. It uses the released Knotrail 0.10.2 with its `sqlite` feature,
 through its public interface only. The owner authorised this on 30 December 2026.
@@ -139,18 +138,35 @@ Each reopening was in a new process, given the repository and a pin.
 The machine was busy, so the times are rough: in the last run, beside two builds, opening took 19 s. Publishing took 3 s and 4.2 GB at peak, because the draft and the finished
 commit are both held.
 
-## What happens to `qlm-format`
+## Which parts may stand together
 
-| Part | Lines, all | Outcome |
-|---|---:|---|
-| `checkpoint`, `native`, `npy`, `assemble` | 1,148 | Delete. A revision, its pins and typed nodes replace them |
-| `pull` | 312 | Deleted, with its command. It fetched the published bc and fr checkpoints, which this engine cannot open. Release v0.2.2 still can |
-| `canonical`, SHA-256 | about 100 | Move to `qlm-block`: programs and policies name their content with them |
-| `text` | 80 | Move to `qlm-block`'s text layer |
-| `Error`, `Array`, the engine revision | about 150 | The errors go. The rest moves to its users |
+Checked when a model is saved and when it is opened (`qlm_block::sections`):
 
-`qlm-block/src/sections` (4,029 lines with comments) is the other half of the format, and most of it is replaced too. The
-trial, which writes and reads everything in the table above, is 2,600 lines.
+- The composition lists each part that is a stage exactly once, innermost first, and nothing that is absent. Spelling is
+  outermost, because it extends the vocabulary. Only the numeric read stands above it, and it needs spelling.
+- The exact memory and its mixture come together. A prefix of the exact memory's history needs the exact memory, slot rules need
+  slots, a read policy needs the numeric read, and templates need the policy.
+- The capability address and the execution contracts name programs of the model's own library. So do the numeric read and
+  an occurrence read that runs a program. The library is not empty, and every program has the id it is named by.
+- Graph calls stand alone over the base and the library.
+
+## What a fit records
+
+- `population` is the SHA-256 of the compact JSON array `[[role, manifest sha256], ...]` for the statistics, readout and
+  held-out splits, in that order. It covers all the text the model saw. For a refit it covers
+  `{"heldout":[role, sha256],"parent":id,"text":[[role, sha256], ...]}`.
+- `request_sha256` is over the request file's bytes. The same settings in another layout give another revision.
+- The exact memory counts every document of the statistics and readout splits, whole. `readout_fit.sentences` limits only
+  the readout's rows. The record says this in words, with the number of documents.
+- A refit names its parent's revision and what it replaced.
+
+## What replaced `qlm-format`
+
+| Part | Outcome |
+|---|---|
+| `checkpoint`, `native`, `npy`, `assemble`, and the half of `sections` that read and wrote them | Deleted. A revision, its pins and typed nodes replace them |
+| `pull` | Deleted, with its command. It fetched the published bc and fr checkpoints. Release v0.2.2 still can |
+| `canonical` and SHA-256, the text layer's file reading, the engine revision | Relocated to `qlm-block`, which was their only user |
 
 **What stays QLM's:** what each node means, the checks that a model is one this engine can run, and which revision to
 open. It keeps no revision system, file format or recovery code. It does own a schema: labels, roles, how numbers are laid

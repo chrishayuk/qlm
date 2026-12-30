@@ -706,7 +706,7 @@ frames. Their scratch and allocator overhead are separate obligations.
 The 23 Dec candidate removes the second document graph, manual base
 rows and direct session reads. Spelling now uses the composed session’s
 Token order, word region, settlement and replay log. Python section
-writers take immutable spelling data. See [caller migration](../SECTIONS.md#spelling-in-a-composed-session).
+writers take immutable spelling data. See [caller migration](https://github.com/chrishayuk/qlm/blob/0979580a/docs/SECTIONS.md#spelling-in-a-composed-session).
 The follow-up removes the production slot clock, span buffer, read key,
 carry state, caller-written slot session and mutable value session.
 `tests/common/slot_reference.rs` retains the old driver for fixture and
@@ -722,7 +722,7 @@ read seeds a support set. Compare the frozen value distributions in
 `quantity::read_tests`, including continuation, with composed numeric
 prediction, unscored pushes, edits and replay. The old fixed slot boost
 has no composed execution contract. Its data remain decodable and its
-standalone inference API is gone. See [migration](../SECTIONS.md#slot-and-value-reads).
+standalone inference API is gone. See [migration](https://github.com/chrishayuk/qlm/blob/0979580a/docs/SECTIONS.md#slot-and-value-reads).
 
 Engine proposes B5.8 for independent review. Require exact retained
 behaviour on the merged stack, including ambiguous focus, repeated

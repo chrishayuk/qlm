@@ -30,8 +30,6 @@ back". "Where code goes" puts such knowledge in model data.
   `Candidates` and a `Kernel`.
 - **One selection.** `cycle::selection` applies a gated proposal with a declared `Reduction`.
 - **A counted gate.** `CountedGate` maps a key of binned values to a weight with back-off.
-- **Seven policy groups in format 3**, all required and all null today. The engine refuses any non-null group as
-  unread (`del4-native-format.md`).
 - **Declared wiring of programs.** `graph_calls` names, per use, a program, ordered sources and a view.
 
 ## Proposal
@@ -141,9 +139,8 @@ membership from tokens and ignores the Sentence nodes (LI-3), which is a reader'
 - **Programs over typed references.** A program's operands are chosen by the same vocabulary: an anchor and a path
   yield ordered node references. The `views` of `graph_calls` (index, link, payload, value) become paths, and a
   program's outputs become proposed triples.
-- **A generic section.** One section, admitted by format 3, holds features, inputs, scorers, gates, and what each
-  feeds. The existing null policy groups are where a read's use of search, versions, identity, commit, wake and
-  retention is declared. A read is admitted when the engine reads every group it uses.
+- **A generic section.** One part of a model holds features, inputs, scorers, gates, and what each
+  feeds.
 
 ## What is implemented
 
@@ -343,14 +340,8 @@ First reading of the mapping, to be checked against each evaluator before code:
   those two from the release audit. **That is the owner's decision, and this note does not make it.** Until it is
   made, the controls stay, expressed as declarations over a reassigned relation if that is possible, and otherwise as
   the one named exception with an owner and an exit test.
-- **Existing checkpoints (rule 10).** Reuse is `occurrence_read` version 3, and its policy is hashed into the
-  checkpoint id. Rule 10 says `main` must load every format 3 checkpoint that is not historical. So before the old
-  form stops loading, each format 3 checkpoint with a reuse section is either made historical first (a verified
-  archive tag and artifacts stored outside the engine), or it still loads. No delivered model holds one (DB-62), so
-  the expected answer is to archive them, but the list must be made and the owner must agree it before code. Once a
-  checkpoint is historical, the old form is refused with a typed reason. An explicit command may write a new
-  checkpoint with declarations and a new id, recording the old id as its parent. Nothing is translated silently at
-  load.
+- **Models already saved (rule 10).** The engine answers for its current form only. When the old form of a reuse policy
+  goes, its meaning name goes with it, and a revision that says it is refused by name. Nothing is translated at opening.
 
 Then the copy experiment: a scored-occurrence read built only from declarations, compared with the copy read on
 held-out text, with abstention, origin filtering and causal interventions.

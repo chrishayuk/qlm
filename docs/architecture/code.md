@@ -10,8 +10,8 @@ qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementar
   │                      effect acquisition, promotion of cycle templates
 qlm-block    language: the working graph (state/, reads/) over Knotrail's stores, representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
              the bounded cycle, effects on the graph, capability addressing, orchestration;
-             depends on qlm-program and qlm-format
-qlm-format   checkpoints · qlm-python (import qlm) · qlm-cli (the qlm command)
+             depends on qlm-program
+qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
 Responsibilities:
@@ -28,7 +28,7 @@ Do not add a crate to solve fragmentation; connect the existing ones.
   `qlm_program::capability::json` (one implementation; `qlm-synth` re-exports it as `qlm_synth::json::*`, and
   `qlm-block` reads the checkpoint section `capabilities/1` with it);
 - `qlm-synth`: only the acquisition request and result forms, and curriculum export import, built on it;
-- `qlm-block::sections`: the checkpoint sections; `qlm-format`: the checkpoint container and its hashing.
+- `qlm-block::sections`: the parts of a model; `qlm-block::saved`: a model as a Knotrail graph.
 
 ## Where code goes
 

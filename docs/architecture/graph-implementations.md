@@ -23,8 +23,8 @@ transfers contract reachability. L02 is deleted without a
 replacement, leaving 55 rows. L27 went with the historical value fit that owned it,
 also without a replacement, leaving 54 rows. [W16 and the storage of W01](knotrail.md#edges-and-attributes) transfer
 edges in both directions, exact attributes and their index, leaving 53 rows. L05 to L09 went with formats 1 and 2 (#432), and
-L04 went with K-18 of [the 0.10.1 register](remediation-0101.md), all without a replacement. This leaves 47 rows including 24
-structural or shared candidates.
+L04 went with K-18 of [the 0.10.1 register](remediation-0101.md), all without a replacement. F01 went with `qlm-format`: a model is
+saved as a Knotrail graph. This leaves 46 rows including 23 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -262,12 +262,6 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | S03 | Index | QLM | Per-example value classes · [observe.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/observe.rs) | Preserve equivalence over declared examples without conflating uses |
 | S04 | Cache | QLM | Scoped call memo · [cache.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/cache.rs) | Verify scope, logical work and invalidation on input change |
 | S05 | Traversal | QLM | Ready ordering of acquired templates · [compose.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/compose.rs) | Content-ID ties and ordered first use must survive permutation |
-
-## qlm-format (1)
-
-| ID | Area | Decision | Responsibility | Evidence required |
-|---|---|---|---|---|
-| F01 | Persistence | Shared | Checkpoint manifest and native reconstruction · [native.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-format/src/native.rs) | Verify logical identity, named arrays where used, version and provenance rejection |
 
 ## Crates with no independent graph mechanisms
 
