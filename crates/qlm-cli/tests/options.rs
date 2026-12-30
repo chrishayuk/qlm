@@ -15,7 +15,6 @@ fn every_command_refuses_an_option_it_does_not_declare() {
         &["block", "inspect", ckpt],
         &["block", "predict", ckpt, "a"],
         &["block", "explain", ckpt, "a"],
-        &["block", "probe", ckpt, "a"],
         &["block", "trace", ckpt, "a"],
         &["block", "generate", ckpt],
         &["block", "score", ckpt, file],

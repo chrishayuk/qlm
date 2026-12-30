@@ -4,10 +4,9 @@
 //! qlm block inspect  CKPT
 //! qlm block predict  CKPT "once upon a time" [--top 10]
 //! qlm block explain  CKPT "the girl named" [--top 5] [--attend J]
-//! qlm block probe    CKPT "the girl named lily ... named" --arm A0|A1|A2|A3a|A3b [--node J]
 //! qlm block trace    CKPT "a girl named lily saw a cat ."
 //! qlm block generate CKPT [--prompt "the dog"] [--seed 42] [--samples 5] [--max 40]
-//! qlm block score    CKPT FILE [--tokens OUT] [--session]
+//! qlm block score    CKPT FILE [--tokens OUT]
 //! qlm block bench    CKPT [--sentences 500] [--seed 1]
 //! ```
 //!
@@ -20,7 +19,7 @@
 //! become `<unk>`. The model is sentence-level: a prefix is the start of one sentence.
 //!
 //! Layout: this module loads the model and dispatches the subcommands; `text` (the training
-//! data's tokenisation and the vocabulary), `report` (the explain and probe reports).
+//! data's tokenisation and the vocabulary), `report` (the explain report).
 
 mod report;
 pub mod story;
@@ -30,13 +29,12 @@ use crate::options::{Arguments, Declared};
 use qlm_block::saved::{find, name_of, parts, provenance::BASE, Provenance};
 use qlm_block::spell::TextLayer;
 use qlm_block::{Mode, Model, Policy, Session};
-use report::{explain, probe};
+use report::explain;
 use std::time::Instant;
 use text::{ids, word};
 
 const BASE_ONLY: &str = "--base-only";
-const SUBCOMMANDS: &str =
-    "subcommands: inspect, predict, explain, probe, trace, score, generate, bench";
+const SUBCOMMANDS: &str = "subcommands: inspect, predict, explain, trace, score, generate, bench";
 
 /// What a subcommand takes after its name: the model, and at most one text or file.
 fn declared(sub: &str) -> Option<Declared> {
@@ -44,14 +42,13 @@ fn declared(sub: &str) -> Option<Declared> {
         "inspect" => (1, &[], &[BASE_ONLY]),
         "predict" => (2, &["--top"], &[BASE_ONLY]),
         "explain" => (2, &["--top", "--attend"], &[BASE_ONLY]),
-        "probe" => (2, &["--arm", "--node"], &[BASE_ONLY]),
         "trace" => (2, &[], &[BASE_ONLY]),
         "generate" => (
             1,
             &["--prompt", "--seed", "--samples", "--max"],
             &[BASE_ONLY],
         ),
-        "score" => (2, &["--tokens"], &["--session", BASE_ONLY]),
+        "score" => (2, &["--tokens"], &[BASE_ONLY]),
         "bench" => (1, &["--sentences", "--seed"], &[BASE_ONLY]),
         _ => return None,
     };
@@ -172,7 +169,7 @@ pub fn main(args: &[String]) {
             prefix.iter().for_each(|&t| {
                 s.push(t);
             });
-            let (z, route) = s.next_logits();
+            let (_, route) = s.next_logits();
             let lp = s.next_log_probs();
             let mut order: Vec<usize> = (0..lp.len()).collect();
             order.sort_by(|&a, &b| lp[b].partial_cmp(&lp[a]).unwrap().then(a.cmp(&b)));
@@ -197,7 +194,6 @@ pub fn main(args: &[String]) {
                     .collect();
                 println!("  reads    {}", reads.join(", "));
             }
-            let _ = z;
             for &i in order.iter().take(num("--top", 10)) {
                 println!("  {:>6.2}%  {}", 100.0 * lp[i].exp(), word(&l, i));
             }
@@ -211,17 +207,6 @@ pub fn main(args: &[String]) {
                     .unwrap_or_else(|_| fail("--attend takes a 1-based position"))
             });
             explain(&l, &ids(&l, text), num("--top", 5), attend);
-        }
-        "probe" => {
-            let Some(text) = args.place(1) else {
-                fail("give a prefix: qlm block probe CKPT \"the girl named\" --arm A2 --node 3")
-            };
-            let arm = args.value("--arm").unwrap_or("A0");
-            let node = args.value("--node").map(|v| {
-                v.parse::<usize>()
-                    .unwrap_or_else(|_| fail("--node takes a 0-based position"))
-            });
-            probe(&l, &ids(&l, text), arm, node);
         }
         "trace" => {
             let Some(text) = args.place(1) else {
@@ -298,8 +283,7 @@ pub fn main(args: &[String]) {
         }
         "score" => {
             // sentences, one per line (prepared text; END is appended to each), scored in
-            // order on one thread; per-token log2 costs at full precision with --tokens;
-            // --session scores by incremental execution (one token appended at a time)
+            // order on one thread; per-token log2 costs at full precision with --tokens
             let Some(file) = args.place(1) else {
                 fail("give a file of sentences: qlm block score CKPT FILE [--tokens OUT]")
             };
@@ -314,13 +298,7 @@ pub fn main(args: &[String]) {
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
                 let mut seq = ids(&l, line);
                 seq.push(l.m.end());
-                let lp = if args.has("--session") {
-                    let mut s = Session::new(&l.m, Policy::Threshold, seq.len())
-                        .unwrap_or_else(|e| fail(&e));
-                    seq.iter().map(|&t| s.push(t)).collect()
-                } else {
-                    l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp
-                };
+                let lp = l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp;
                 for x in &lp {
                     let b = -x / std::f64::consts::LN_2;
                     bits += b;

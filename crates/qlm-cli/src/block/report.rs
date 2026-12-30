@@ -1,4 +1,4 @@
-//! The explain and probe reports: one prediction, stage by stage; and the probe arms.
+//! The explain report: one prediction, stage by stage.
 
 use super::text::word;
 use super::{fail, Loaded};
@@ -144,100 +144,6 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usi
                 .map(|c| format!("{} {:.2}%", word(l, c), 100.0 * p1[c]))
                 .collect::<Vec<_>>()
                 .join(", ")
-        );
-    }
-}
-
-/// A diagnostic for QLM-NAME-RECALL-002: the next-word prediction with one stage changed, printed
-/// for every class as tab-separated `word p current read bias`. Arms:
-/// - `A0` the model as fitted (`Model::explain`);
-/// - `A1` distance removed: band biases and query-dependent band offsets set to zero, content only;
-/// - `A2` the route forced to weight 1 on `--node`, read through the engine's own `read`;
-/// - `A3a` the read set to the value row of the token at `--node` (A2 must equal it exactly);
-/// - `A3b` the read set to the readout's read-block column for that token, at that row's norm.
-///
-/// Only inputs to the existing stages change; the logits are the engine's readout.
-pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>) {
-    let m = &l.m;
-    if m.arm.memory || !m.arm.attention {
-        fail("probe covers attention-only models (F1)");
-    }
-    let need_node = || {
-        let j = node.unwrap_or_else(|| fail(&format!("{arm} needs --node")));
-        if j >= prefix.len().saturating_sub(1) {
-            fail("--node must be an earlier word (before the current word)");
-        }
-        j
-    };
-    let d = m.d();
-    let e = match arm {
-        "A0" => m.explain(prefix).unwrap_or_else(|x| fail(&x)),
-        "A1" => {
-            let mut m1 = m.clone();
-            m1.relevance.bb = [0.0; 4];
-            m1.relevance.qb = None;
-            m1.explain(prefix).unwrap_or_else(|x| fail(&x))
-        }
-        "A2" | "A3a" | "A3b" => {
-            let j = need_node();
-            let mut e = m.explain(prefix).unwrap_or_else(|x| fail(&x));
-            let read = match arm {
-                "A2" => m
-                    .read_values(
-                        prefix,
-                        &vec![qlm_block::Slot {
-                            node: j,
-                            weight: 1.0,
-                        }],
-                    )
-                    .unwrap_or_else(|e| fail(&format!("{e:?}"))),
-                "A3a" => m.value_table().row(prefix[j]),
-                _ => {
-                    let tok = prefix[j];
-                    let v1 = m.readout.v1;
-                    let col: Vec<f64> = (0..d).map(|i| m.readout.w[(d + i) * v1 + tok]).collect();
-                    let cn = col.iter().map(|x| x * x).sum::<f64>().sqrt();
-                    let en = m
-                        .value_table()
-                        .row(tok)
-                        .iter()
-                        .map(|x| x * x)
-                        .sum::<f64>()
-                        .sqrt();
-                    col.iter().map(|x| x * en / cn.max(1e-300)).collect()
-                }
-            };
-            let mut x = e.current.clone();
-            x.extend_from_slice(&read);
-            e.logits = m.readout.logits(&x, 1);
-            e.read = read;
-            for c in e.candidates.iter_mut() {
-                c.weight = if c.node == j { 1.0 } else { 0.0 };
-            }
-            e
-        }
-        _ => fail("--arm is one of A0, A1, A2, A3a, A3b"),
-    };
-    let w_node = node
-        .and_then(|j| e.candidates.iter().find(|c| c.node == j))
-        .map(|c| c.weight);
-    println!(
-        "# arm {arm}; node {}; weight on node {}; model {}",
-        node.map(|j| j.to_string()).unwrap_or("-".into()),
-        w_node.map(|w| format!("{w:.6}")).unwrap_or("-".into()),
-        l.m.id
-    );
-    println!("word\tp\tcurrent\tread\tbias");
-    let p = probs(e.probs());
-    for (c, pc) in p.iter().enumerate() {
-        let [zc, zr, zb] = e.contributions(m, c);
-        println!(
-            "{}\t{:.9e}\t{:.9}\t{:.9}\t{:.9}",
-            word(l, c),
-            pc,
-            zc,
-            zr,
-            zb
         );
     }
 }
