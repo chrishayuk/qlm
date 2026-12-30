@@ -9,6 +9,10 @@ Confirmation | 14,026 | 2,261 | 3.680141 | 12.81837 | 31.01% | 56.11%
 
 The first 60 training stories supply 1,592 exact forms plus one unknown bucket. ASCII whitespace separates tokens. Case and attached punctuation matter. Each line's first token is context only. There is no end symbol. All remaining targets contribute log loss. Unknown earns no lexical accuracy credit. Ties at the rank cutoff receive fractional credit. Perplexity is two raised to mean negative log probability in bits.
 
+Evaluation gives each distinct unfamiliar input form one temporary identity for the duration of its story, shared across lines. Known forms reuse their training identities. Each new story starts with the same trained vocabulary and identity capacity. Exhausting the available IDs in one story still fails explicitly. This does not change the output vocabulary or unknown-word scoring.
+
+Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. Against `0a832f26`, all 30,287 position records, model pins and intervention pins reproduced exactly. The changed summation order moved aggregate perplexities by less than 4 × 10⁻¹³. The [qualification record](archive/qualification.json) uses the canonical sums.
+
 ## Reproduction
 
 Use [the specified partition](training.md). File digests are SHA-256 over NUL-separated bytes.

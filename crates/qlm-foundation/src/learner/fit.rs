@@ -1,4 +1,4 @@
-use super::{visit, Count, Prepared, Program, Use, Work, OPS};
+use super::{visit, Count, Prepared, Program, Result, Use, Work, OPS};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
 pub(super) struct Allocation {
@@ -71,12 +71,12 @@ pub(super) struct Policy {
     pub cases: [usize; 2],
 }
 fn allocate(
-    p: &mut Prepared,
+    p: &Prepared,
     docs: &[&[u8]],
     first: Use,
     work: &mut Work,
     stop: &dyn Fn() -> bool,
-) -> (Allocation, f64, f64, [usize; 2]) {
+) -> Result<(Allocation, f64, f64, [usize; 2])> {
     let mut grid = vec![];
     for local in [true, false] {
         for pool in [false, true] {
@@ -122,12 +122,12 @@ fn allocate(
             let w = alpha(n, d, a.weight);
             g[k] += (((1. - w) * bg + w * r) / baseline).log2();
         }
-    });
+    })?;
     let (a, g) = grid
         .into_iter()
         .reduce(|x, y| if y.1[0] > x.1[0] { y } else { x })
         .unwrap();
-    (a, g[0], g[1], cases)
+    Ok((a, g[0], g[1], cases))
 }
 fn proposals(parent: &Program) -> Vec<Program> {
     let mut all = vec![];
@@ -144,12 +144,12 @@ fn proposals(parent: &Program) -> Vec<Program> {
     all
 }
 pub(super) fn search(
-    p: &mut Prepared,
+    p: &Prepared,
     docs: &[&[u8]],
     policy: &Policy,
     work: &mut Work,
     stop: &dyn Fn() -> bool,
-) -> Rule {
+) -> Result<Rule> {
     let first = vec![policy.first];
     let a = policy.allocation;
     let parent = if policy.rules.len() == 1 {
@@ -182,7 +182,7 @@ pub(super) fn search(
                 out[check] += delta(y);
             }
         }
-    });
+    })?;
 
     let mut best = (0, 0);
     for i in 0..options.len() {
@@ -203,7 +203,7 @@ pub(super) fn search(
         })
         .collect();
     let prog = options.swap_remove(best.0);
-    Rule {
+    Ok(Rule {
         prog,
         offers,
         weight: WEIGHTS[best.1],
@@ -216,17 +216,17 @@ pub(super) fn search(
             .map(|x| x[0])
             .fold(f64::NEG_INFINITY, f64::max),
         scans: work.inspected - start,
-    }
+    })
 }
 pub(super) fn learn(
-    p: &mut Prepared,
+    p: &Prepared,
     docs: &[&[u8]],
     op: u8,
     work: &mut Work,
     stop: &dyn Fn() -> bool,
-) -> Policy {
+) -> Result<Policy> {
     let first = Use { lag: 1, op };
-    let (proposed, gain, check, cases) = allocate(p, docs, first, work, stop);
+    let (proposed, gain, check, cases) = allocate(p, docs, first, work, stop)?;
     let allocation = if gain > 12. && check > 0. {
         proposed
     } else {
@@ -242,11 +242,11 @@ pub(super) fn learn(
 
         cases,
     };
-    let first_rule = search(p, docs, &policy, work, stop);
+    let first_rule = search(p, docs, &policy, work, stop)?;
     policy.rules.push(first_rule);
     if policy.rules[0].active {
-        let r = search(p, docs, &policy, work, stop);
+        let r = search(p, docs, &policy, work, stop)?;
         policy.rules.push(r)
     }
-    policy
+    Ok(policy)
 }

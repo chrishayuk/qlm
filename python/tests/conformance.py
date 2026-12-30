@@ -51,6 +51,17 @@ def check(db):
     greedy_row = model.generate("Jo has a", steps=6)["result"]
     assert greedy_row["row_pin"] == greedy_row["steps"][0]["row_pin"] == model.predict("Jo has a")["result"]["row_pin"]
     assert model.info()["result"]["capabilities"]["instruction_tuned"] is False
+    assert model.info()["result"]["capabilities"]["evidence_version"] == 2
+    probe = dict(prompt="Jo has a blue kite . Jo has a", steps=0,
+                 evidence_offset=100, evidence_limit=32)
+    traced = model.generate(**probe)
+    assert traced == cli("run", loc, "--prompt", probe["prompt"], "--steps", "0",
+                         "--offset", "100", "--limit", "32")
+    evidence = traced["result"]["evidence"]
+    assert (evidence["total"], evidence["matched"], evidence["admitted"], evidence["excluded"]) == (153, 153, 152, 1)
+    assert [s["excluded"] for s in evidence["stages"]] == [1, 0, 0]
+    assert [(w["definition"], w["admitted"]) for w in evidence["items"]
+            if w["scope"] == "prompt"] == [(101, False), (102, True)]
     prompt = "Once upon a time"
     params = dict(prompt=prompt, steps=6, seed=7, evidence_offset=0, evidence_limit=32)
     run = model.generate(**params)
@@ -104,6 +115,11 @@ def check(db):
     altered = model.evaluate(cases[1:])["result"]
     refuse(lambda: model.call("benchmark.compare",left=panel,right=altered))
     cap = dict(level="RESEARCH", experiment="e", request="p", max_events=64, max_bytes=262144, every=1)
+    captured = model.generate(**probe, capture=cap)
+    assert captured["result"] == traced["result"]
+    trace = captured["telemetry"]
+    assert [trace["work"][key] for key in ("matched", "admitted", "excluded")] == [153, 152, 1]
+    assert [e["data"] for e in trace["events"] if e["kind"] == "witness"] == evidence["items"]
     observed = model.generate(**params, capture=cap)
     assert observed["result"] == run["result"]
     trace = db.parent/"trace.json"
@@ -115,6 +131,8 @@ def check(db):
             rpc.stdin.flush()
         def read():
             return json.loads(rpc.stdout.readline())
+        send("model.run",probe)
+        assert read()["result"] == traced
         send("model.run",params)
         assert read()["result"] == run
         send("observation.verify",dict(telemetry=disk["telemetry"],input=params))
@@ -139,6 +157,7 @@ def check(db):
             addr = server.stderr.readline().decode().strip()
             assert addr.startswith("Listening on 127.0.0.1:"), addr
             base = "http://"+addr.split()[-1]
+            assert fetch(base, "/qlm/v1/run",probe) == traced
             assert fetch(base, "/qlm/v1/run",params) == run
             for route, p in [
                 ("completions",dict(prompt=prompt,max_tokens=6)),

@@ -77,7 +77,9 @@ fn validate(docs: &[String], limits: &Limits, training: bool) -> Result<usize> {
                 if count > 2048 || n > limits.max_tokens.min(3_000_000) {
                     return Err("token budget exceeded".into());
                 }
-                forms.insert(word);
+                if training {
+                    forms.insert(word);
+                }
                 if forms.len() > 60000 || word == "<UNK>" {
                     return Err("invalid or excessive lexical forms".into());
                 }

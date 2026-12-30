@@ -177,3 +177,92 @@ fn cancellation_during_first_address_scan_prevents_publication() {
     assert_eq!(result.err().as_deref(), Some("cancelled"));
     assert!(!path.exists());
 }
+
+#[test]
+fn evaluation_identity_is_story_scoped() {
+    let mut m = model(&location("identity"));
+    let l = Limits {
+        max_tokens: 100_000,
+        ..limits()
+    };
+    let eval = |m: &mut Model, ds: &[String]| m.evaluate(ds, &l, &|| false, &|_| {}).unwrap();
+    // One-token lines consume identities but have no scored positions.
+    let mut panel: Vec<String> = (0..6)
+        .map(|i| {
+            let mut text = (i * 9900..(i + 1) * 9900)
+                .map(|j| format!("{j}\n"))
+                .collect::<String>();
+            text.push_str("Jo has a red ball .");
+            text
+        })
+        .collect();
+    let repeated = "Jo\n".repeat(6400) + "Jo has a blue kite .";
+    let isolated = eval(&mut m, std::slice::from_ref(&repeated));
+    panel.push(repeated);
+    let mut forward = eval(&mut m, &panel);
+    assert_eq!(forward["positions"][6], isolated["positions"][0]);
+    panel.reverse();
+    let reverse = eval(&mut m, &panel);
+    forward["positions"].as_array_mut().unwrap().reverse();
+    assert_eq!(forward, reverse);
+    // More distinct forms across the panel than fit in a single identity space.
+    panel.push((60000..68000).map(|j| format!("{j}\n")).collect::<String>() + "Jo has a");
+    assert_eq!(
+        eval(&mut m, &panel)["positions"][7]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn local_matches_are_not_necessarily_votes() {
+    let mut m = model(&location("admission"));
+    let prompt = "Jo has a blue kite . Jo has a";
+    let (mass, ev) = m.engine.prompt(prompt, 0, 4096, false);
+    assert_eq!(ev["policy"]["allocation"]["local"], false);
+    let items = ev["items"].as_array().unwrap();
+    let local: Vec<_> = items.iter().filter(|x| x["scope"] == "prompt").collect();
+    assert!(local.iter().any(|x| x["definition"] == 101));
+    assert!(local.iter().any(|x| x["definition"] == 102));
+    for x in items {
+        assert_eq!(
+            x["admitted"],
+            x["scope"] == "historical" || x["definition"] != 101
+        );
+    }
+    let excluded = items.iter().filter(|x| x["admitted"] == false).count();
+    assert_eq!(ev["matched"], items.len());
+    assert_eq!(ev["excluded"], excluded);
+    assert_eq!(ev["admitted"], items.len() - excluded);
+    for s in ev["stages"].as_array().unwrap() {
+        let group: Vec<_> = items
+            .iter()
+            .filter(|x| x["definition"] == s["definition"])
+            .collect();
+        assert_eq!(s["matched"], group.len());
+        assert_eq!(
+            s["admitted"],
+            group.iter().filter(|x| x["admitted"] == true).count()
+        );
+        assert_eq!(
+            s["excluded"],
+            group.iter().filter(|x| x["admitted"] == false).count()
+        );
+    }
+    let offset = items.iter().position(|x| x["admitted"] == false).unwrap();
+    for linear in [false, true] {
+        let (row, page) = m.engine.prompt(prompt, offset, 1, linear);
+        assert_eq!(row, mass);
+        assert_eq!(page["items"][0], items[offset]);
+        assert_eq!(page["excluded"], ev["excluded"]);
+        assert_eq!(page["stages"], ev["stages"]);
+    }
+    // The very same local match is still excluded when only the direct rule runs.
+    m.set_authority(false, &limits(), &|| false).unwrap();
+    let (off, trace) = m.engine.prompt(prompt, 0, 4096, false);
+    assert_eq!(off, m.engine.prompt("Jo has a", 0, 0, false).0);
+    assert_ne!(off, mass);
+    assert_eq!(trace["excluded"], excluded);
+}

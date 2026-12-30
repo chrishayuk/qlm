@@ -1,6 +1,6 @@
 # Inference
 
-Each step begins with the last observed form and any additional qualified addresses. Each distinct matching destination adds a vote for its outcome. Exact input identity can survive output pooling. A known form retains case and attached punctuation. All other target forms share index zero, `<UNK>`.
+Each step begins with the last observed form and any additional qualified addresses. Each distinct destination admitted by the allocation policy adds a vote for its outcome. A direct read can exclude local matches. Joint reads admit historical and local matches. Exact input identity can survive output pooling. A known form retains case and attached punctuation. All other target forms share index zero, `<UNK>`.
 
 The background interpolates a uniform distribution with empirical counts smoothed by 0.1. Each supported operation mixes the preceding distribution with its normalized votes. A nonnegative coefficient is a fixed weight. A negative coefficient encodes the adaptive weight `n / (n + abs(coefficient) * distinct)`, where `n` is the number of votes and `distinct` counts represented outcomes. Empty support leaves the preceding distribution intact. The 10k fit chose empirical background, adaptive coefficients of −1 and −2 for the direct and joint operations, then a fixed 0.25 for the third address. Local and historical observations can both vote.
 

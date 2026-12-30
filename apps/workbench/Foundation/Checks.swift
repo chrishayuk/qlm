@@ -10,6 +10,11 @@ import Foundation
         let b = try await client.fit(data.appendingPathComponent("append.txt"),parent:a)
         let original = try await client.open(a.url,pin:a.id)
         precondition(original.id == a.id && b.info.stories == 120 && a.info.stories == 100)
+        let probe = try await client.inspect(a,prompt:"Jo has a blue kite . Jo has a",offset:100)
+        let page = probe.prediction.evidence
+        precondition(page.matched == 153 && page.admitted == 152 && page.excluded == 1)
+        precondition(page.items.first?.admitted == false && page.items.first?.scope == "prompt")
+        precondition(page.items.dropFirst().allSatisfy { $0.admitted })
         var thread = Conversation()
         let text = "Jo has a red"
         let first = try await client.turn(original,conversation:thread,text:text,count:4,seed:nil)

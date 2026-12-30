@@ -33,7 +33,9 @@ def observe(parent, label):
     row = response["result"]
     evidence = row["evidence"]
     assert row["pin"] == parent and row["forms"][177] == "of" and row["ranked"][0] == 177
-    assert evidence["total"] == len(evidence["items"])
+    assert evidence["total"] == evidence["matched"] == len(evidence["items"])
+    assert evidence["matched"] == evidence["admitted"] and evidence["excluded"] == 0
+    assert all(w["admitted"] for w in evidence["items"])
     assert not response["telemetry"]["truncated"]
     verify = dict(telemetry=response["telemetry"], input=dict(prompt=prompt.decode(),
                   steps=0, seed=None, evidence_offset=0, evidence_limit=2048))

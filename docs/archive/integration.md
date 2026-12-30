@@ -12,14 +12,14 @@ qlm-block | 55,113 | 0
 qlm-alu | 672 | 0
 qlm-program | 4,214 | 0
 qlm-synth | 3,753 | 0
-qlm-foundation | 0 | 1,320
+qlm-foundation | 0 | 1,337
 qlm-api | 604 | 744
 qlm-cli | 1,056 | 319
 qlm-python | 4,036 | 52
 qlm-server | 380 | 130
-Total | 69,828 | 2,565
+Total | 69,828 | 2,582
 
-Four crates leave, one enters and four retain their interface responsibilities. The net difference is 67,263 production Rust lines (96.3%). [Counting script](../../scripts/count.py) follows the historical handover. Run `python3 scripts/count.py` at this revision and pass the root of a checkout of the historical tag as its optional argument. It counts nonblank lines outside line comments in crate source files, excluding designated test files and inline test tails. This excludes build scripts, examples, Python, Swift, fixtures, dependencies and documentation. It measures scope. The two implementations have substantially different capabilities.
+Four crates leave, one enters and four retain their interface responsibilities. The net difference is 67,246 production Rust lines (96.3%). [Counting script](../../scripts/count.py) follows the historical handover. Run `python3 scripts/count.py` at this revision and pass the root of a checkout of the historical tag as its optional argument. It counts nonblank lines outside line comments in crate source files, excluding designated test files and inline test tails. This excludes build scripts, examples, Python, Swift, fixtures, dependencies and documentation. It measures scope. The two implementations have substantially different capabilities.
 
 ## Which checks changed
 

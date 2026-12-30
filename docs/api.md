@@ -39,3 +39,7 @@ Complete text supplies the exact prompt to the learner with no earlier turns. Ch
 A turn record binds literal context, request, limits, version, model, row, evidence page and draws. Store its original string. Cross-revision comparison uses a recorded baseline. First verify that baseline on the source pin. A replay reuses the original seed and budget. Expanding a draw requires exact row-pin agreement. Edited contexts need a new turn.
 
 [CLI examples](cli.md) · [Telemetry](telemetry.md) · [Python](python.md)
+
+## Prediction evidence
+
+Check `capabilities.evidence_version` on model info. Version 2 returns `evidence.total` as the count of all matches for paging. The same number appears as `matched` and equals `admitted + excluded`. Each item has a Boolean `admitted`. Stage counts `historical` and `local` are matches before allocation. See [inspection](inspection.md) for a reproducible example.

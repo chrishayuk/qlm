@@ -46,6 +46,7 @@ struct Prediction:Decodable {
             var label:String { (story.map { "Story \($0)" } ?? "Prompt") + " · line \(line) · slot \(slot)" }
         }
         struct Item:Decodable {
+            let admitted:Bool
             struct Use:Decodable { let direction, lag, prompt_slot:Int; let source:Location }
             let definition, index, outcome:Int
             let scope:String
@@ -53,7 +54,7 @@ struct Prediction:Decodable {
             let uses:[Use]
         }
         let items:[Item]
-        let inspected, offset, total:Int
+        let inspected, offset, total, matched, admitted, excluded:Int
     }
     let pin, row_pin, continuation, stop:String
     let forms:[String], mass:[Double], ranked:[Int]
@@ -62,6 +63,8 @@ struct Prediction:Decodable {
     func check(_ expected:String) throws {
         guard pin == expected, row_pin.count == 64, !forms.isEmpty, forms.count == mass.count,
               !ranked.isEmpty, ranked.allSatisfy(forms.indices.contains), mass.allSatisfy({(0...1).contains($0)}),
+              evidence.total == evidence.matched, evidence.admitted >= 0, evidence.excluded >= 0,
+              evidence.matched >= evidence.admitted, evidence.matched - evidence.admitted == evidence.excluded,
               evidence.items.count <= 32, evidence.items.allSatisfy({ forms.indices.contains($0.outcome) }),
               steps.enumerated().allSatisfy({ $0.offset == $0.element.index && forms.indices.contains($0.element.outcome) })
         else { throw failure("Runtime returned an inconsistent prediction.") }

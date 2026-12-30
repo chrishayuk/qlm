@@ -308,20 +308,41 @@ impl Query<'_> {
         (h, l)
     }
 }
+// Allocate only distinct unfamiliar input forms, and only for one story.
+// Output bucketing remains fixed. NIL is reserved for an absent slot.
+fn temporary_line<'a>(
+    lex: &Lex,
+    unseen: &mut BTreeMap<&'a str, u16>,
+    line: &'a str,
+) -> Result<Vec<u16>> {
+    line.split_ascii_whitespace()
+        .map(|word| {
+            if let Some(&id) = lex.ids.get(word).or_else(|| unseen.get(word)) {
+                return Ok(id);
+            }
+            let next = lex.words.len() + unseen.len();
+            if next >= NIL as usize {
+                return Err("identity budget exceeded".into());
+            }
+            unseen.insert(word, next as u16);
+            Ok(next as u16)
+        })
+        .collect()
+}
 fn visit(
-    p: &mut Prepared,
+    p: &Prepared,
     docs: &[&[u8]],
     stop: &dyn Fn() -> bool,
     mut f: impl FnMut(Query<'_>, [usize; 4]),
-) {
+) -> Result<()> {
     for (story, d) in docs.iter().enumerate() {
         let mut l = Scope::default();
+        let mut unseen = BTreeMap::new();
         for (line, s) in std::str::from_utf8(d).unwrap().split('\n').enumerate() {
-            let w = p.lex.encode(s);
+            check(stop)?;
+            let w = temporary_line(&p.lex, &mut unseen, s)?;
             for k in 1..w.len() {
-                if stop() {
-                    return;
-                }
+                check(stop)?;
                 let start = l.rows.len();
                 l.append(&w[..k], story, line);
                 f(
@@ -338,6 +359,7 @@ fn visit(
             l.append(&w, story, line)
         }
     }
+    Ok(())
 }
 // Prompt identities are scoped to this request. Only the final line supplies
 // address operands. Earlier lines retain their own occurrence windows.
@@ -346,15 +368,8 @@ fn prompt_scope(p: &Prepared, text: &str) -> (Scope, Vec<u16>) {
     let mut local = Scope::default();
     let mut prefix = Vec::new();
     for (line, words) in text.split('\n').enumerate() {
-        prefix.clear();
-        for word in words.split_ascii_whitespace() {
-            let id = p.lex.ids.get(word).copied().unwrap_or_else(|| {
-                // At most 60,001 model identities plus 4,096 prompt tokens.
-                let next = (p.lex.words.len() + unseen.len()) as u16;
-                *unseen.entry(word).or_insert(next)
-            });
-            prefix.push(id);
-        }
+        // predict limits the prompt to 4096 tokens above at most 60001 identities.
+        prefix = temporary_line(&p.lex, &mut unseen, words).expect("bounded prompt");
         local.append(&prefix, 0, line);
     }
     (local, prefix)
@@ -366,11 +381,15 @@ struct Page {
     limit: usize,
     total: usize,
     items: Vec<Value>,
+    admitted: usize,
+    local: bool,
 }
 impl Page {
     fn hit(&mut self, hist: bool, d: usize, y: usize, prog: &[Use], q: &Query) {
         let i = self.total;
         self.total += 1;
+        let admitted = hist || self.local;
+        self.admitted += usize::from(admitted);
         if i < self.offset || self.items.len() >= self.limit {
             return;
         }
@@ -384,7 +403,7 @@ impl Page {
                    "prompt_slot":q.l.rows.len()-u.lag})
             })
             .collect::<Vec<_>>();
-        self.items.push(json!({"index":i,"definition":100+prog.len(),"scope":if hist{"historical"}else{"prompt"},
+        self.items.push(json!({"index":i,"admitted":admitted,"definition":100+prog.len(),"scope":if hist{"historical"}else{"prompt"},
  "target":source,"outcome":y,"uses":uses}));
     }
 }
@@ -410,10 +429,10 @@ pub(crate) fn acquire(
     } else {
         d.len() - 20
     };
-    let mut p = Prepared::new(&d[..split]);
+    let p = Prepared::new(&d[..split]);
     let mut work = Work::default();
     check(stop)?;
-    let f = fit::learn(&mut p, &d[split..], a.op, &mut work, stop);
+    let f = fit::learn(&p, &d[split..], a.op, &mut work, stop)?;
     check(stop)?;
     emit(
         json!({"stage":"discovery","inspected":work.inspected,"queries":work.queries,"partition":split}),
@@ -489,94 +508,122 @@ impl Engine {
         let p = work.page;
         (
             mass,
-            json!({"stages":work.stages,"offset":offset,"total":p.total,"items":p.items,"inspected":work.inspected,"enabled":self.enabled,"policy":self.fit}),
+            json!({"stages":work.stages,"offset":offset,"total":p.total,"matched":p.total,"admitted":p.admitted,"excluded":p.total-p.admitted,"items":p.items,"inspected":work.inspected,"enabled":self.enabled,"policy":self.fit}),
         )
     }
     pub(crate) fn evaluate(
-        &mut self,
+        &self,
         docs: &[String],
         stop: &dyn Fn() -> bool,
         emit: &dyn Fn(Event),
     ) -> Result<Value> {
-        let start = self.p.lex.words.len();
-        let mut totals = [0.; 4];
         let mut w = Work::default();
         let (mut n, mut unknown) = (0, 0);
         let mut per_story = vec![];
-        let result = (|| {
-            for (i, d) in docs.iter().enumerate() {
-                check(stop)?;
-                if self.p.lex.words.len() + d.split_ascii_whitespace().count() >= NIL as usize {
-                    return Err("identity budget exceeded".into());
+        let mut partials = Vec::with_capacity(docs.len());
+        for (i, d) in docs.iter().enumerate() {
+            let mut totals = [0.0_f64; 4];
+            let mut scores = vec![];
+            visit(&self.p, &[d.as_bytes()], stop, |q, [_, line, pos, y]| {
+                let row = distribution(&q, &self.fit, self.enabled, &mut w, false);
+                let ahead = row.iter().filter(|&&v| v > row[y]).count();
+                let same = row.iter().filter(|&&v| v == row[y]).count();
+                let credit = |k: usize| {
+                    if y == 0 {
+                        0.
+                    } else {
+                        k.saturating_sub(ahead).min(same) as f64 / same as f64
+                    }
+                };
+                let status = [-row[y].log2(), credit(1), credit(5), credit(10)];
+                for (a, b) in totals.iter_mut().zip(status) {
+                    *a += b
                 }
-                let mut scores = vec![];
-                visit(
-                    &mut self.p,
-                    &[d.as_bytes()],
-                    stop,
-                    |q, [_, line, pos, y]| {
-                        let row = distribution(&q, &self.fit, self.enabled, &mut w, false);
-                        let ahead = row.iter().filter(|&&v| v > row[y]).count();
-                        let same = row.iter().filter(|&&v| v == row[y]).count();
-                        let credit = |k: usize| {
-                            if y == 0 {
-                                0.
-                            } else {
-                                k.saturating_sub(ahead).min(same) as f64 / same as f64
-                            }
-                        };
-                        let status = [-row[y].log2(), credit(1), credit(5), credit(10)];
-                        for (a, b) in totals.iter_mut().zip(status) {
-                            *a += b
-                        }
-                        scores.push(json!([line, pos, y, status]));
-                        n += 1;
-                        unknown += usize::from(y == 0);
-                    },
-                );
-                per_story.push(scores);
-                emit(json!({"stage":"scored","stories":i+1,"targets":n,"inspected":w.inspected}));
-            }
-            check(stop)?;
-            if n == 0 {
-                return Err("no eligible targets".into());
-            }
-            let bits = totals[0] / n as f64;
-            Ok(
-                json!({"targets":n,"unknown":unknown,"bits":bits,"perplexity":bits.exp2(),"top1":totals[1]/n as f64,"top5":totals[2]/n as f64,"top10":totals[3]/n as f64,"positions":per_story,"inspected":w.inspected}),
-            )
-        })();
-        for word in self.p.lex.words.drain(start..) {
-            self.p.lex.ids.remove(&word);
+                scores.push(json!([line, pos, y, status]));
+                n += 1;
+                unknown += usize::from(y == 0);
+            })?;
+            partials.push(totals);
+            per_story.push(scores);
+            emit(json!({"stage":"scored","stories":i+1,"targets":n,"inspected":w.inspected}));
         }
-        result
+        check(stop)?;
+        if n == 0 {
+            return Err("no eligible targets".into());
+        }
+        // Canonical reduction avoids input-order rounding differences. Positions
+        // and progress remain in caller order.
+        let mut totals = [0.0; 4];
+        for (j, total) in totals.iter_mut().enumerate() {
+            partials.sort_unstable_by(|a, b| a[j].total_cmp(&b[j]));
+            *total = partials.iter().map(|t| t[j]).sum::<f64>();
+        }
+        let bits = totals[0] / n as f64;
+        Ok(
+            json!({"targets":n,"unknown":unknown,"bits":bits,"perplexity":bits.exp2(),"top1":totals[1]/n as f64,"top5":totals[2]/n as f64,"top10":totals[3]/n as f64,"positions":per_story,"inspected":w.inspected}),
+        )
     }
 }
 fn distribution(q: &Query, f: &Policy, enabled: bool, w: &mut Work, linear: bool) -> Vec<f64> {
     let a = f.allocation;
+    w.page.local = a.local;
     let direct = q.votes(&[f.first], a.pool, w, linear);
     let mut d = row(&q.p.prior, &direct, a);
     if w.trace {
-        w.stages.push(stage(1, &direct, &d));
+        w.stages.push(stage(1, &direct, &d, a.local));
     }
     if enabled {
+        let include_local = true;
+        w.page.local = include_local;
         for r in &f.rules {
             if !r.active {
                 break;
             }
             let v = q.votes(&r.prog, a.pool, w, linear);
-            d = mix(&d, &merged(&v, true), r.weight);
+            d = mix(&d, &merged(&v, include_local), r.weight);
             if w.trace {
-                w.stages.push(stage(r.prog.len(), &v, &d));
+                w.stages.push(stage(r.prog.len(), &v, &d, include_local));
             }
         }
     }
     d
 }
 
-fn stage(i: usize, v: &(Count, Count), mass: &[f64]) -> Value {
+fn stage(i: usize, v: &(Count, Count), mass: &[f64], include_local: bool) -> Value {
     let top = (0..mass.len())
         .reduce(|a, b| if mass[b] > mass[a] { b } else { a })
         .unwrap_or(0);
-    json!({"definition":100+i,"qualification":200+i,"active":true,"historical":v.0.iter().sum::<usize>(),"local":v.1.iter().sum::<usize>(),"top":top,"probability":mass[top]})
+    let historical = v.0.iter().sum::<usize>();
+    let local = v.1.iter().sum::<usize>();
+    let matched = historical + local;
+    let excluded = if include_local { 0 } else { local };
+    json!({"definition":100+i,"qualification":200+i,"active":true,"historical":historical,"local":local,"matched":matched,"admitted":matched-excluded,"excluded":excluded,"top":top,"probability":mass[top]})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_new_forms_consume_the_remaining_identity_budget() {
+        let lex = Lex {
+            words: vec![String::new(); NIL as usize - 1],
+            ids: BTreeMap::from([("known".to_owned(), 1)]),
+            v: 2,
+        };
+        let mut unseen = BTreeMap::new();
+        assert_eq!(
+            temporary_line(&lex, &mut unseen, "X X known").unwrap(),
+            [NIL - 1, NIL - 1, 1]
+        );
+        assert_eq!(
+            temporary_line(&lex, &mut unseen, "known X").unwrap(),
+            [1, NIL - 1]
+        );
+        assert_eq!(
+            temporary_line(&lex, &mut unseen, "Y").unwrap_err(),
+            "identity budget exceeded"
+        );
+        assert_eq!(unseen.len(), 1);
+    }
 }

@@ -14,7 +14,10 @@
       "local": 0,
       "probability": 0.7736297074355859,
       "qualification": 201,
-      "top": 177
+      "top": 177,
+      "matched": 1327,
+      "admitted": 1327,
+      "excluded": 0
     },
     {
       "active": true,
@@ -23,7 +26,10 @@
       "local": 0,
       "probability": 0.6008468563097334,
       "qualification": 202,
-      "top": 177
+      "top": 177,
+      "matched": 130,
+      "admitted": 130,
+      "excluded": 0
     },
     {
       "active": true,
@@ -32,7 +38,10 @@
       "local": 0,
       "probability": 0.45063514223230006,
       "qualification": 203,
-      "top": 177
+      "top": 177,
+      "matched": 1,
+      "admitted": 1,
+      "excluded": 0
     }
   ],
   "extension_witness": {
@@ -76,7 +85,8 @@
           "story": 7460
         }
       }
-    ]
+    ],
+    "admitted": true
   },
   "outcome_form": "that",
   "withdrawal_probability": 0.7736297074355859,

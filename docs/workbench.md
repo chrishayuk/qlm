@@ -29,7 +29,7 @@ Click a starter or type your own prompt. Select a new model for the next reply. 
 
 1. Select **Inspect** below a response, then choose a word. Runtime replays the receipt and verifies the exact draw and row pin. The example shows the fifth word, “girl”, with 51.4724% probability.
 2. In **Playground**, inspect the prefix and ranked alternatives. Change the prefix to make a fresh prediction. Editing the input or switching models clears stale evidence.
-3. Choose **Graph** to follow the directed source and target slots supplied by Runtime. Pages are bounded. This worker returns evidence for the row, including other outcomes. A displayed page cannot establish how many observations supported one selected word.
+3. Choose **Graph** to follow the directed source and target slots supplied by Runtime. Pages are bounded. Graph shows matched, admitted and excluded counts with an allocation label on each match. The screenshot predates these labels. This worker returns evidence for the row, including other outcomes. A displayed page cannot establish how many observations supported one selected word.
 4. In **Experiments**, enter a note and select **Save observation**. Use **History → Replay and inspect** to rerun the pinned request and compare the recorded reply. **Return to Chat** keeps the transcript in place.
 
 ![The selected word, original prefix and ranked alternatives](workbench-foundation/native-playground.jpg)

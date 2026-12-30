@@ -128,12 +128,13 @@ struct Home:View {
             } else {
                 let page = p.evidence
                 Text("Computational evidence").font(.title2.bold())
-                Text("\(page.inspected) inspected · \(page.total) reported · offset \(page.offset)").foregroundStyle(.secondary)
+                Text("\(page.inspected) inspected · \(page.matched) matched · \(page.admitted) admitted · \(page.excluded) excluded · offset \(page.offset)").foregroundStyle(.secondary)
                 ForEach(page.items.indices,id:\.self) { i in
                     let witness = page.items[i]
                     GroupBox {
                         VStack(alignment:.leading,spacing:6) {
                             Text("Definition \(witness.definition) · \(witness.scope) · \(p.forms[witness.outcome])").font(.headline)
+                            Text(witness.admitted ? "Admitted by allocation" : "Excluded by allocation")
                             ForEach(witness.uses.indices,id:\.self) { j in
                                 let use = witness.uses[j]
                                 Text("Prompt slot \(use.prompt_slot) · \(use.source.label) → \(witness.target.label) · lag \(use.lag) · direction \(use.direction)")

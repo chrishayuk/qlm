@@ -207,7 +207,7 @@ impl Observer {
         }
         let mut b = a.buf.borrow_mut();
         let mut observation = json!({"schema":"qlm.observation.v1","operation":op,"engine":ENGINE,"version":VERSION,"capture":c,"pin":pin,"parent":parent,"input_sha256":digest(request),"result_sha256":digest(&result),"elapsed_ns":ns,"progress_events":b.progress,
-     "work":{"inspected":ev.get("inspected").or_else(||result.get("inspected")),"targets":result.get("targets"),"total_witnesses":ev["total"],"page_offset":ev["offset"],"returned":ev["items"].as_array().map(Vec::len),"steps":run["steps"].as_array().map(Vec::len)},
+     "work":{"inspected":ev.get("inspected").or_else(||result.get("inspected")),"targets":result.get("targets"),"total_witnesses":ev["total"],"matched":ev["matched"],"admitted":ev["admitted"],"excluded":ev["excluded"],"page_offset":ev["offset"],"returned":ev["items"].as_array().map(Vec::len),"steps":run["steps"].as_array().map(Vec::len)},
      "matched":b.matched,"sampled_out":b.omitted,"truncated":b.dropped>0,"dropped":b.dropped,"event_bytes":b.bytes});
         observation["events"] = Value::Array(std::mem::take(&mut b.events));
         let mut reply = json!({});

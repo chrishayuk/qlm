@@ -127,7 +127,7 @@ impl Runner {
         v["engine"] = json!(ENGINE);
         v["version"] = json!(VERSION);
         v["limits"] = json!(self.l);
-        v["capabilities"] = json!({"text_completion":true,"instruction_tuned":false,"transcript":"literal_space","telemetry_version":1,"experiment_version":1,"catalogue_version":1,"cancellation":true,"authority":"joint_and_dependents","per_use":false,"target_filter":false,"benchmark":SUITE});
+        v["capabilities"] = json!({"text_completion":true,"instruction_tuned":false,"transcript":"literal_space","telemetry_version":1,"evidence_version":2,"experiment_version":1,"catalogue_version":1,"cancellation":true,"authority":"joint_and_dependents","per_use":false,"target_filter":false,"benchmark":SUITE});
         v
     }
     pub fn predict(&mut self, r: &Request, stop: &dyn Fn() -> bool) -> Result<Prediction> {
