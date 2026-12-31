@@ -163,22 +163,11 @@ impl Model {
     }
     pub fn open(path: &Path, expected: Option<&str>, limits: &Limits) -> Result<Self> {
         let (_, store, head) = repo(path)?;
-        let revision = if let Some(s) = expected {
-            if s.len() != 64 || !s.is_ascii() {
-                return Err("invalid pin".into());
-            }
-            let mut x = [0; 32];
-            for (i, v) in x.iter_mut().enumerate() {
-                *v = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).map_err(err)?
-            }
-            if hex(x) != s {
-                return Err("noncanonical pin".into());
-            }
-            x
-        } else {
-            head
+        let graph = match expected {
+            Some(pin) => knotrail_learn::replay::reopen(&store, pin).map_err(|e| e.to_string())?,
+            None => Graph::open(&store, head).map_err(err)?,
         };
-        let graph = Graph::open(&store, revision).map_err(err)?;
+        let revision = graph.commit();
         let docs = history(&graph, limits)?;
         let tokens = validate(&docs, limits, true)?;
         let (data, enabled) = resolve(&graph)?;

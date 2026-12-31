@@ -82,6 +82,14 @@ fn lifecycle() {
     let predict = |m: &mut Model| m.predict(&r, &l, &|| false).unwrap();
     let initial = predict(&mut m);
     drop(m);
+    for invalid in [
+        pin.to_uppercase(),
+        "é".repeat(32),
+        "0".repeat(64),
+        pin[1..].into(),
+    ] {
+        assert!(Model::open(&path, Some(&invalid), &l).is_err());
+    }
     let mut m = Model::open(&path, Some(&pin), &l).unwrap();
     assert_eq!(initial.steps, predict(&mut m).steps);
     m.set_authority(false, &l, &|| false).unwrap();

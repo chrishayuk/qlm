@@ -289,33 +289,27 @@ pub(super) fn compare(a: &Value, b: &Value, raw: Option<&Value>) -> Result<Value
     };
     let x = checked_rows(a, &panel, &fixture)?;
     let y = checked_rows(b, &panel, &fixture)?;
-    let (mut improved, mut degraded, mut unscored) = (0, 0, 0);
+    let mut summary = qlm_foundation::qualification::hits(x, y)?;
     let mut cases = Vec::new();
     for (l, r) in x.iter().zip(y) {
         if l["known"] != r["known"] {
             return Err("gold coverage mismatch".into());
         }
         let change = match (l["hit"].as_bool(), r["hit"].as_bool()) {
-            (None, None) => {
-                unscored += 1;
-                "unscored"
-            }
-            (Some(true), Some(false)) => {
-                degraded += 1;
-                "degraded"
-            }
-            (Some(false), Some(true)) => {
-                improved += 1;
-                "improved"
-            }
+            (None, None) => "unscored",
+            (Some(true), Some(false)) => "degraded",
+            (Some(false), Some(true)) => "improved",
             (Some(_), Some(_)) => "unchanged",
             _ => return Err("inconsistent verdict coverage".into()),
         };
         cases.push(json!({"id":l["id"],"change":change,"same_row":l["row_pin"]==r["row_pin"],
            "left":l["hit"],"right":r["hit"],"left_phrase":l["phrase_hit"],"right_phrase":r["phrase_hit"]}));
     }
-    Ok(json!({"protocol":panel.id,"left":a["pin"],"right":b["pin"],
-        "left_report":a["report_sha256"],"right_report":b["report_sha256"],
-        "improved":improved,"degraded":degraded,"unscored":unscored,
-        "unchanged":x.len()-improved-degraded-unscored,"cases":cases}))
+    summary["protocol"] = json!(panel.id);
+    summary["left"] = a["pin"].clone();
+    summary["right"] = b["pin"].clone();
+    summary["left_report"] = a["report_sha256"].clone();
+    summary["right_report"] = b["report_sha256"].clone();
+    summary["cases"] = Value::Array(cases);
+    Ok(summary)
 }
