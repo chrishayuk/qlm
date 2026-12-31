@@ -33,7 +33,11 @@ The first 60 training stories supply 1,592 exact forms plus one unknown bucket. 
 
 Evaluation gives each distinct unfamiliar input form one temporary identity for the duration of its story, shared across lines. Known forms reuse their training identities. Each new story starts with the same trained vocabulary and identity capacity. Exhausting the available IDs in one story still fails explicitly. This does not change the output vocabulary or unknown-word scoring.
 
-Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). Revised evidence changed the model and intervention pins. The [current qualification record](archive/qualification.json) includes those new pins.
+Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). The progressive 10,000-story fit changed from `0799815c` (0.2.2) to `f0775c1b` (0.2.3) because the pin covers the qualification evidence. Intervention pins and report digests also changed. The [current qualification record](archive/qualification.json) includes those new pins.
+
+## First-address controls
+
+Run `python3 scripts/qualify/frequency/iid.py target/release/qlm "$(mktemp -d)/controls"` after building the CLI. Each row gives the corpus, seed index, admitted operation (or `None` for a refusal) and number of active extensions. Across eight seeds each, the frequency rule refused all independent Zipf and flat samples. It accepted all eight structured controls made by sorting the same Zipf draws within each story. This tests sensitivity to order at fixed counts. The trials do not establish a general false acceptance rate.
 
 ## Reproduction
 

@@ -3,6 +3,10 @@
     {
       "enabled": true,
       "engine": "qlm-foundation/2",
+      "training": {
+        "first_address_rule": "prefix-frequency-v1",
+        "foundation_version": "0.2.3"
+      },
       "learner": {
         "outcomes": 1593,
         "policy": {
@@ -375,6 +379,10 @@
     {
       "enabled": true,
       "engine": "qlm-foundation/2",
+      "training": {
+        "first_address_rule": "prefix-frequency-v1",
+        "foundation_version": "0.2.3"
+      },
       "learner": {
         "outcomes": 1593,
         "policy": {
@@ -747,6 +755,10 @@
     {
       "enabled": true,
       "engine": "qlm-foundation/2",
+      "training": {
+        "first_address_rule": "prefix-frequency-v1",
+        "foundation_version": "0.2.3"
+      },
       "learner": {
         "outcomes": 1593,
         "policy": {
