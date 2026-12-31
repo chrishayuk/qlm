@@ -6,6 +6,7 @@ on:
       - 'crates/qlm-api/**'
       - 'crates/qlm-cli/**'
       - 'crates/qlm-foundation/**'
+      - 'crates/qlm-lexical/**'
       - 'examples/data/**'
       - '.github/workflows/workbench.yml'
 permissions:
@@ -17,10 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build public Runtime from this checkout
-        run: perl -e 'alarm 900; exec @ARGV' cargo build --release --locked -p qlm-cli -j 2
+        run: perl -e 'alarm 900; exec @ARGV' cargo build --release --locked -p qlm-cli -j 2 --features foundation2
       - name: Package the Foundation app and test its signed worker
         run: |
           bash -n apps/workbench/build-foundation.sh
+          export QLM_FOUNDATION2=1
           export QLM_NATIVE_CLI="$PWD/target/release/qlm"
           perl -e 'alarm 600; exec @ARGV' bash apps/workbench/build-foundation.sh
       - name: Replay all three public examples

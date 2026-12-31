@@ -3,7 +3,7 @@ import Foundation
 struct WorkbenchCLI {
     let cli,root:URL
     var conversations:URL { root.appendingPathComponent("Conversations") }
-    static let operations = ["info","run","rpc","fit","append","evaluate","authority","call"]
+    static let operations = ["info","run","rpc","fit","append","evaluate","authority","call","tokenization"]
     static let limits = ["--max-tokens","3000000","--max-stories","10000","--max-steps","32","--max-evidence","32"]
     func call(_ args:[String]) async throws -> Data {
         let data = try await invoke(args+Self.limits,timeout:240,outputLimit:64_000_000)

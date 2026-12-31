@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Workspace:String,Identifiable {
     case chat = "Chat", play = "Playground", models = "Models", training = "Training"
+    case tokenization = "Tokenization"
     case curves = "Learning curves", learning = "Learning Inspector"
     case evaluation = "Evaluation", graph = "Graph", notebook = "Experiments", history = "History"
     var id:String { rawValue }
@@ -10,6 +11,7 @@ enum Workspace:String,Identifiable {
         case .chat:return "bubble.left.and.bubble.right"
         case .play:return "play.circle"
         case .models:return "cube"
+        case .tokenization:return "text.viewfinder"
         case .training:return "chart.line.uptrend.xyaxis"
         case .learning:return "magnifyingglass.circle"
         case .curves:return "chart.xyaxis.line"

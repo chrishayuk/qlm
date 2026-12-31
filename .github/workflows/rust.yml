@@ -33,5 +33,9 @@ jobs:
         run: cargo build --workspace --release --locked --lib --bins
       - name: Test
         run: cargo test --workspace --release --locked
+      - name: Opt-in Foundation 2
+        run: |
+          cargo clippy --workspace --release --locked --all-features --all-targets -- -D warnings
+          cargo test --workspace --release --locked --all-features
       - name: Clean command line lifecycle
         run: bash scripts/smoke.sh target/release/qlm

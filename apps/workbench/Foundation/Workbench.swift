@@ -20,7 +20,7 @@ struct Home:View {
                             HStack {
                                 Text(lab.page.rawValue).font(.largeTitle.bold())
                                 Spacer()
-                                if lab.current != nil {
+                                if lab.current != nil && lab.page != .tokenization {
                                     Picker("Model",selection:$lab.selected) {
                                         ForEach(lab.models) { Text($0.pin.name).tag($0.id) }
                                     }.frame(maxWidth:350)
@@ -29,6 +29,7 @@ struct Home:View {
                             switch lab.page {
                             case .models: models
                             case .training: training
+                            case .tokenization: TokenizationView(lab:lab)
                             case .curves: CurvesView(lab:lab)
                             case .learning: InspectorWorkspace(lab:lab)
                             case .evaluation: evaluation
