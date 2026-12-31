@@ -183,6 +183,17 @@ pub(super) struct Snapshot {
     pub ledger: Vec<u8>,
     pub disabled: Vec<u8>,
 }
+pub(super) fn head(path: &Path) -> Result<String> {
+    if !path.is_file() {
+        return Err("missing repository".into());
+    }
+    let r = Repository::open(path, Durability::Device).map_err(err)?;
+    r.head(LEX)
+        .map_err(err)?
+        .map(hex)
+        .ok_or_else(|| "missing head".into())
+}
+
 pub(super) fn raw_open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapshot> {
     check(cancel)?;
     if !path.is_file() {

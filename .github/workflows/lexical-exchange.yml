@@ -28,7 +28,7 @@ jobs:
       - name: Check standalone and integrated lifecycles
         run: |
           cargo test --release --locked -p qlm-lexical
-          cargo test --release --locked -p qlm-api --features foundation2 --lib controlled_lifecycle
+          cargo test --release --locked -p qlm-api --features foundation2 --lib tokenization::tests
       - name: Fit and reopen on the producer
         run: |
           mkdir fixture

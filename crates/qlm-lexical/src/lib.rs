@@ -171,6 +171,12 @@ impl Model {
     pub fn open(path: &Path, pin: &str) -> Result<Self> {
         Self::open_with(path, pin, &|| false)
     }
+    /// Recover the observed head after interruption. Replays the same verified
+    /// snapshot as an explicit pin. Writes still compare against the live head.
+    pub fn open_head(path: &Path, cancel: Cancel) -> Result<Self> {
+        check(cancel)?;
+        Self::open_with(path, &graph::head(path)?, cancel)
+    }
     pub fn open_with(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
         let (docs, span, disabled) = verified(path, pin, cancel)?;
         let words = compact::Starts::new(&docs, cancel)?;

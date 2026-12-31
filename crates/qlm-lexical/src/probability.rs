@@ -175,17 +175,18 @@ fn argmax(d: &Distribution) -> usize {
         .reduce(|a, b| if d[b] > d[a] { b } else { a })
         .unwrap()
 }
-fn alternatives(p: &Predictor<'_>, prefix: &[u8]) -> Vec<String> {
+fn alternatives(p: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Vec<String>> {
     let mut text = prefix.to_vec();
     for _ in 0..128 {
+        check(cancel)?;
         let d = p.predict(&text);
         let id = argmax(&d);
         if id == EOS {
-            return vec![];
+            return Ok(vec![]);
         }
         if !(id as u8).is_ascii_whitespace() {
             if text.len() == prefix.len() {
-                return vec![];
+                return Ok(vec![]);
             }
             let mut ids: Vec<_> = (0..256)
                 .filter(|&i| d[i] > 0. && !(i as u8).is_ascii_whitespace())
@@ -197,6 +198,7 @@ fn alternatives(p: &Predictor<'_>, prefix: &[u8]) -> Vec<String> {
                 text.truncate(start);
                 text.push(b as u8);
                 while text.len() - prefix.len() < 128 {
+                    check(cancel)?;
                     let i = argmax(&p.predict(&text));
                     if i == EOS || (i as u8).is_ascii_whitespace() {
                         words.push(std::str::from_utf8(&text[start..]).unwrap().to_owned());
@@ -205,11 +207,11 @@ fn alternatives(p: &Predictor<'_>, prefix: &[u8]) -> Vec<String> {
                     text.push(i as u8);
                 }
             }
-            return words;
+            return Ok(words);
         }
         text.push(id as u8);
     }
-    vec![]
+    Ok(vec![])
 }
 pub(super) fn boundary(d: &Distribution) -> f64 {
     d[EOS] + d[9] + d[10] + d[12] + d[13] + d[32]
@@ -223,38 +225,47 @@ pub(super) fn word_mass(d: &Distribution) -> f64 {
         .sum()
 }
 // Conditional on a word beginning after exactly one space. Sum all word endings.
-fn spelling(m: &Predictor<'_>, prefix: &mut Vec<u8>, w: &str, first: &Distribution) -> f64 {
+fn spelling(
+    m: &Predictor<'_>,
+    prefix: &mut Vec<u8>,
+    w: &str,
+    first: &Distribution,
+    cancel: Cancel,
+) -> Result<f64> {
     let start = prefix.len();
     let mut p = first[w.as_bytes()[0] as usize] / word_mass(first);
     prefix.push(w.as_bytes()[0]);
     for b in w.bytes().skip(1) {
+        check(cancel)?;
         p *= m.predict(prefix)[b as usize];
         prefix.push(b);
     }
+    check(cancel)?;
     p *= boundary(&m.predict(prefix));
     prefix.truncate(start);
-    p
+    Ok(p)
 }
-fn candidate(m: &Predictor<'_>, prefix: &[u8]) -> Option<String> {
+fn candidate(m: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Option<String>> {
     let mut p = prefix.to_vec();
     let mut start = None;
     for _ in 0..128 {
+        check(cancel)?;
         let b = argmax(&m.predict(&p));
         if b == EOS || (b as u8).is_ascii_whitespace() {
             if let Some(i) = start {
-                return String::from_utf8(p[i..].to_vec()).ok();
+                return Ok(String::from_utf8(p[i..].to_vec()).ok());
             }
             if b == EOS {
-                return None;
+                return Ok(None);
             }
         } else if p.len() == prefix.len() {
-            return None;
+            return Ok(None);
         } else {
             start.get_or_insert(p.len());
         }
         p.push(b as u8);
     }
-    None
+    Ok(None)
 }
 fn validate_prefix(prefix: &[u8]) -> Result<()> {
     if prefix.len() > MAX_PREFIX_BYTES {
@@ -324,6 +335,10 @@ impl Model {
     pub fn proposals_with(&self, prompt: &str, cancel: Cancel) -> Result<Vec<Proposal>> {
         let p = prompt.as_bytes();
         validate_prefix(p)?;
+        // Reserve space for the delimiter, spelling and final boundary read.
+        if p.len() > MAX_PREFIX_BYTES - 128 {
+            return Err("proposal prefix byte budget".into());
+        }
         let mut forms: BTreeMap<String, Vec<Source>> = BTreeMap::new();
         for (mode, source) in MODES.into_iter().zip([
             Source::Words,
@@ -334,12 +349,12 @@ impl Model {
             Source::Joint,
         ]) {
             check(cancel)?;
-            if let Some(form) = candidate(&self.predictor(mode), p) {
+            if let Some(form) = candidate(&self.predictor(mode), p, cancel)? {
                 forms.entry(form).or_default().push(source);
             }
         }
         let joint = self.predictor("joint");
-        for form in alternatives(&joint, p) {
+        for form in alternatives(&joint, p, cancel)? {
             forms.entry(form).or_default().push(Source::Spelling);
         }
         let mut prefix = p.to_vec();
@@ -352,7 +367,7 @@ impl Model {
             let prompt_ranges = byte_ranges(p)
                 .filter(|&(i, j)| &p[i..j] == form.as_bytes())
                 .collect();
-            let probability = spelling(&joint, &mut prefix, &form, &first);
+            let probability = spelling(&joint, &mut prefix, &form, &first, cancel)?;
             out.push(Proposal {
                 identity: graph::digest(form.as_bytes()),
                 pin: self.pin.clone(),

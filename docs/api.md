@@ -65,3 +65,9 @@ See the [embedded panel contract](cli.md#embedded-panels) for protocol names and
 Check `capabilities.evidence_version` on model info. Version 2 returns `evidence.total` as the count of all matches for paging. The same number appears as `matched` and equals `admitted + excluded`. Each item has a Boolean `admitted`. Stage counts `historical` and `local` are matches before allocation. See [inspection](inspection.md) for a reproducible example.
 
 See [Wave 2 investigation and learning costs](runtime-wave2.md) for pinned positions, paired evidence, acquisition measurements and external diagnostics.
+
+## Opt-in lexical recovery
+
+In the Rust `foundation2` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to verify the observed head, check `pin()` and `withdrawn()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append requires a restored head.
+
+`Evidence.passes_screen` reports the local check, while `contributes` includes withdrawal state. The ladder reports `passing_screen` counts. Historical qualification studies retain their original measurement names. See [limits and evidence](lexical-qualification.md).

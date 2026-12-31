@@ -17,6 +17,10 @@ impl Model {
     pub fn open(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
         qlm_lexical::Model::open_with(path, pin, cancel).map(Self)
     }
+    /// Verify the current revision for recovery without changing its authority.
+    pub fn open_head(path: &Path, cancel: Cancel) -> Result<Self> {
+        qlm_lexical::Model::open_head(path, cancel).map(Self)
+    }
     pub fn append(path: &Path, parent: &str, stories: &[String], cancel: Cancel) -> Result<String> {
         qlm_lexical::Model::append_with(path, parent, stories, cancel)
     }
@@ -78,7 +82,7 @@ impl Model {
         self.0.generate_with(prompt, max_bytes, seed, cancel)
     }
     /// Execute a reversible intervention on one prefix at the current head.
-    /// Each publication is separate. A cancellation may leave the withdrawn head.
+    /// Each publication is separate. After publication an error includes the last known pin. Recover with open_head.
     pub fn probe_span(&self, path: &Path, key: &str, stop: Cancel) -> Result<Value> {
         if key.is_empty() || key.len() > 16 {
             return Err("invalid span length".into());
@@ -91,11 +95,16 @@ impl Model {
             return Ok(json!({"key":key,"status":"unavailable"}));
         }
         let off = Self::set_span(path, self.pin(), key.as_bytes(), false, stop)?;
-        let mid = Self::open(path, &off, stop)?.predict(key.as_bytes())?;
-        let on = Self::set_span(path, &off, key.as_bytes(), true, stop)?;
-        let restored = Self::open(path, &on, stop)?.predict(key.as_bytes())?;
+        let after_off = |e: String| format!("{e} (withdrawal published at {off})");
+        let mid = Self::open(path, &off, stop)
+            .and_then(|m| m.predict(key.as_bytes()))
+            .map_err(after_off)?;
+        let on = Self::set_span(path, &off, key.as_bytes(), true, stop).map_err(after_off)?;
+        let restored = Self::open(path, &on, stop)
+            .and_then(|m| m.predict(key.as_bytes()))
+            .map_err(|e| format!("{e} (restoration published at {on})"))?;
         if before.map(f64::to_bits) != restored.map(f64::to_bits) {
-            return Err("restoration mismatch".into());
+            return Err(format!("restoration mismatch at {on}"));
         }
         Ok(
             json!({"key":key,"status":"restored","withdrawn_pin":off,"restored_pin":on,
@@ -157,7 +166,7 @@ pub struct Comparison {
 impl Model {
     pub fn score_ladder(&self, panel: &[String], seed: u64, cancel: Cancel) -> Result<Value> {
         let rows = self.0.score_controls(panel, seed, cancel)?;
-        let (recorded, qualified) = self.0.inventory();
+        let (recorded, passing_screen) = self.0.inventory();
         let bytes: usize = rows.iter().map(|r| r.full.bytes).sum();
         let ids: Vec<_> = panel
             .iter()
@@ -202,7 +211,7 @@ impl Model {
             arms.insert(name.into(), measure(values)?);
         }
         Ok(
-            json!({"pin":self.pin(),"fit":self.stories().len(),"recorded":recorded,"qualified":qualified,"charged_keys":rows[0].charged_keys,
+            json!({"pin":self.pin(),"fit":self.stories().len(),"recorded":recorded,"passing_screen":passing_screen,"charged_keys":rows[0].charged_keys,
             "stories":panel.len(),"bytes":bytes,"seed":seed,"arms":arms}),
         )
     }

@@ -52,6 +52,66 @@ mod tests {
     use super::*;
     use std::fs;
     #[test]
+    fn interrupted_interventions_are_recoverable() -> Result<()> {
+        use std::cell::Cell;
+        let dir = std::env::temp_dir().join(format!("qlm-recovery-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let docs = include_str!("../../../examples/data/vocabulary.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(String::from)
+            .collect::<Vec<_>>();
+        let path = dir.join("polls.db");
+        let run = &|| false;
+        assert!(Model::open_head(&path, run).is_err());
+        let pin = Model::fit(&path, &docs, run)?;
+        let calls = Cell::new(0);
+        let count = &|| {
+            calls.set(calls.get() + 1);
+            false
+        };
+        let off = Model::set_span(&path, &pin, b"un", false, count)?;
+        let after_off = calls.get();
+        Model::open(&path, &off, count)?;
+        let on = Model::set_span(&path, &off, b"un", true, count)?;
+        // The probe polls once before writing. Stop at the first poll after each publication.
+        for (n, expected, withdrawn) in [(after_off, off, true), (calls.get(), on, false)] {
+            let db = dir.join(format!("{n}.db"));
+            let parent = Model::fit(&db, &docs, run)?;
+            let m = Model::open(&db, &parent, run)?;
+            let polls = Cell::new(0);
+            let reason = m
+                .probe_span(&db, "un", &|| {
+                    polls.set(polls.get() + 1);
+                    polls.get() > n + 1
+                })
+                .unwrap_err();
+            assert!(
+                reason.contains("cancelled") && reason.contains(&expected),
+                "{reason}"
+            );
+            assert!(Model::open_head(&db, &|| true).is_err());
+            let tip = Model::open_head(&db, run)?;
+            assert_eq!(tip.pin(), expected);
+            assert_eq!(tip.withdrawn().is_some(), withdrawn);
+            assert!(Model::append(&db, &parent, &docs[..1], run).is_err());
+            let restored = if withdrawn {
+                Model::set_span(&db, tip.pin(), b"un", true, run)?
+            } else {
+                expected
+            };
+            assert_eq!(
+                Model::open_head(&db, run)?.predict(b"un")?,
+                m.predict(b"un")?
+            );
+            let next = Model::append(&db, &restored, &docs[..1], run)?;
+            assert_eq!(Model::open_head(&db, run)?.pin(), next);
+        }
+        fs::remove_dir_all(dir).unwrap();
+        Ok(())
+    }
+    #[test]
     fn controlled_lifecycle() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("qlm-lexical-api-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
@@ -65,6 +125,16 @@ mod tests {
             .collect::<Vec<_>>();
         let pin = Model::fit(path, &docs, stop)?;
         let m = Model::open(path, &pin, stop)?;
+        let span_report = inspect(&m, "un", stop)?;
+        let e = &span_report["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["form"] == "un")
+            .unwrap()["evidence"];
+        assert_eq!(e["contributes"], true);
+        assert_eq!(e["passes_screen"], true);
+        assert!(e.get("qualified").is_none());
         let text = "Café\tCafé\n茶 🐦";
         let view = inspect(&m, text, stop)?;
         assert_eq!(view["bytes"], json!(text.as_bytes()));

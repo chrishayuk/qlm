@@ -30,7 +30,9 @@ The first floor(0.8 × stories) observations propose overlapping byte suffixes o
 
 ## Limits and checks
 
-Use 1 to 100,000 observations, each at most 8,192 bytes, with at most 160 million bytes including one separator per story, 24 million words and 40 million trie nodes. Scoring and prompts are capped at 16,384 bytes. Generation is capped at 8,192 bytes and the combined prompt and budget at 16,384. The `_with` APIs take a cooperative cancellation predicate. Sorting, a single prediction, Core operations and publication are indivisible. The initial repository is created after the final cancellation check. Publication uses the Core branch head check.
+Use 1 to 100,000 observations, each at most 8,192 bytes, with at most 160 million bytes including one separator per story, 24 million words and 40 million trie nodes. Scoring and prediction prefixes are capped at 16,384 bytes. Proposal prompts reserve 128 bytes for replayable spelling lookahead, leaving 16,256 bytes. Generation is capped at 8,192 bytes and the combined prompt and budget at 16,384. The `_with` APIs take a cooperative cancellation predicate. Sorting, a single prediction, Core operations and publication are indivisible. The initial repository is created after the final cancellation check. Publication uses the Core branch head check.
+
+A caller recovering from an interrupted edit can use `Model::open_head`. It verifies the observed revision before returning a model. Check its pin and withdrawn key before restoring. Another writer can still advance the head, in which case a stale edit fails. Core loads repository history before lexical limits apply. Use trusted, bounded repositories. Total history memory has no independent per-open cap.
 
 Run from the workspace root.
 

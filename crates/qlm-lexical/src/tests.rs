@@ -328,6 +328,14 @@ fn prompt_lookup_is_read_only_and_distinguishes_equal_occurrences() -> Result<()
     let path = temp.path();
     let pin = Model::build(&path, &fixture())?;
     let m = Model::open(&path, &pin)?;
+    assert!(m.proposals(&"a".repeat(MAX_PREFIX_BYTES - 127)).is_err());
+    let polls = Cell::new(0);
+    assert!(m
+        .proposals_with("Ada", &|| {
+            polls.set(polls.get() + 1);
+            polls.get() == 3
+        })
+        .is_err());
     let before = m.predict(b"Ada")?;
     let p = "Ada\tZé🪐  Zé🪐\r\nAda";
     let words = m.prompt_words(p)?;
