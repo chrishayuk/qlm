@@ -16,8 +16,18 @@ fn address(rows: &[Row], a: u16, op: u8, mut visit: impl FnMut(usize, u16)) {
         }
     }
 }
-fn probability(v: usize, mass: f64, w: f64) -> f64 {
-    (1. - w) / v as f64 + w * mass
+// Use the same outcome buckets and smoothing for the first-address null
+// and for the empirical background available to the later allocator.
+fn marginal(count: usize, total: usize, vocab: usize) -> f64 {
+    (count as f64 + 0.1) / (total as f64 + vocab as f64 * 0.1)
+}
+
+fn frequencies(lex: &Lex, history: &Scope) -> Vec<usize> {
+    let mut counts = vec![0; lex.v];
+    for row in &history.rows {
+        counts[lex.bucket(row[0])] += 1;
+    }
+    counts
 }
 const WEIGHTS: [f64; 5] = [0.0625, 0.25, 0.5, 0.75, 0.9375];
 
@@ -108,6 +118,7 @@ fn prepare(stories: &[&[u8]]) -> (Lex, Scope, Vec<Vec<Vec<u16>>>) {
 }
 fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
     let (mut lex, hist, _) = prepare(&v[..60]);
+    let history_counts = frequencies(&lex, &hist);
 
     {
         let mut gain = [[0.; 5]; 12];
@@ -117,10 +128,13 @@ fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
         };
         for (doc, bytes) in v.iter().enumerate().take(80).skip(60) {
             let mut local = Scope::default();
+            let mut counts = history_counts.clone();
             for (line, text) in std::str::from_utf8(bytes).unwrap().split('\n').enumerate() {
                 let words = lex.encode(text);
                 for k in 1..words.len() {
                     check(stop)?;
+                    // Only observations already visible to the address enter the null.
+                    counts[lex.bucket(words[k - 1])] += 1;
                     if doc < 72 {
                         q.search_n += 1
                     } else {
@@ -129,6 +143,7 @@ fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
                     let start = local.rows.len();
                     local.append(&words[..k], doc, line);
                     let y = lex.bucket(words[k]);
+                    let null = marginal(counts[y], hist.rows.len() + local.rows.len(), lex.v);
                     let a = words[k - 1];
                     for (i, &op) in OPS.iter().enumerate() {
                         if doc >= 72 && op != q.op {
@@ -145,10 +160,8 @@ fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
                         if total == 0 {
                             continue;
                         }
-                        let delta = |w| {
-                            (lex.v as f64 * probability(lex.v, hits as f64 / total as f64, w))
-                                .log2()
-                        };
+                        let delta =
+                            |w: f64| (1. - w + w * (hits as f64 / total as f64) / null).log2();
                         if doc < 72 {
                             for (j, &w) in WEIGHTS.iter().enumerate() {
                                 gain[i][j] += delta(w)
@@ -159,6 +172,9 @@ fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
                     }
                     local.rows.truncate(start);
                     local.sources.truncate(start);
+                }
+                if let Some(&last) = words.last() {
+                    counts[lex.bucket(last)] += 1;
                 }
                 local.append(&words, doc, line);
             }
@@ -207,13 +223,9 @@ impl Prepared {
                 postings.insert(0, i as u32);
             }
         }
-        let mut bg = vec![0usize; lex.v];
-        for row in &h.rows {
-            bg[lex.bucket(row[0])] += 1
-        }
-        let prior = bg
+        let prior = frequencies(&lex, &h)
             .into_iter()
-            .map(|c| (c as f64 + 0.1) / (h.rows.len() as f64 + lex.v as f64 * 0.1))
+            .map(|c| marginal(c, h.rows.len(), lex.v))
             .collect();
         Self {
             lex,
@@ -625,5 +637,67 @@ mod tests {
             "identity budget exceeded"
         );
         assert_eq!(unseen.len(), 1);
+    }
+
+    #[test]
+    fn frequency_alone_does_not_qualify_a_relationship() {
+        // Eight deterministic IID fixtures per marginal. Sorting a Zipf sample
+        // introduces repeat structure without changing any story's token counts.
+        for seed in 1..=8 {
+            for skew in [true, false] {
+                let mut state = seed as u64;
+                let weights = (1..=16)
+                    .map(|i| if skew { 720720 / i } else { 1 })
+                    .collect::<Vec<u32>>();
+                let total = weights.iter().sum::<u32>();
+                let draws = (0..80)
+                    .map(|_| {
+                        (0..64)
+                            .map(|_| {
+                                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                                let mut ticket = ((state >> 32) as u32) % total;
+                                weights
+                                    .iter()
+                                    .position(|&n| {
+                                        if ticket < n {
+                                            return true;
+                                        }
+                                        ticket -= n;
+                                        false
+                                    })
+                                    .unwrap()
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>();
+                for sorted in [false, true] {
+                    if sorted && !skew {
+                        continue;
+                    }
+                    let text = draws
+                        .iter()
+                        .cloned()
+                        .map(|mut ids| {
+                            if sorted {
+                                ids.sort_unstable();
+                            }
+                            ids.iter()
+                                .map(usize::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .collect::<Vec<_>>();
+                    let first = training(
+                        &text.iter().map(String::as_bytes).collect::<Vec<_>>(),
+                        &|| false,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        first.approved, sorted,
+                        "seed {seed}, skew {skew}: {first:?}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -123,6 +123,7 @@ impl Runner {
             pinned: true,
         };
         let mut info = runner.info();
+        info["training"] = qlm_foundation::training_provenance();
         info["population_sha256"] = json!(digest(&params["stories"]));
         let reply = obs.finish("model.train", None, runner.pin(), &params, info);
         Ok((runner, reply))
@@ -262,6 +263,7 @@ impl Runner {
         let mut v = self.info();
         v["parent"] = json!(parent);
         if p.get("stories").is_some() {
+            v["training"] = qlm_foundation::training_provenance();
             v["append_sha256"] = json!(digest(&p["stories"]))
         }
         Ok(o.finish(method, Some(parent), self.pin(), &p, v))

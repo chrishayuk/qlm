@@ -22,7 +22,7 @@ At 100, 1,000 and 10,000 stories, 197 of 2,100 reference answers were expressibl
 
 ## Foundation validation
 
-The same learner is used for fitting, reopening, prediction and scoring. These are experimental results from the 10k graph revision `0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9`. Rust and cold CLI scoring agreed on all aggregate measures below.
+The same learner is used for fitting, reopening, prediction and scoring. These are experimental results from the 10k graph revision `f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7`. Rust and cold CLI scoring agreed on all aggregate measures below.
 
 Panel | Targets | Pooled unknown | Bits per target | Perplexity | Top 1 | Top 5
 ---|---:|---:|---:|---:|---:|---:
@@ -33,7 +33,22 @@ The first 60 training stories supply 1,592 exact forms plus one unknown bucket. 
 
 Evaluation gives each distinct unfamiliar input form one temporary identity for the duration of its story, shared across lines. Known forms reuse their training identities. Each new story starts with the same trained vocabulary and identity capacity. Exhausting the available IDs in one story still fails explicitly. This does not change the output vocabulary or unknown-word scoring.
 
-Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. Against `0a832f26`, all 30,287 position records, model pins and intervention pins reproduced exactly. The changed summation order moved aggregate perplexities by less than 4 × 10⁻¹³. The [qualification record](archive/qualification.json) uses the canonical sums.
+Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). The progressive 10,000-story fit changed from `0799815c` (0.2.2) to `f0775c1b` (0.2.3) because the pin covers the qualification evidence. Intervention pins and report digests also changed. The [current qualification record](archive/qualification.json) includes those new pins.
+
+## First-address controls
+
+The Rust regression uses eight seeds per population with its own generator. The public CLI check defaults to eight Python seeds. The expanded check used those same eight plus 56 more, for **64 seeds per population**. The [192 recorded rows](../scripts/qualify/frequency/expected-64.txt) combine the two runs on `7057b58f` in population and seed order. Reproduce them from the repository root with Python 3.12 and the release CLI.
+
+```bash
+cargo build --release --locked -p qlm-cli
+out=$(mktemp -d)
+python3 scripts/qualify/frequency/iid.py target/release/qlm "$out/controls" --seeds 64 > "$out/actual.txt"
+diff -u scripts/qualify/frequency/expected-64.txt "$out/actual.txt"
+```
+
+Columns give the population, zero-based seed index (add 11800 for the Python seed), first operation (`None` for a refused fit) and active extension count. Each fit uses 100 stories of 64 tokens from 16 forms. The first address uses the opening 80 stories. The learner admitted **0/64** flat and **0/64** Zipf independent draws, and **64/64** structured controls (`runs`). Every structured control selected operation 1. Only 52 qualified an extension.
+
+The same seed drives all three populations. Each structured control sorts its corresponding Zipf sample within each story, preserving counts. These paired controls test sensitivity to order. They do not establish a general false acceptance rate.
 
 ## Reproduction
 

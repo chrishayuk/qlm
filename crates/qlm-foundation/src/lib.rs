@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 pub const ENGINE: &str = "qlm-foundation/2";
+/// Attach only to receipts for fits performed by this build. A reader
+/// cannot infer the training rule of an arbitrary revision from its pin.
+pub fn training_provenance() -> Report {
+    json!({
+        "foundation_version": env!("CARGO_PKG_VERSION"),
+        "first_address_rule": "prefix-frequency-v1"
+    })
+}
+
 pub type Error = String;
 pub type Event = Value;
 pub type Report = Value;

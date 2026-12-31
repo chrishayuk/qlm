@@ -4,6 +4,12 @@ One story is one UTF-8 line by default. Use `--format nul` for stories containin
 
 The current scientific implementation accepts 100 through 10,000 stories in blocks of twenty. A continuation adds whole blocks. Supply budgets for stories, tokens, generated steps and returned observations. The engine also refuses blocks over 65,000 bytes including separators, individual lines over 2,048 tokens and excessive form counts. It refuses a lesson with no qualified first address. See [the quick start](../README.md) for a complete example and [CLI](cli.md) for arguments.
 
+## Training provenance
+
+Keep the JSON result of each successful `fit` and `append` alongside the model. Starting in 0.2.3, `result.training` records the Foundation package version and the first-address rule, `prefix-frequency-v1`. The same result contains the revision pin and input digest. An append names its parent and requalifies the first address on the retained opening stories. Keep the whole chain of receipts.
+
+The [qualification rule](learning.md) changed from comparing with uniform guessing in 0.2.2 to comparing with observed word frequencies. The inference contract remains `qlm-foundation/2`. On reopen, `info.version` identifies the reader. A database alone does not certify which version trained it. Match its pin to the training receipt before attributing a rule to it.
+
 ## TinyStories
 
 Prepare the roneneldan/TinyStories snapshot `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64` without lowercasing or changing line breaks. Each file below joins UTF-8 stories using one zero byte, with no trailing separator. Training uses the first 10,000 training stories. The original panel uses validation indices 100 through 199, the second 18000 through 18099. Keep all targets after the first token in each line.

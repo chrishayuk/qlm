@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-api"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "qlm-foundation",
  "serde",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libc",
  "qlm-api",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-foundation"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "knotrail",
  "serde",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-python"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "pyo3",
  "qlm-api",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-server"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "qlm-api",

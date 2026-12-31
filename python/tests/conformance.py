@@ -48,6 +48,10 @@ def check(db):
     assert model.info() == cli("info", loc)
     version = subprocess.check_output([binary, "--version"], text=True, timeout=10).strip()
     assert version == "qlm "+model.info()["result"]["version"]
+    training = fitted["result"]["training"]
+    assert training == {"foundation_version": fitted["result"]["version"],
+                        "first_address_rule": "prefix-frequency-v1"}
+    assert "training" not in model.info()["result"]
     greedy_row = model.generate("Jo has a", steps=6)["result"]
     assert greedy_row["row_pin"] == greedy_row["steps"][0]["row_pin"] == model.predict("Jo has a")["result"]["row_pin"]
     assert model.info()["result"]["capabilities"]["instruction_tuned"] is False
@@ -204,7 +208,10 @@ def check(db):
         finally:
             server.terminate()
             server.wait(timeout=20)
-    assert model.append((data/"append.txt").read_text().splitlines())["result"]["stories"]==120
+    child = model.append((data/"append.txt").read_text().splitlines())["result"]
+    assert child["stories"] == 120 and child["parent"] == pin
+    assert child["training"] == training and child["pin"] != pin
+    assert child == cli("append", str(db)+".python@"+pin, "--input", data/"append.txt")["result"]
     newer = model.evaluate(cases)["result"]
     points = [dict(report=panel,learning=learning),
               dict(report=newer,learning=model.call("model.learning")["result"])]

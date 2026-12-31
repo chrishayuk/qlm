@@ -20,16 +20,20 @@ fn main() -> Result<(), String> {
     };
     let stop = || false;
     let emit = |e| eprintln!("{e}");
+    let receipt = |mut report: qlm_foundation::Report| {
+        report["training"] = qlm_foundation::training_provenance();
+        println!("{report}");
+    };
     match args[3].as_str() {
         "train" => {
             let m = Model::train(db, &docs("train10000")[..100], &limits, &stop, &emit)?;
-            println!("{}", m.info())
+            receipt(m.info())
         }
         "continue" => {
             let mut m = Model::open(db, None, &limits)?;
             let d = docs("train10000");
             for rest in [&d[100..1000], &d[1000..]] {
-                println!("{}", m.append(rest, &limits, &stop, &emit)?)
+                receipt(m.append(rest, &limits, &stop, &emit)?)
             }
         }
         "check" => {
