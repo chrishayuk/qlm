@@ -1,0 +1,15 @@
+[package]
+name = "qlm-lexical"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Foundation 2 research candidate for lossless lexical observations"
+publish = false
+
+[dependencies]
+knotrail.workspace = true
+knotrail-learn.workspace = true
+serde = {version="1", features=["derive"]}
+
+[lints]
+workspace = true

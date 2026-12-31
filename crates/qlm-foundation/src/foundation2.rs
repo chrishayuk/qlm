@@ -1,0 +1,127 @@
+//! Opt-in lexical baseline. The default Foundation model is unchanged.
+//! All operations read one pinned graph. Editing a graph yields a new pin.
+pub use qlm_lexical::{
+    Audit, Cancel, Distribution, Evidence, Generation, Occurrence, PromptWord, Proposal, Result,
+    Score, Source, Stop, Witness, EOS, MAX_GENERATED_BYTES, MAX_PREFIX_BYTES, MAX_STORIES,
+    MAX_STORY_BYTES,
+};
+use serde::Serialize;
+use std::path::Path;
+
+pub struct Model(qlm_lexical::Model);
+impl Model {
+    pub fn fit(path: &Path, stories: &[String], cancel: Cancel) -> Result<String> {
+        qlm_lexical::Model::build_with(path, stories, cancel)
+    }
+    pub fn open(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
+        qlm_lexical::Model::open_with(path, pin, cancel).map(Self)
+    }
+    pub fn append(path: &Path, parent: &str, stories: &[String], cancel: Cancel) -> Result<String> {
+        qlm_lexical::Model::append_with(path, parent, stories, cancel)
+    }
+    pub fn set_span(
+        path: &Path,
+        parent: &str,
+        key: &[u8],
+        enabled: bool,
+        cancel: Cancel,
+    ) -> Result<String> {
+        qlm_lexical::Model::set_span_with(path, parent, key, enabled, cancel)
+    }
+    pub fn pin(&self) -> &str {
+        self.0.pin()
+    }
+    pub fn stories(&self) -> &[String] {
+        self.0.stories()
+    }
+    pub fn occurrence(&self, story: usize, start: usize, end: usize) -> Result<Occurrence> {
+        self.0.occurrence(story, start, end)
+    }
+    pub fn resolve(&self, occurrence: &Occurrence) -> Result<&[u8]> {
+        self.0.resolve(occurrence)
+    }
+    pub fn prompt_words(&self, prompt: &str) -> Result<Vec<PromptWord>> {
+        self.0.prompt_words(prompt)
+    }
+    pub fn audit(&self, key: &[u8], limit: usize, cancel: Cancel) -> Result<Audit> {
+        self.0.audit_with(key, limit, cancel)
+    }
+    pub fn words(&self, story: usize) -> Result<Vec<Occurrence>> {
+        self.0.words(story)
+    }
+    pub fn evidence(&self, key: &[u8]) -> Option<Evidence> {
+        self.0.evidence(key)
+    }
+    pub fn spans_at(&self, story: usize, end: usize) -> Result<Vec<Evidence>> {
+        self.0.spans_at(story, end)
+    }
+    pub fn withdrawn(&self) -> Option<&[u8]> {
+        self.0.withdrawn()
+    }
+    pub fn predict(&self, prefix: &[u8]) -> Result<Distribution> {
+        self.0.predict(prefix)
+    }
+    pub fn score(&self, text: &str, cancel: Cancel) -> Result<Score> {
+        self.0.score_with(text, cancel)
+    }
+    pub fn proposals(&self, prompt: &str, cancel: Cancel) -> Result<Vec<Proposal>> {
+        self.0.proposals_with(prompt, cancel)
+    }
+    pub fn generate(
+        &self,
+        prompt: &str,
+        max_bytes: usize,
+        seed: Option<u64>,
+        cancel: Cancel,
+    ) -> Result<Generation> {
+        self.0.generate_with(prompt, max_bytes, seed, cancel)
+    }
+    /// Pair complete stories in a single traversal. Each story starts with an empty prefix.
+    /// The caller provides the same raw inputs to both frozen predictors.
+    pub fn compare(&self, other: &Self, stories: &[String], cancel: Cancel) -> Result<Comparison> {
+        if stories.is_empty() || stories.len() > MAX_STORIES {
+            return Err("comparison story count".into());
+        }
+        let mut left = Vec::with_capacity(stories.len());
+        let mut right = Vec::with_capacity(stories.len());
+        let mut bytes = 0;
+        let mut before_bits = 0.;
+        let mut after_bits = 0.;
+        for (i, text) in stories.iter().enumerate() {
+            let a = self.score(text, cancel)?;
+            let b = other.score(text, cancel)?;
+            let id = format!("{i}/{:02x?}", knotrail::pin(text.as_bytes()));
+            left.push((id.clone(), Some(-a.bits)));
+            right.push((id, Some(-b.bits)));
+            bytes += a.bytes;
+            before_bits += a.bits;
+            after_bits += b.bits;
+        }
+        let m = knotrail_learn::qualify_scores(&left, &right).map_err(|e| e.to_string())?;
+        Ok(Comparison {
+            before: self.pin().to_owned(),
+            after: other.pin().to_owned(),
+            bytes,
+            before_bits,
+            after_bits,
+            improved: m.improved,
+            degraded: m.degraded,
+            equal: m.equal,
+            gain_bits: m.gross_gain,
+            loss_bits: m.gross_loss,
+        })
+    }
+}
+#[derive(Debug, Serialize)]
+pub struct Comparison {
+    pub before: String,
+    pub after: String,
+    pub bytes: usize,
+    pub before_bits: f64,
+    pub after_bits: f64,
+    pub improved: usize,
+    pub degraded: usize,
+    pub equal: usize,
+    pub gain_bits: f64,
+    pub loss_bits: f64,
+}

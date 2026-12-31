@@ -1,4 +1,6 @@
 //! QLM Foundation. Language computation and model semantics. Applications use qlm-api.
+#[cfg(feature = "foundation2")]
+pub mod foundation2;
 mod learner;
 mod persistence;
 pub use persistence::{Decision, Occurrence};

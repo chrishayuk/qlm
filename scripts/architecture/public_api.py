@@ -5,7 +5,8 @@ import sys
 
 def errors(data):
     allowed = {
-        "qlm-foundation": {"knotrail", "knotrail-learn"},
+        "qlm-lexical": {"knotrail", "knotrail-learn"},
+        "qlm-foundation": {"qlm-lexical", "knotrail", "knotrail-learn"},
         "qlm-api": {"qlm-foundation"},
         "qlm-cli": {"qlm-api", "qlm-server"},
         "qlm-server": {"qlm-api"},

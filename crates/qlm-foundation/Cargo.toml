@@ -5,7 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Graph-native language acquisition on Knotrail"
 
+[features]
+foundation2 = ["dep:qlm-lexical"]
+
 [dependencies]
+qlm-lexical = { path = "../qlm-lexical", optional = true }
 knotrail-learn.workspace = true
 knotrail.workspace = true
 serde_json = {version="1",features=["float_roundtrip"]}

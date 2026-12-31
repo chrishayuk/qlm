@@ -10,6 +10,8 @@ mod observe;
 pub use catalogue::catalogue;
 use observe::Observer;
 pub use observe::{Capture, Level};
+#[cfg(feature = "foundation2")]
+pub use qlm_foundation::foundation2;
 use qlm_foundation::Model;
 pub use qlm_foundation::ENGINE;
 pub use qlm_foundation::{Limits, Prediction, Request};
@@ -269,3 +271,6 @@ impl Runner {
         Ok(o.finish(method, Some(parent), self.pin(), &p, v))
     }
 }
+
+#[cfg(feature = "foundation2")]
+pub mod tokenization;

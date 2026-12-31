@@ -550,8 +550,18 @@ version = "0.2.3"
 dependencies = [
  "knotrail",
  "knotrail-learn",
+ "qlm-lexical",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "qlm-lexical"
+version = "0.2.3"
+dependencies = [
+ "knotrail",
+ "knotrail-learn",
+ "serde",
 ]
 
 [[package]]
