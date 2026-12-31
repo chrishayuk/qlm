@@ -608,3 +608,36 @@ fn withdrawals_follow_identity_through_screen_changes_and_append() -> Result<()>
     assert_eq!(Model::open(&db, &b)?.withdrawals(), dormant.withdrawals());
     Ok(())
 }
+
+// Test-only fingerprint of the original ordered evidence at 5d0161a4.
+// Read the new model through its public interface. Never persist or load this buffer.
+#[test]
+fn native_evidence_matches_frozen_digest() -> Result<()> {
+    let t = Scratch::new();
+    let path = t.path();
+    let pin = Model::build(&path, &fixture())?;
+    let m = Model::open(&path, &pin)?;
+    let mut keys = std::collections::BTreeMap::new();
+    for (i, d) in m.stories().iter().enumerate() {
+        for j in 1..=d.len() {
+            for e in m.spans_at(i, j)? {
+                keys.insert(e.key.clone(), e);
+            }
+        }
+    }
+    assert_eq!(keys.len(), m.inventory().0);
+    let mut receipt = vec![];
+    for e in keys.values() {
+        receipt.push(e.key.len() as u8);
+        receipt.extend(&e.key);
+        receipt.extend(e.train.to_le_bytes());
+        receipt.extend(e.checks.to_le_bytes());
+        receipt.extend(e.gain.to_le_bytes());
+        receipt.push(e.passes_screen as u8);
+    }
+    assert_eq!(
+        graph::digest(&receipt),
+        "ed4d13078b66a8edbb22fee3330124657aa9d5046287511b008cfb9bb59819ac"
+    );
+    Ok(())
+}

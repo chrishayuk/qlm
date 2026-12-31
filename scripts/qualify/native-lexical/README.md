@@ -53,6 +53,14 @@ append through a change of screen. Restoring permission never changes a
 failed screen into a pass. A withdrawal does not erase other ways to spell
 the same text.
 
+**Scope.** This change gives individual predictive authority to spans. The
+historical word and prompt components still compute directly from the stories
+and current text. Their half of the mixture has no independently addressable
+vote evidence or standing. The [earlier comparison](../../../docs/lexical-qualification.md)
+measured 1.4738 bits/byte for that component alone and 1.3910 with spans on
+a different population. The next review should require independent source
+interventions before promoting those relationships for reuse.
+
 The [public Rust API](../../../docs/api.md) supports atomic batches. Append
 refits the extended sequence and preserves standing by key. The existing
 suffix search can still use observations regardless of current prediction
@@ -105,6 +113,68 @@ The [local exchange receipt](exchange.txt) reproduces the [old behavioural
 digest](../lexical/exchange.txt) at a new pin. Cross-OS exchange for this
 schema remains unverified. These are representation checks. The [noise and
 rare-structure results](../../../docs/lexical-qualification.md) still apply.
+
+## Known scale regression
+
+Treat a natural 100,000-story lexical fit as unsupported on the 128 GB test
+machine for this change. Earlier packed experiments reached that scale.
+An independent reviewer measured 2.5 million spans at 10,000 natural stories.
+These are approximate single runs under shared load, supplied during review.
+The append observation predates the selective writer below.
+
+| 10,000 stories | Packed | First native writer |
+|---|---:|---:|
+| Repository | 165 MB | 3.4 GB |
+| Peak fit RSS | 0.85 GB | 19.5 GB |
+| Fit | 2.3 s | 43 s |
+| Withdraw one | 3 s | 46 s |
+| Append one | 4 s | 181 s |
+
+The reviewer's estimate of 170 GB at 100,000 natural stories is an
+extrapolation. No such fit ran in this experiment. Keep the full audit on
+every open and edit pending a separately verified Core alternative. A small
+standing write still pays for the audit. Holding the same graph state across
+the write correction does not resolve the memory cost of a first fit.
+
+## Append publication
+
+An append still refits all observations because the fit/check boundary can
+move. Only new stories, changed split information, marginal counts, new
+keys, changed evidence and changed contribution links need publication.
+Stable identity, provenance and standing links survive in place. When new
+keys interleave, Core receives one updated ordered membership row.
+A regression test compares the edited graph state to a fresh fit with the
+same withdrawal and rejects redundant node writes, covering both stable
+and growing inventory. A test-only digest checks every ordered key, fit and
+check count, gain and screen flag against the frozen 5d0161a4 reference.
+
+[One-story benchmark](../../../crates/qlm-lexical/examples/append_cost.rs)
+on the first 1,001 entries of the same SHA-checked training stream. Fit
+1,000, append the next story, measure repository growth including companion
+files after writer close, reopen and compare final Core state. The supplied
+stream stays external. To reproduce the original writer, copy the example
+into the same path in an isolated checkout of `114d864f`. Run in both trees.
+
+```sh
+cargo run --locked --release -p qlm-lexical --example append_cost -- "$TRAIN"
+```
+
+[Three trials per writer](append.json) produced the same parent and final
+Core state (`d0d0ef5a…`) every time. The child revision pins differ because
+the edit lists differ. Of 590,680 nodes, 4,526 were added or changed.
+The inventory stayed at 294,837 keys. Both versions retained 20,701 screen
+passes after append.
+
+| Writer | Repository growth in bytes | Median append ms |
+|---|---:|---:|
+| 114d864f | 182593528 | 11420 |
+| Selective | 20284272 | 4633 |
+
+The clock covers the public append call, including prior verification,
+refit and publication. Later rereads and the independent node census are
+excluded. Timings vary with host load. Growth counts all files in a fresh
+directory, including any companion packs. The 88.9% reduction measures a
+fixed inventory. Growth with new keys also pays for the inventory row.
 
 ## Requirement for Knotrail Core
 

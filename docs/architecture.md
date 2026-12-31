@@ -31,6 +31,10 @@ The Lexical Acquisition programme owns `qlm-lexical`. Foundation selects its pin
 
 A revision uses one Core repository. Each Story holds literal text. The [native span graph](../scripts/qualify/native-lexical/README.md) supplies the next-event counts, contribution roles and independent standing used to prepare the suffix predictor. Separate observation replay audits that graph. Multiple withdrawals survive append. Occurrences combine a revision, story ordinal and byte range. A content digest alone cannot distinguish repeated occurrences.
 
+**Remaining authority gap.** The historical word lookup and prompt repetition votes still derive directly from Story text and the supplied prompt. Their individual relationships have no persistent evidence, contribution or standing records. Withdrawing a suffix can leave the same answer available through either path. Foundation and Lexical Acquisition should address these votes separately before using them as independently trusted ingredients in embeddings or composition. The next acceptance test is to name, withdraw and restore each source independently, with stable occurrence references and an unaffected control.
+
+**Scale regression.** Treat a real 100,000-story lexical fit as unsupported on a 128 GB host pending bounded Core publication. The input limit is not a capacity claim. See the [measured limits](../scripts/qualify/native-lexical/README.md#known-scale-regression).
+
 The candidate tests whether useful units can overlap. It replaces compulsory output vocabulary lookup within this experiment. The [executable controls](tokenization.md) include a negative spelling example, a measured withdrawal and complete restoration. Integration into general model commands requires a separate review of combined acquisition, revision safety, end-to-end generation and resource budgets. The synthetic lab remains isolated until then.
 
 ## Interfaces

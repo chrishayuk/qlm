@@ -14,6 +14,7 @@ const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
 mod projection;
+mod publication;
 const VERSION: &str = "lexical-native-v1/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
@@ -171,53 +172,10 @@ pub(super) fn raw_save(
         }
         (None, None, Store::new())
     };
-    let mut edits = vec![];
-    for (id, body, edges) in roots(docs.len() * 4 / 5)? {
-        edits.push(Edit::PutNode(id, body));
-        edits.push(Edit::SetRow(id, edges));
-    }
-    edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
-    let mut observations = Vec::with_capacity(docs.len());
-    for (i, text) in docs.iter().enumerate() {
-        check(cancel)?;
-        let id = STORY + i as Id;
-        edits.push(Edit::PutNode(id, story(id, text)?));
-        observations.push(dependency(FACTS, 0, id, "Observed")?);
-    }
-    edits.push(Edit::PutNode(FACTS, node(FACTS, "Observations", &[])?));
-    edits.push(Edit::SetRow(FACTS, observations));
-    // Appending only extends the fit prefix. Every old >=4-hit key must survive.
-    // Reject unexpected shrinkage instead of publishing unreachable nodes.
-    let membership = checked_keys(span, cancel)?;
-    if let Some(pin) = parent {
-        let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
-        for edge in g.row(INVENTORY).map_err(err)?.uses() {
-            check(cancel)?;
-            let Some(Value::Bytes(key)) = g.get(edge.target).map_err(err)?.record.get("key") else {
-                return Err("missing spelling".into());
-            };
-            if span.trie.evidence(key).is_none() {
-                return Err("append lost retained key".into());
-            }
-        }
-    }
-    edits.push(Edit::PutNode(INVENTORY, node(INVENTORY, "Inventory", &[])?));
-    for (key, member) in span.keys.iter().zip(&membership) {
-        check(cancel)?;
-        let id = member.target;
-        let e = span.trie.evidence(key).ok_or("missing evidence")?;
-        edits.push(Edit::PutNode(id, identity(id, key)?));
-        edits.push(Edit::PutNode(
-            id + 1,
-            projection::measurement(id, &e, span.trie.counts(key)?)?,
-        ));
-        edits.push(Edit::SetRow(id + 1, provenance(id, key)?));
-        edits.push(Edit::SetRow(
-            id,
-            links(id, role(&e), disabled.binary_search(key).is_ok())?,
-        ));
-    }
-    edits.push(Edit::SetRow(INVENTORY, membership));
+    let prior = parent
+        .map(|pin| knotrail_learn::replay::reopen(&store, pin).map_err(err))
+        .transpose()?;
+    let edits = publication::changes(prior.as_ref(), docs, span, disabled, cancel)?;
     check(cancel)?;
     let c = commit(&store, head.as_slice(), &edits).map_err(err)?;
     check(cancel)?;
