@@ -6,6 +6,7 @@ license.workspace = true
 description = "Graph-native language acquisition on Knotrail"
 
 [dependencies]
+knotrail-learn.workspace = true
 knotrail.workspace = true
 serde_json = {version="1",features=["float_roundtrip"]}
 serde = { version="1", features=["derive"] }

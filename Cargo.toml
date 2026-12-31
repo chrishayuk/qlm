@@ -8,6 +8,7 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+knotrail-learn = { version = "=0.1.0", default-features = false }
 knotrail = { version = "=0.10.2", default-features = false, features = ["sqlite"] }
 pyo3 = "0.29"
 

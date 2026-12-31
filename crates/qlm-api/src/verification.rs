@@ -1,5 +1,6 @@
 //! Verification consumes reports. It cannot publish, rescore or reconstruct evidence.
 use super::*;
+use qlm_foundation::qualification::paired;
 impl Runner {
     pub(crate) fn verify_trace(&mut self, p: &Value, stop: &dyn Fn() -> bool) -> Result<Value> {
         only(p, &["telemetry", "input"])?;
@@ -74,42 +75,54 @@ pub fn compare(a: &Value, b: &Value) -> Result<Value> {
     if a["protocol"] != SUITE || b["protocol"] != SUITE {
         return panels::compare(a, b, None);
     }
-    for k in ["vocabulary_pin", "population_sha256", "targets", "unknown"] {
-        if a[k].is_null() || a[k] != b[k] {
-            return Err(format!(
-                "{k} mismatch, use identical vocabulary and ordered stories"
-            ));
-        }
-    }
-    let left = a["positions"].as_array().ok_or("missing positions")?;
-    let right = b["positions"].as_array().ok_or("missing positions")?;
-    if left.len() != right.len() {
-        return Err("different coverage".into());
-    }
-    let mut out = vec![];
-    let mut better = 0;
-    let mut worse = 0;
-    for (story, (x, y)) in left.iter().zip(right).enumerate() {
-        let x = x.as_array().ok_or("invalid story")?;
-        let y = y.as_array().ok_or("invalid story")?;
-        if x.len() != y.len() {
-            return Err("different target counts".into());
-        }
-        for (i, j) in x.iter().zip(y) {
-            if (0..3).any(|k| i[k].as_u64().is_none() || i[k] != j[k]) {
-                return Err("different position or outcome".into());
-            }
-            let delta = j[3][0].as_f64().ok_or("missing target bits")?
-                - i[3][0].as_f64().ok_or("missing target bits")?;
-            better += usize::from(delta < 0.);
-            worse += usize::from(delta > 0.);
-            out.push(json!([story, i[0], i[1], i[2], delta, i[3], j[3]]))
-        }
-    }
-    if out.is_empty() || a["targets"] != out.len() {
-        return Err("invalid target coverage".into());
-    }
+    let mut positions = Vec::new();
+    let m = paired(a, b, |story, i, j, delta| {
+        positions.push(json!([story, i[0], i[1], i[2], delta, i[3], j[3]]))
+    })?;
     Ok(
-        json!({"left":a["pin"],"right":b["pin"],"improved":better,"degraded":worse,"unchanged":out.len()-better-worse,"positions":out}),
+        json!({"left":a["pin"],"right":b["pin"],"improved":m.improved,"degraded":m.degraded,"unchanged":m.equal,"positions":positions}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn score(positions: Value) -> Value {
+        let mut r = json!({"protocol":SUITE,"engine":ENGINE,"version":VERSION,"pin":"a".repeat(64),
+            "population_sha256":"p","vocabulary_pin":"v","targets":3,"unknown":0,
+            "positions":positions});
+        r["report_sha256"] = json!(digest(&r));
+        r
+    }
+
+    #[test]
+    fn matched_bits_keep_loss_sign_and_story_scope() {
+        let a = score(json!([
+            [[0, 1, 7, [2.]], [0, 2, 7, [3.]]],
+            [[0, 1, 7, [4.]]]
+        ]));
+        let b = score(json!([
+            [[0, 1, 7, [1.]], [0, 2, 7, [3.]]],
+            [[0, 1, 7, [6.]]]
+        ]));
+        let report = compare(&a, &b).unwrap();
+        assert_eq!(report["improved"], 1);
+        assert_eq!(report["degraded"], 1);
+        assert_eq!(report["unchanged"], 1);
+        assert_eq!(report["positions"][0][4], -1.);
+        assert_eq!(report["positions"][2][4], 2.);
+        let m = paired(&a, &b, |_, _, _, _| {}).unwrap();
+        assert_eq!((m.gross_gain, m.gross_loss), (1., 2.));
+        let duplicate = score(json!([
+            [[0, 1, 7, [2.]], [0, 1, 8, [3.]]],
+            [[0, 1, 7, [4.]]]
+        ]));
+        assert!(compare(&duplicate, &duplicate).is_err());
+        let wrong = score(json!([
+            [[0, 1, 8, [2.]], [0, 2, 7, [3.]]],
+            [[0, 1, 7, [4.]]]
+        ]));
+        assert!(compare(&a, &wrong).is_err());
+    }
 }

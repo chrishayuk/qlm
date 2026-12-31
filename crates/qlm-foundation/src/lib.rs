@@ -1,6 +1,7 @@
 //! QLM Foundation. Language computation and model semantics. Applications use qlm-api.
 mod learner;
 mod persistence;
+pub mod qualification;
 use knotrail::pin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

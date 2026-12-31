@@ -69,24 +69,20 @@ impl Runner {
                 if count >= stories {
                     return Err("order by strictly increasing training count".into());
                 }
-                let pair = compare(prev, report)?;
-                let (mut saved, mut lost, mut kept, mut gained, mut dropped) = (0., 0., 0, 0, 0);
-                for row in pair["positions"]
-                    .as_array()
-                    .ok_or("missing paired positions")?
-                {
-                    let d = row[4].as_f64().ok_or("missing delta")?;
-                    saved += (-d).max(0.);
-                    lost += d.max(0.);
-                    match (row[5][1] == 1., row[6][1] == 1.) {
+                // A curve needs totals only. Avoid constructing and parsing the
+                // complete public per-position comparison a second time.
+                let (mut kept, mut gained, mut dropped) = (0, 0, 0);
+                let m = qlm_foundation::qualification::paired(prev, report, |_, a, b, _| {
+                    match (a[3][1] == 1., b[3][1] == 1.) {
                         (true, true) => kept += 1,
                         (true, false) => dropped += 1,
                         (false, true) => gained += 1,
                         _ => (),
                     }
-                }
-                pairs.push(json!({"left":pair["left"],"right":pair["right"],
-                    "improved":pair["improved"],"degraded":pair["degraded"],"unchanged":pair["unchanged"],
+                })?;
+                let (saved, lost) = (m.gross_gain, m.gross_loss);
+                pairs.push(json!({"left":prev["pin"],"right":report["pin"],
+                    "improved":m.improved,"degraded":m.degraded,"unchanged":m.equal,
                     "gross_bits_saved":saved,"gross_bits_lost":lost,
                     "net_bits_saved_per_added_story":(saved-lost)/(stories-count) as f64,
                     "full_top1_credit_retained":kept,"full_top1_credit_lost":dropped,"full_top1_credit_gained":gained}));

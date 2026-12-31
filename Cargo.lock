@@ -372,6 +372,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "knotrail-learn"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "233eaea475588f21d4105cb20282065d5ae434fcc466b88c91b6e6e518734285"
+dependencies = [
+ "knotrail",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -538,6 +549,7 @@ name = "qlm-foundation"
 version = "0.2.3"
 dependencies = [
  "knotrail",
+ "knotrail-learn",
  "serde",
  "serde_json",
 ]
