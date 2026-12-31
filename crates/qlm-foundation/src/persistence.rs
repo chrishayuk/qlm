@@ -10,10 +10,19 @@ const BRANCH: &str = "foundation";
 fn err(e: impl std::fmt::Debug) -> String {
     format!("Knotrail: {e:?}")
 }
-fn put(edits: &mut Vec<Edit>, id: Id, label: &str, data: &[u8], uses: &[Id]) -> Result<()> {
+fn put(edits: &mut Vec<Edit>, id: Id, label: &str, value: Field, uses: &[Id]) -> Result<()> {
+    put_fields(edits, id, label, &[("value", value)], uses)
+}
+fn put_fields(
+    edits: &mut Vec<Edit>,
+    id: Id,
+    label: &str,
+    values: &[(&str, Field)],
+    uses: &[Id],
+) -> Result<()> {
     edits.push(Edit::PutNode(
         id,
-        Body::new(label, id, &[("data", Field::Bytes(data))]).map_err(err)?,
+        Body::new(label, id, values).map_err(err)?,
     ));
     let edges = uses
         .iter()
@@ -31,14 +40,26 @@ fn put(edits: &mut Vec<Edit>, id: Id, label: &str, data: &[u8], uses: &[Id]) -> 
     edits.push(Edit::SetRow(id, edges));
     Ok(())
 }
-fn body<'a>(g: &Graph<'a>, id: Id, label: &str) -> Result<&'a [u8]> {
-    let node = g.get(id).map_err(err)?;
-    if node.record.label == label {
-        if let Some(Field::Bytes(x)) = node.record.get("data") {
-            return Ok(x);
+fn value<'a>(g: &Graph<'a>, id: Id, label: &str) -> Result<Field<'a>> {
+    let r = g.get(id).map_err(err)?.record;
+    if r.origin == id && r.label == label && r.properties().count() == 1 {
+        if let Some(v) = r.get("value") {
+            return Ok(v);
         }
     }
     Err(format!("invalid {label} node"))
+}
+fn text<'a>(g: &Graph<'a>, id: Id, label: &str) -> Result<&'a str> {
+    match value(g, id, label)? {
+        Field::Text(v) => Ok(v),
+        _ => Err(format!("invalid {label} text")),
+    }
+}
+fn exact_body(g: &Graph, id: Id, label: &str, props: &[(&str, Field)]) -> Result<()> {
+    if Body::from(g.get(id).map_err(err)?.record) != Body::new(label, id, props).map_err(err)? {
+        return Err(format!("invalid {label} properties"));
+    }
+    Ok(())
 }
 fn dependencies(g: &Graph, id: Id) -> Result<Vec<Id>> {
     Ok(g.row(id)
@@ -49,11 +70,11 @@ fn dependencies(g: &Graph, id: Id) -> Result<Vec<Id>> {
         .collect())
 }
 fn history(g: &Graph, l: &Limits) -> Result<Vec<String>> {
-    if body(g, 1, "Foundation")? != b"2" {
+    if text(g, 1, "Foundation")? != "3" {
         return Err("unsupported model".into());
     }
     let ids = dependencies(g, 1)?;
-    if ids.len() > l.max_stories.min(10000) / 20 {
+    if ids.len() > l.max_stories.min(10000) {
         return Err("story budget exceeded".into());
     }
     let mut docs = vec![];
@@ -61,12 +82,11 @@ fn history(g: &Graph, l: &Limits) -> Result<Vec<String>> {
         if id != 1000 + i as u64 {
             return Err("incorrect observation order".into());
         }
-        let text = std::str::from_utf8(body(g, id, "Observations")?).map_err(err)?;
-        let start = docs.len();
-        docs.extend(text.split('\0').map(str::to_owned));
-        if docs.len() != start + 20 {
-            return Err("invalid block".into());
+        let observation = text(g, id, "Story")?;
+        if observation.len() > 60000 || !g.row(id).map_err(err)?.uses().is_empty() {
+            return Err("invalid story node".into());
         }
+        docs.push(observation.to_owned());
     }
     Ok(docs)
 }
@@ -186,21 +206,12 @@ fn publish(
     validate(docs, l, true)?;
     let (choice, policy) = learner::acquire(docs, stop, emit)?;
     let mut edits = vec![];
-    let ids = (1000..1000 + docs.len() as u64 / 20).collect::<Vec<_>>();
-    for (i, group) in docs
-        .chunks(20)
-        .enumerate()
-        .skip(parent.map_or(0, |x| x.1 / 20))
-    {
-        put(
-            &mut edits,
-            ids[i],
-            "Observations",
-            group.join("\0").as_bytes(),
-            &[],
-        )?;
+    let ids = (1000..1000 + docs.len() as u64).collect::<Vec<_>>();
+    for (i, story) in docs.iter().enumerate().skip(parent.map_or(0, |x| x.1)) {
+        check(stop)?;
+        put(&mut edits, ids[i], "Story", Field::Text(story), &[])?;
     }
-    put(&mut edits, 1, "Foundation", b"2", &ids)?;
+    put(&mut edits, 1, "Foundation", Field::Text("3"), &ids)?;
     let mut previous = None;
     if let Some((pin, _)) = parent {
         let (_, ss, _) = repo(path)?;
@@ -231,3 +242,69 @@ mod intervention;
 pub use intervention::Decision;
 mod occurrence;
 pub use occurrence::Occurrence;
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    #[test]
+    fn story_nodes_and_plan_properties_are_native_at_every_revision() {
+        let dir = std::env::temp_dir().join(format!(
+            "default-native-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("graph.db");
+        let docs = include_str!("../../../examples/data/lesson.txt")
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let limits = Limits {
+            max_stories: 120,
+            max_tokens: 20000,
+            max_steps: 0,
+            max_evidence: 0,
+        };
+        let mut m = Model::train(&path, &docs, &limits, &|| false, &|_| {}).unwrap();
+        let a = m.pin();
+        let previous = m.locate(0, 0, 0).unwrap();
+        m.append(&docs[..20], &limits, &|| false, &|_| {}).unwrap();
+        assert_ne!(m.rebind(&previous).unwrap(), m.locate(100, 0, 0).unwrap());
+        {
+            let (_, store, _) = repo(&path).unwrap();
+            for (pin, n) in [(a, 100), (m.pin(), 120)] {
+                let graph = knotrail_learn::replay::reopen(&store, &pin).unwrap();
+                let ids = dependencies(&graph, 1).unwrap();
+                assert_eq!(ids.len(), n);
+                for (i, id) in ids.iter().enumerate() {
+                    assert_eq!(*id, 1000 + i as u64);
+                    assert_eq!(text(&graph, *id, "Story").unwrap(), docs[i % 100]);
+                }
+                let mut kinds = std::collections::BTreeSet::new();
+                for item in graph.nodes().unwrap() {
+                    let r = item.record;
+                    for (_, v) in r.properties() {
+                        assert!(!matches!(v, Field::Bytes(_) | Field::Resource(..)));
+                    }
+                    match r.label {
+                        "Definition" | "Offer" => {
+                            assert!(matches!(r.get("lag"), Some(Field::Uint(_))));
+                            assert!(matches!(r.get("operation"), Some(Field::Uint(_))))
+                        }
+                        "Standing" | "Promoted" | "Qualified" => {
+                            assert!(matches!(r.get("value"), Some(Field::Bool(_))))
+                        }
+                        "Interpolation" | "CheckGain" => {
+                            assert!(matches!(r.get("value"), Some(Field::Float(_))))
+                        }
+                        "SearchN" => assert!(matches!(r.get("value"), Some(Field::Uint(_)))),
+                        _ => continue,
+                    }
+                    kinds.insert(r.label);
+                }
+                assert_eq!(kinds.len(), 8);
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

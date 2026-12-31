@@ -18,26 +18,40 @@ impl Model {
             if rows.contains_key(&id) {
                 continue;
             }
-            if rows.len() >= 2600 {
+            if rows.len() >= 12050 {
                 return Err("inspection budget".into());
             }
             let node = graph.get(id).map_err(err)?;
             let label = node.record.label;
-            let bytes = body(&graph, id, label)?;
             let reads = dependencies(&graph, id)?;
+            // Preserve the public scalar and operand inspection views. Properties
+            // in the authoritative graph are individually typed.
             let value = match label {
-                "Observations" => json!({"digest":hex(pin(bytes)),"bytes":bytes.len()}),
-                "Allocation" | "SelectAllocation" | "Plan" | "TrainingRule" | "Trainer"
-                | "Execute" | "DirectionSplit" | "ExtensionSplit" => {
-                    json!(std::str::from_utf8(bytes).map_err(err)?)
+                "Story" => {
+                    let raw = text(&graph, id, label)?.as_bytes();
+                    json!({"digest":hex(pin(raw)),"bytes":raw.len()})
                 }
-                "SearchGain" | "CheckGain" | "FirstGain" | "AllocationGain" | "AllocationCheck"
-                | "TrialWeight" | "Interpolation" | "Background" => {
-                    json!(f64::from_le_bytes(bytes.try_into().map_err(err)?))
+                "Definition" | "Offer" => json!(fields(&graph, id, label)?),
+                "Evidence" | "AllocationEvidence" => json!([]),
+                "DirectionSplit" | "ExtensionSplit" => {
+                    let mut bounds = vec![];
+                    for field in ["start", "first_end", "second_end", "end"] {
+                        let Some(Field::Uint(n)) = node.record.get(field) else {
+                            return Err("missing boundary".into());
+                        };
+                        if label == "DirectionSplit" || field != "start" {
+                            bounds.push(n.to_string())
+                        }
+                    }
+                    json!(bounds.join(":"))
                 }
-                "Inspections" | "Trials" | "View" | "CheckN" | "SearchN" | "AllocationSearchN"
-                | "AllocationCheckN" => json!(u64::from_le_bytes(bytes.try_into().map_err(err)?)),
-                _ => json!(bytes),
+                _ => match value(&graph, id, label)? {
+                    Field::Float(v) => json!(v),
+                    Field::Uint(v) => json!(v),
+                    Field::Text(v) => json!(v),
+                    Field::Bool(v) => json!([u8::from(v)]),
+                    _ => return Err("invalid property type".into()),
+                },
             };
             todo.extend_from_slice(&reads);
             rows.insert(id, json!({"label":label,"reads":reads,"value":value}));
@@ -82,20 +96,16 @@ impl Model {
             (
                 "AllocationAccepted" | "Qualified" | "Promoted" | "Standing" | "Local" | "Pooling",
                 Decision::Flag(v),
-            ) => vec![v as u8],
-            ("Interpolation", Decision::Scalar(v)) if learner::weight_allowed(v) => {
-                v.to_le_bytes().to_vec()
-            }
-            ("Background", Decision::Scalar(v)) if [0., 0.5, 1.].contains(&v) => {
-                v.to_le_bytes().to_vec()
-            }
+            ) => Field::Bool(v),
+            ("Interpolation", Decision::Scalar(v)) if learner::weight_allowed(v) => Field::Float(v),
+            ("Background", Decision::Scalar(v)) if [0., 0.5, 1.].contains(&v) => Field::Float(v),
             _ => return Err("invalid intervention".into()),
         };
-        if v == body(&g, id, label)? {
+        if v == super::value(&g, id, label)? {
             return Err("unchanged authority".into());
         }
         let mut edits = vec![];
-        put(&mut edits, id, label, &v, &dependencies(&g, id)?)?;
+        put(&mut edits, id, label, v, &dependencies(&g, id)?)?;
         let c = commit(&store, &[tip], &edits).map_err(err)?;
         check(stop)?;
         let new = repository.publish(BRANCH, &c, &[]).map_err(err)?;
