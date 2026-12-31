@@ -1,5 +1,7 @@
 # Model and identity
 
+This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+
 A model path names a Knotrail repository. Preserve the database and all companion packs together. The branch is `foundation`. Lowercase 64-character commit pins identify immutable revisions. An explicit pin reopens that historical revision or fails. Only format 2 is supported here. Use the [previous engine](https://github.com/chrishayuk/qlm/tree/bf65934ff371d037edc57f50e1736706177fb7d7) with its original repositories.
 
 ## Inspect a revision

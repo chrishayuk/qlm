@@ -1,0 +1,100 @@
+# What if a language model could discover its own vocabulary?
+
+> The little girl found a flibberwock in the garden.
+
+A reader can point to *flibberwock*, copy it, or guess what comes after it. Each task needs different evidence. QLM keeps the original spelling and its location so that a later computation can ask a different question about the same text.
+
+## Four ways to read the sentence
+
+| View | What happens to flibberwock? | What sets the boundary? |
+| --- | --- | --- |
+| Foundation 1 | The learner can match the input spelling. A form outside the pinned output list shares an unknown outcome with other unfamiliar forms. | The [word protocol](learning.md) and the initial output vocabulary |
+| Experimental subwords | A sequence of pieces can spell the unfamiliar word. Different segmentations take different amounts of context. | The selected tokenizer and its learned piece inventory |
+| UTF-8 | Eleven bytes spell this word. Spaces and punctuation also cost bytes. | The standard encoding of each character |
+| Foundation 2 candidate | Each occurrence has an address. Several overlapping byte sequences can supply evidence for a following byte. | Observed bytes, supplied search limits and measured predictive gain |
+
+The lexical candidate uses the last two views together. It can score a spelling without first finding it in a vocabulary. It also has a word view for retrieval. A single partition of the sentence would force each possible reading to accept the same boundaries.
+
+## Run the demos
+
+Run these Bash blocks in order from the repository root. No download of training data is needed. The opt-in build leaves the ordinary model commands available. The new command uses its own fresh synthetic lesson and reports the revision it read.
+
+### 1. Same spelling, different places
+
+```bash
+cargo build --locked --release -p qlm-cli --features foundation2
+lex=target/release/qlm
+tour=$(mktemp -d)
+"$lex" tokenization demo "$tour/words.db" --stories 100 \
+  --text $'Café\tCafé\n茶 🐦' --word flibberwock --view text
+```
+
+Look for the same identity prefix on the two copies of `Café`. Their half-open UTF-8 byte ranges are **[0, 5)** and **[6, 11)**. The tab and newline survive. The character 茶 occupies [12, 15) and the bird occupies [16, 20). A story occurrence includes its revision and story number. A probe uses the input digest and byte offsets. Neither spelling equality nor a display label identifies the occurrence on its own.
+
+### 2. Inspect competing spans and withdraw one
+
+```bash
+"$lex" tokenization demo "$tour/overlap.db" --stories 100 \
+  --text unhappiness --word flibberwock --withdraw un > "$tour/run.json"
+python3 - "$tour/run.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))["result"]
+for s in r["spans"]:
+    if s["start"] == 0:
+        e = s["evidence"]
+        print(repr(s["form"]), e["train"], e["checks"], e["gain"], e["enabled"])
+x = r["intervention"]
+assert x["status"] == "restored" and len(x["before"]) == 257
+assert x["before"] != x["withdrawn"] and x["before"] == x["restored"]
+print(r["audit"]["matched"])
+PY
+```
+
+On this [ten-line fixture](../examples/data/vocabulary.txt) repeated ten times, `un` has 40 fit occurrences and 10 checks. Eight check predictions improve and two get worse. The net gain is about 14.725 bits. The longer `unhappiness` is recorded but fails to qualify. QLM has learned that some prefixes help predict the next byte. This experiment establishes no meaning for a prefix and no relationship from `happi` to `happy`.
+
+The intervention uses the **selected span itself** as the prediction prefix. It disables its contribution, reopens the graph, measures the complete distribution, restores the span and reopens again. The three revisions have different histories. The first and last distributions must match exactly. This experiment permits one disabled key at a time. Restore before appending. Qualification survives withdrawal. The CLI includes individual check witnesses for a selected key with up to 64 checks.
+
+### 3. Reopen a revision and invent a word
+
+```bash
+saved=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"]["pin"])' "$tour/run.json")
+"$lex" tokenization inspect "$tour/overlap.db" --pin "$saved" \
+  --text "In the garden the little" --word flibberwock --view text
+```
+
+The text probe shows proposals for its own prefix. The separate invention probe places the new word twice in a short prompt ending in “Yesterday I saw a ”. Change `--word` and try again. No probe is added to the lesson.
+
+* **Represent** means preserving exact observations and their locations.
+* **Express** means a legal path can spell the word. The standalone spelling score includes a stop.
+* **Retrieve and predict** are distinct. A route may propose a spelling that greedy generation never selects. The fixture can produce “happy bird.” even after seeing the invented word twice.
+* **Understand** would require further tests, such as changing the referent and checking whether its consequences follow across new contexts.
+
+### 4. Follow six recorded revisions
+
+```bash
+cargo run --quiet --locked --release -p qlm-api --features foundation2 \
+  --example tokenization -- snapshots "$tour/ladder.db" > "$tour/snapshots.json"
+python3 - "$tour/snapshots.json" <<'PY'
+import json, sys
+rows = json.load(open(sys.argv[1]))["snapshots"]
+assert [r["stories"] for r in rows] == [1, 10, 100, 1000, 10000, 100000]
+for r in rows:
+    print(r["stories"], r["pin"][:12], [c["span"] for c in r["candidates"] if c["qualified"]])
+PY
+```
+
+The [Rust example](../crates/qlm-api/examples/tokenization.rs) appends to one repository and refits at each step. These are nested prefixes of ten cycling lines. They illustrate the mechanism and deliberately reuse text between fit and check. They cannot establish generalisation. Among the displayed keys, `un` first qualifies at the 100-story snapshot and `ly` at 10,000. An absent key has insufficient fit evidence for a record. A rejected key was measured. Each snapshot bounds when a decision was first seen.
+
+## How a span earns a vote
+
+The first 80% of stories, rounded down, supply candidate byte suffixes of length 1–16 with at least four occurrences. On the remaining stories the learner compares the probability of the actual next byte or stop against a shorter-suffix estimate. It sums the base-two logarithms of the probability ratios. The threshold is **at least two checks and more than one bit saved**. A common phrase can add almost nothing if its shorter ending already predicts the next byte well. Deployment uses counts from the whole lesson. Repeated checks from the same story need not be independent.
+
+The pinned graph contains ordered raw observations, the definition, evidence and permission. The lookup structures are disposable. A cold open recomputes qualification and requires exact agreement with the saved evidence. A byte key may cross word boundaries or cover part of a Unicode scalar. The demo shows matches only at complete scalar boundaries. Word hints use ASCII whitespace, with the partial word and up to three preceding words within a line. The historical lookup limit is 128 bytes. These bounds and the equal blend of word and span evidence are supplied.
+
+Each prediction normalises legal UTF-8 continuations with a small positive floor. Outcomes 0–255 denote bytes. Outcome 256 ends a story and is unavailable inside an incomplete scalar. Full-text cost counts every byte, including spaces, plus one stop. The denominator is the original byte count. An empty story has a stop cost and no bits-per-byte value. Reaching a byte budget drops an incomplete final scalar and returns `ByteLimit`.
+
+Proposals carry their sources, identity, prompt matches and pin. Their masses condition on a word starting after one space and include all legal endings. They cover only a shortlist and may sum to less than one. A matching prompt range alone cannot establish why a candidate won.
+
+## What stays separate
+
+[Foundation 1](model.md) remains the default model. The [lexical candidate](../crates/qlm-lexical/README.md) exercises the representation separately through [qlm-api](api.md). It has no learned candidate ranker, relational transfer, autonomous segmentation, morphology rules or neural features. It does not combine the Foundation 1 address programme with the byte predictor. See the [Workbench walkthrough](workbench.md#tokenization-lab) for the same experiment in SwiftUI.

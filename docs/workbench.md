@@ -21,6 +21,20 @@ The builder prints the path to **QLM Workbench.app** in a new directory under `t
 
 The app remembers approved file locations and pins, chats, saved observations and evaluation reports under `~/Library/Application Support/QLM Workbench Foundation`. The most recent 64 library entries are checked on startup. Exported transcripts can contain prompts and complete probability rows. Keep them private. Reopening a missing or incompatible pin requires the same model and a compatible worker.
 
+## Tokenization lab
+
+Build the opt-in macOS app with `QLM_FOUNDATION2=1 bash apps/workbench/build-foundation.sh`. If you have set `QLM_NATIVE_CLI`, supply a worker built with `--features foundation2` or unset the variable before building. Use the new app path printed by the builder.
+
+Choose **Laboratory → Tokenization**. Each **Run demo** fits and reopens a temporary synthetic lesson. The active chat model stays untouched. Start at 100 stories.
+
+1. **Repeated forms** shows where the two copies of Café occur. Expand the byte view and compare their identity prefixes.
+2. **Overlapping spans** shows several possible readings of the same characters. Turn off the retained filter to see rejected candidates. Click a span to run a fresh withdrawal. Compare the largest probability changes and verify restoration.
+3. **Next word** shows alternate completions and their sources. A form can have several proposal routes.
+4. **Invent a word** tests the spelling in a separate prompt. Edit the Invent field. Compare spelling cost, shortlist inclusion and the actual generated text.
+5. Switch the story count to 1, then 100 or 10,000 and run again. Watch the evidence change as the lesson repeats.
+
+The [CLI tour](tokenization.md) saves persistent revisions for replay. Workbench removes its temporary repository after each demonstration.
+
 ## Complete text or chat
 
 **Complete text** sends just the current input. **Chat** includes previous messages as a literal transcript. Choose the mode on an empty thread. Foundation is a text continuation learner without instruction training. A coherent answer is not guaranteed. Greedy generation is the default. Enable **Sample** for seeded generation. Choose 1–32 words and use **Stop** to cancel. Runtime can stop when it draws an unknown token. Workbench shows the reported reason.

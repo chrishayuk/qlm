@@ -1,5 +1,9 @@
 # Public Rust API
 
+The opt-in `foundation2` feature exposes `qlm_api::foundation2::Model`. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
+
+## Foundation 1
+
 Applications depend on `qlm-api`. Only that facade calls Foundation. CLI, HTTP, stdio RPC and the installed Python wheel use the same Runner. A prepared Runner owns a selected revision. Reopening reconstructs its disposable state from Knotrail through Foundation. Use one mutable handle per execution stream.
 
 [Run this example](../crates/qlm-api/examples/quickstart.rs) with `cargo run --locked --release -p qlm-api --example quickstart -- MODEL_PATH` using a saved lesson model.

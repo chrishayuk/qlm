@@ -1,5 +1,7 @@
 # Training
 
+This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+
 One story is one UTF-8 line by default. Use `--format nul` for stories containing newlines. Keep line boundaries, spelling, case and punctuation. A path for a new model must be unused. Pin a writer to its current parent before appending. A stale writer is refused. The model retains old revisions and learns again on the expanded observations.
 
 The current scientific implementation accepts 100 through 10,000 stories in blocks of twenty. A continuation adds whole blocks. Supply budgets for stories, tokens, generated steps and returned observations. The engine also refuses blocks over 65,000 bytes including separators, individual lines over 2,048 tokens and excessive form counts. It refuses a lesson with no qualified first address. See [the quick start](../README.md) for a complete example and [CLI](cli.md) for arguments.
