@@ -6,7 +6,10 @@ flowchart TD
  P[Python and notebooks] --> A[qlm-api]
  C --> A
  A --> F[qlm-foundation]
- F --> K[Knotrail Core]
+ F -->|foundation2 feature| X[qlm-lexical]
+ X --> K[Knotrail Core]
+ X --> L[Knotrail Learn]
+ F --> K
  F -->|pinned reopen and paired qualification| L[Knotrail Learn]
  L --> K
  K --> R[Ordered graph revisions]
@@ -14,11 +17,23 @@ flowchart TD
 
 Knotrail 0.10.2 owns graph identity, ordered relationships, indexes and durable revision commits. Foundation consumes the released library with `sqlite` enabled. It uses ordered2 repositories and graph reads, and the public postings collection for temporary occurrence lookup. No SQL, graph journal, custom revision store or historical loader is required in QLM.
 
-Knotrail Learn 0.1.0 reopens an exact revision and measures paired observations. Only Foundation depends on Learn, with default features disabled. Learn uses the same Core 0.10.2 with ordered2. Foundation supplies the verified store and retains native head reads and publication. Runtime validates report fingerprints, vocabulary, coverage and case identity before passing ordered observations to Foundation. Foundation passes negative target bits to `qualify_scores` and optional integer hits to `qualify`. An absent score stays absent. Public loss deltas retain their original sign. Learning curves use the same paired measurement without building a second per-position report.
+Knotrail Learn 0.1.0 reopens an exact revision and measures paired observations. Foundation and the optional Lexical crate depend on Learn with default features disabled. Learn uses the same Core 0.10.2 with ordered2. Foundation supplies the verified store and retains native head reads and publication. Runtime validates report fingerprints, vocabulary, coverage and case identity before passing ordered observations to Foundation. Foundation passes negative target bits to `qualify_scores` and optional integer hits to `qualify`. An absent score stays absent. Public loss deltas retain their original sign. Learning curves use the same paired measurement without building a second per-position report.
 
 QLM still chooses the language-specific scoring rules, full top-one credit, discovery budgets, thresholds and promotion policy. A score comparison does not establish training lineage. Learn's controlled omission experiment requires a discovery source that can be withheld while preserving execution. Production Foundation does not offer that intervention. Joint execution withdrawal is a different experiment.
 
+## Default Foundation
+
 Foundation owns observation encoding, address discovery, allocation, qualification, derived numerical computation, generation and scoring. A pinned graph read constructs an executable plan and a disposable prepared view. Ordered observation blocks remain authoritative. Reopening validates the [execution plan](model.md), resolves qualification, promotion and standing, and reconstructs each program and its allocation from graph records. The prepared view may be discarded. Inspection reports are outputs and cannot select computations at reopen. The compute session partition experiments remain research.
+
+## Lexical candidate
+
+The Lexical Acquisition programme owns `qlm-lexical`. Foundation selects its pinned lifecycle and compares complete stories. Lexical owns the lossless observation representation, span lookup, evidence, open spelling, proposals and their probabilities. It uses Core for ordered revisions and Learn for exact reopening and independent remeasurement of a chosen span. The current Learn release provides measurements. QLM still supplies the selection rule and its execution semantics.
+
+A revision uses one Core repository. Ordered bytes preserve occurrences, the definition specifies the supplied search, and the authority record can withdraw a contributing key. The evidence ledger must equal a replay from observations before execution. Neither a separate vocabulary file nor a learned numerical cache can change a reopened prediction. Addresses combine the pin with the story ordinal and byte range. A content digest alone cannot distinguish repeated occurrences.
+
+The candidate tests whether useful units can overlap. It replaces compulsory output vocabulary lookup within this experiment. The [executable controls](tokenization.md) include a negative spelling example, a measured withdrawal and complete restoration. Integration into general model commands requires a separate review of combined acquisition, revision safety, end-to-end generation and resource budgets. The synthetic lab remains isolated until then.
+
+## Interfaces
 
 Runtime owns the sole application facade, request validation, transport, lifecycle orchestration, benchmark invocation and telemetry. Workbench owns interaction, notebooks and display. A consumer can order the supplied results for presentation. It cannot replace a missing score, rerun a private model or manufacture support.
 

@@ -2,8 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 bounded() { perl -e 'alarm 420; exec @ARGV' "$@"; }
+features=()
+if [[ "${QLM_FOUNDATION2:-0}" == 1 ]]; then features=(--features foundation2); fi
 if [[ -z "${QLM_NATIVE_CLI:-}" ]]; then
-    bounded cargo build --locked --release -p qlm-cli -j 2
+    bounded cargo build --locked --release -p qlm-cli -j 2 ${features[@]+"${features[@]}"}
     QLM_NATIVE_CLI="${CARGO_TARGET_DIR:-$PWD/target}/release/qlm"
 fi
 data="${QLM_LESSON_DIR:-$PWD/examples/data}"
@@ -23,8 +25,9 @@ if [[ "${QLM_REVIEW:-0}" == 1 ]]; then
     plutil -insert QLMReview -string "QLM Workbench Wave 2" "$app/Contents/Info.plist"
 fi
 flags=(-parse-as-library -swift-version 5 -module-cache-path "$base/FoundationNativeModules")
-shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime,Studies,Assessment,Positions}.swift)
-bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench,ResearchView,Suites,Diagnostics,PredictionPair}.swift -o "$bin/Workbench"
+if [[ "${QLM_FOUNDATION2:-0}" == 1 ]]; then flags+=(-D FOUNDATION2); fi
+shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime,Tokenization,Studies,Assessment,Positions}.swift)
+bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench,TokenizationView,ResearchView,Suites,Diagnostics,PredictionPair}.swift -o "$bin/Workbench"
 bounded swift -module-cache-path "$base/FoundationNativeModules" Icon.swift "$stage/QLM.iconset"
 iconutil -c icns -o "$res/QLM.icns" "$stage/QLM.iconset"
 codesign --force --sign - "$bin/qlm"

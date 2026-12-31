@@ -1,0 +1,66 @@
+name: Lexical checkpoint exchange
+on:
+  pull_request:
+    paths:
+      - 'crates/qlm-lexical/**'
+      - 'crates/qlm-foundation/**'
+      - 'crates/qlm-api/**'
+      - 'Cargo.*'
+      - 'examples/data/vocabulary.txt'
+      - '.github/workflows/lexical-exchange.yml'
+permissions:
+  contents: read
+jobs:
+  exchange:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check standalone and integrated lifecycles
+        run: |
+          cargo test --release --locked -p qlm-lexical
+          cargo test --release --locked -p qlm-api --features foundation2 --lib tokenization::tests
+      - name: Fit and reopen on the producer
+        run: |
+          mkdir fixture
+          cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- fixture/model.db > fixture/receipt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lexical-${{ matrix.os }}
+          path: fixture/
+          retention-days: 2
+  verify:
+    needs: exchange
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lexical-*
+          path: exchange
+      - name: Require equal pins and replay every producer's actual repository
+        shell: bash
+        run: |
+          for os in macos-15 ubuntu-24.04 windows-2025; do
+            db="exchange/lexical-$os"
+            cmp exchange/lexical-macos-15/receipt "$db/receipt"
+            read -r pin digest < "$db/receipt"
+            cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- "$db/model.db" "$pin" > replay
+            cmp "$db/receipt" replay
+          done

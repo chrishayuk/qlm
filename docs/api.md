@@ -1,5 +1,9 @@
 # Public Rust API
 
+The opt-in `foundation2` feature exposes `qlm_api::foundation2::Model`. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. Use `score_ladder` with a fixed seed and a bounded panel to compare [read-only scoring controls](lexical-qualification.md). See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
+
+## Default Foundation
+
 Applications depend on `qlm-api`. Only that facade calls Foundation. CLI, HTTP, stdio RPC and the installed Python wheel use the same Runner. A prepared Runner owns a selected revision. Reopening reconstructs its disposable state from Knotrail through Foundation. Use one mutable handle per execution stream.
 
 [Run this example](../crates/qlm-api/examples/quickstart.rs) with `cargo run --locked --release -p qlm-api --example quickstart -- MODEL_PATH` using a saved lesson model.
@@ -61,3 +65,9 @@ See the [embedded panel contract](cli.md#embedded-panels) for protocol names and
 Check `capabilities.evidence_version` on model info. Version 2 returns `evidence.total` as the count of all matches for paging. The same number appears as `matched` and equals `admitted + excluded`. Each item has a Boolean `admitted`. Stage counts `historical` and `local` are matches before allocation. See [inspection](inspection.md) for a reproducible example.
 
 See [Wave 2 investigation and learning costs](runtime-wave2.md) for pinned positions, paired evidence, acquisition measurements and external diagnostics.
+
+## Opt-in lexical recovery
+
+In the Rust `foundation2` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to verify the observed head, check `pin()` and `withdrawn()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append requires a restored head.
+
+`Evidence.passes_screen` reports the local check, while `contributes` includes withdrawal state. The ladder reports `passing_screen` counts. Historical qualification studies retain their original measurement names. See [limits and evidence](lexical-qualification.md).

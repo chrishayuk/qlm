@@ -33,5 +33,18 @@ jobs:
         run: cargo build --workspace --release --locked --lib --bins
       - name: Test
         run: cargo test --workspace --release --locked
+      - name: Opt-in qlm-lexical
+        run: |
+          cargo clippy --workspace --release --locked --all-features --all-targets -- -D warnings
+          cargo test --workspace --release --locked --all-features
+      - name: Replay lexical null and planted control measurements
+        run: |
+          d=$(mktemp -d)
+          cargo run --release --locked -p qlm-api --features foundation2 --example lexical_qualification -- controls "$d/runs" 64 > "$d/results.jsonl"
+          python3 -B scripts/qualify/lexical/verify.py > "$d/frozen.json"
+          python3 -B scripts/qualify/lexical/verify.py "$d/results.jsonl" > "$d/current.json"
+          diff -u "$d/frozen.json" "$d/current.json"
+          target/release/examples/lexical_qualification public "$d/public.db" > "$d/public.json"
+          cmp scripts/qualify/lexical/public.json "$d/public.json"
       - name: Clean command line lifecycle
         run: bash scripts/smoke.sh target/release/qlm

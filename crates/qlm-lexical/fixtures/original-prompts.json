@@ -1,0 +1,24 @@
+{
+  "docs": [
+    "Ada Ada had 11 red apples.\r\nAda had tea.",
+    "Ada had tea. Ada had 🫖 tea.",
+    "Ada had 11 red apples.\tMia had milk.",
+    "The dax was here. The dax was there.",
+    "Mia had tea. Ada had tea.",
+    "Ada had milk. Mia had 11 red apples.",
+    "Mia had 11 red apples. Ada had tea.",
+    "The dax was here.\nAda had milk.",
+    "Ada had 11 red apples. Ada had tea.",
+    "Mia had tea.\r\nThe dax was there."
+  ],
+  "prompts": [
+    "Ada",
+    "Mia had",
+    "The dax was",
+    "New\u0000猫\tAda had",
+    "Zoé 🫖 11",
+    "Ada Ada had 11 red",
+    "",
+    "Ada had\r\nThe dax"
+  ]
+}

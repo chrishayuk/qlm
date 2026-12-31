@@ -28,7 +28,7 @@ def run():
     # HTTP with an ephemeral port is exercised by python/tests/conformance.py.
     if '"$q" serve "$db" --port 7171 ' not in serve:
         raise ValueError("review server launch command")
-    script = "\n".join(["set -euo pipefail", *blocks("README.md"),
+    script = "\n".join(["set -euo pipefail", *blocks("README.md"), *blocks("docs/tokenization.md"),
                         *blocks("docs/inspection.md"), *blocks("docs/cli.md"),
                         *blocks("docs/telemetry.md"), rpc, 'printf "%s\\n" "$db"'])
     lines = subprocess.check_output(["bash", "-c", script], timeout=180, text=True).splitlines()
@@ -51,7 +51,7 @@ def run():
     subprocess.run(["cargo", "run", "--locked", "--release", "-p", "qlm-api",
                     "--example", "quickstart", "--", db], check=True, timeout=180)
     subprocess.run([".venv/bin/python", "python/examples/observe.py"], check=True, timeout=60)
-    print("Checked links, README, inspection, CLI, telemetry, RPC, Rust, Python, investigation and catalogue examples")
+    print("Checked links, README, tokenization, inspection, CLI, telemetry, RPC, Rust, Python, investigation and catalogue examples")
 
 if __name__ == "__main__":
     run()

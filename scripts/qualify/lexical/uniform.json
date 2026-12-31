@@ -1,0 +1,11 @@
+{
+  "bytes": 304999,
+  "events_by_support": {
+    "64": 755,
+    "180": 304644
+  },
+  "legal_bpb": 7.497985549717401,
+  "raw_without_framing_bpb": 8,
+  "stops": 400,
+  "unconstrained_with_stop_bpb": 8.01612376335418
+}

@@ -1,0 +1,43 @@
+# qlm-lexical
+
+Standalone extraction of the compact observation, qualification and probability code from the QLM lexical experiments. The original Foundation model, its pins and its generation rules remain separate. This crate exposes Rust research interfaces. Runtime integration belongs to Foundation.
+
+## Independent qualification
+
+Start with the [benchmarks and reproduction guide](BENCHMARKS.md), the [public conformance fixtures](fixtures/README.md) and the [statistical protocol and results](STATISTICS.md). The current filter admits spans on independent noise. `Evidence.passes_screen` records that local result. `Evidence.contributes` also requires the absence of a withdrawal. Neither establishes that the span will improve new predictions. Promotion remains blocked pending independent review.
+
+## What survives a restart
+
+A single Knotrail repository holds branch `lexical`. Its four roots are ordered observations, definition, qualification and authority. Every history packs length-prefixed UTF-8 on ordered pages of up to 60,000 bytes. A two-byte little-endian length precedes each story. A new page begins only if the next story would overflow the current page. An empty string is a story. NUL, CRLF, literal markers, exact Unicode spelling and repeated observations survive. A byte interval is half-open. Its occurrence includes revision and story ordinal. Equal contents have equal content identities even at distinct addresses. Individual bytes, words and spans do not need separate graph nodes.
+
+The compact ledger contains ordered byte keys, support, checks, floating point gain and the qualification decision. Each block depends on the definition, and qualification depends on observations, definition and the ordered blocks. The authority record holds at most one excluded key. It can be restored only by that key. Withdrawing a span affects its contribution at execution. It leaves the measured gain and the training history intact. Restore before appending.
+
+`Model::open` uses Learn's exact revision replay on a verified Core store, checks graph relationships and reconstructs the complete ledger before accepting its disposable indexes. On append, obsolete declarations and their outgoing uses are removed from the new revision, including retired evidence blocks. Reopen checks that the entire revision matches the nodes and uses reachable from authority. Valid parent pins remain readable. Earlier experimental revisions containing unreachable declarations fail closed and require a fresh build from the original ordered observations. This is logical revision cleanup. It does not reclaim historical bytes from the repository. Writers must present the current head. Append replays the entire expanded observation sequence and requalifies against the updated split. The definition pins pages-v3 and the pure Rust libm 0.2.16 log2 implementation with default features disabled. Acquisition, witness audits and scoring use that arithmetic. Ledger equality is bitwise. A mismatch refuses reopen. Earlier research formats need their archived worker.
+
+## Supplied structure and acquired evidence
+
+ASCII whitespace defines the word view. The partial word and up to three preceding whole words provide historical addresses within the line, with a 128-byte historical lookup bound. Repetition in the supplied prefix can contribute a local vote. Word and byte-span computation coexist.
+
+The first floor(0.8 × stories) observations propose overlapping byte suffixes of lengths 1 through 16 occurring at least four times. Each suffix competes with the shorter suffix estimates on the remaining stories. Two or more checks and more than one bit of cumulative gain allow a key to contribute. Deployment counts use the whole training population. No evaluation suffix is an input to the predictor.
+
+`Model::audit` independently rebuilds one key's ordered held-out occurrence pairs from the observations. It calls Learn's `qualify_scores` on centred log ratios to preserve the original arithmetic. It refuses if support, checked count or gain disagrees. An empty comparison is absent. A caller limit below the witness count or above 65,536 refuses the audit. This explicit audit scans the observations. It runs outside the fast acquisition path.
+
+## Probability and expression
+
+`predict` returns 256 bytes and one end-of-story event. It averages the historical plus local estimate with the contributing span estimate, floors legal outcomes by adding 1e-8 and normalises. Partial scalars permit only valid continuations. Every complete scalar boundary supports stopping. `score` sums negative base-two logarithms over every original byte and one stop. An empty story has stop cost and no bits-per-byte denominator.
+
+`generate` returns only new text, greedy or reproducibly sampled. A byte limit discards any incomplete scalar without claiming a natural stop. `proposals` collects completed next forms from six greedy sources and up to five joint first-byte branches within 128 generated bytes. A path extending the prompt's last word is excluded. Equal spellings share a single conditional probability after one supplied space and a non-whitespace start, summing all whitespace endings and the stop. The shortlist is partial, sorted by spelling and never renormalised. An empty shortlist is possible even though full-text support is open. Source tags record proposing mechanisms. Prompt intervals are matching occurrences, not claims about which occurrence caused a vote. No five-gram, learned ranking, conditional selector, relational transfer or learned segmentation is included.
+
+## Limits and checks
+
+Use 1 to 100,000 observations, each at most 8,192 bytes, with at most 160 million bytes including one separator per story, 24 million words and 40 million trie nodes. Scoring and prediction prefixes are capped at 16,384 bytes. Proposal prompts reserve 128 bytes for replayable spelling lookahead, leaving 16,256 bytes. Generation is capped at 8,192 bytes and the combined prompt and budget at 16,384. The `_with` APIs take a cooperative cancellation predicate. Sorting, a single prediction, Core operations and publication are indivisible. The initial repository is created after the final cancellation check. Publication uses the Core branch head check.
+
+A caller recovering from an interrupted edit can use `Model::open_head`. It verifies the observed revision before returning a model. Check its pin and withdrawn key before restoring. Another writer can still advance the head, in which case a stale edit fails. Core loads repository history before lexical limits apply. Use trusted, bounded repositories. Total history memory has no independent per-open cap.
+
+Run from the workspace root.
+
+```bash
+cargo test --release --locked -p qlm-lexical
+```
+
+The independent oracle was recorded by `lexical_conformance_reference` at QLM research commit `a498dc74`. It checks 91 ordered 257-way rows, 36 spelling probabilities and their source masks on synthetic prompts. The ledger digest was recorded separately after pinning libm. Tests also cross page boundaries, exercise stale and malformed revisions, withdraw and restore a contributing key, and replay all fixture screening decisions. The paging test is synthetic. These checks measure implementation agreement and do not establish natural-language quality or production readiness.

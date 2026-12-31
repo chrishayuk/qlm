@@ -14,6 +14,8 @@ struct WorkbenchSidebar: View {
                 Image(systemName:"circle.hexagongrid.fill").foregroundStyle(.teal).font(.title)
                 Text("QLM").font(.title2.bold())
                 Spacer()
+                SettingsLink { Image(systemName:"gearshape") }
+                    .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
                 Button { lab.activate(Conversation()) } label: { Image(systemName:"square.and.pencil") }
                     .keyboardShortcut("n").help("New chat").accessibilityLabel("New chat").disabled(lab.temporary)
             }.padding(.bottom,10)
@@ -23,6 +25,9 @@ struct WorkbenchSidebar: View {
                 lab.page = .models
             } label: { Label("Laboratory",systemImage:"flask").frame(maxWidth:.infinity,alignment:.leading).padding(7) }
                 .buttonStyle(.plain).font(.headline)
+            #if FOUNDATION2
+            destination(.tokenization).padding(.leading,14)
+            #endif
             ForEach([Workspace.models,.training,.evaluation,.curves,.learning,.graph,.notebook,.history]) { page in
                 destination(page).padding(.leading,14)
             }

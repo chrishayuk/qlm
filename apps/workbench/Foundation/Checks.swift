@@ -6,6 +6,18 @@ import Foundation
         let root = URL(fileURLWithPath:args[2]), data = URL(fileURLWithPath:args[3])
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let client = WorkbenchCLI(cli:URL(fileURLWithPath:args[1]),root:root)
+        #if FOUNDATION2
+        let lexical = try await client.tokenize(text:"Café\tCafé\n茶 🐦", word:"flibberwock", stories:100, key:"un")
+        precondition(lexical.words.map(\.start) == [0,6,12,16] && lexical.words.map(\.end) == [5,11,15,20])
+        precondition(lexical.words[0].identity == lexical.words[1].identity)
+        precondition(lexical.intervention.status == "restored" && lexical.intervention.before != lexical.intervention.withdrawn)
+        let early = try await client.tokenize(text:"unhappiness", word:"bird", stories:1, key:"un")
+        precondition(early.intervention.status == "unavailable" && early.spans.isEmpty)
+        let overlap = try await client.tokenize(text:"unhappiness", word:"🐦", stories:100, key:"un")
+        precondition(overlap.spans.contains { $0.form=="un" && $0.evidence.contributes })
+        precondition(overlap.spans.contains { $0.form=="unhappiness" && !$0.evidence.contributes })
+        print("qlm-lexical tokenization PASS",lexical.pin)
+        #endif
         let a = try await client.fit(data.appendingPathComponent("lesson.txt"))
         let b = try await client.fit(data.appendingPathComponent("append.txt"),parent:a)
         let original = try await client.open(a.url,pin:a.id)

@@ -5,7 +5,8 @@ import sys
 
 def errors(data):
     allowed = {
-        "qlm-foundation": {"knotrail", "knotrail-learn"},
+        "qlm-lexical": {"knotrail", "knotrail-learn"},
+        "qlm-foundation": {"qlm-lexical", "knotrail", "knotrail-learn"},
         "qlm-api": {"qlm-foundation"},
         "qlm-cli": {"qlm-api", "qlm-server"},
         "qlm-server": {"qlm-api"},
@@ -23,5 +24,12 @@ def errors(data):
 if __name__ == "__main__":
     data = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]))
     problems = list(errors(data))
+    for enabled in (False, True):
+        flags = ["--features", "foundation2"] if enabled else []
+        tree = subprocess.check_output(
+            ["cargo", "tree", "--locked", "-p", "qlm-api", "-e", "normal",
+             "--prefix", "none", *flags], text=True)
+        if any(line.startswith("qlm-lexical ") for line in tree.splitlines()) != enabled:
+            problems.append("qlm-lexical must be reachable only with the foundation2 opt-in")
     if problems:
         sys.exit("\n".join(problems))

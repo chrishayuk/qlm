@@ -6,6 +6,10 @@ See the [Wave 2 review](workbench-wave2.md) for the nine current protocols, data
 
 See the [Wave 1 review](workbench-wave1.md) for Learning Inspector, scale comparisons, benchmark coverage and signed application checks. The three embedded suites ship in this checkout.
 
+## Appearance
+
+Click the gear beside **QLM** or press **⌘,** to open Settings. **System** follows macOS, including automatic changes. Choose **Light** or **Dark** to override it just for Workbench. The app remembers your choice across launches.
+
 ## Build and open on macOS
 
 Use a Mac with Xcode command-line tools, a Swift compiler supporting macOS 14 or later, stable Rust and Python 3 for the example checks. From a combined checkout containing Foundation, Runtime, the Workbench sources and `examples/data`, run
@@ -20,6 +24,19 @@ perl -e 'alarm 240; exec @ARGV' python3 -B apps/workbench/notebooks/check.py
 The builder prints the path to **QLM Workbench.app** in a new directory under `target`. Open that app in Finder. Keep the neighbouring `Models` directory beside the app if you move it. The builder creates a synthetic 100-story example. The screenshots below use a separate TinyStories checkpoint. To use your own current checkpoint, choose **Models → Open model**. Keep any companion files supplied by Runtime together. This build is signed locally for review. There is no installer or automatic update.
 
 The app remembers approved file locations and pins, chats, saved observations and evaluation reports under `~/Library/Application Support/QLM Workbench Foundation`. The most recent 64 library entries are checked on startup. Exported transcripts can contain prompts and complete probability rows. Keep them private. Reopening a missing or incompatible pin requires the same model and a compatible worker.
+
+## Tokenization lab
+
+Build the opt-in macOS app with `QLM_FOUNDATION2=1 bash apps/workbench/build-foundation.sh`. If you have set `QLM_NATIVE_CLI`, supply a worker built with `--features foundation2` or unset the variable before building. Use the new app path printed by the builder.
+
+Choose **Laboratory → Tokenization**. Each lesson runs its example when you select it. Start at 100 stories. The model learns from ten repeating lines. Your edits probe a temporary revision and leave the chat model untouched. Choose **Run demo** after editing or **Reset example** to return to the starting text.
+
+1. **Words & bytes**. Why does Café take five bytes? The letter é uses two. Compare the two copies, then change just one é to e. Watch the spelling IDs and byte offsets.
+2. **Overlap**. Find `un` and `nh` in `unhappiness`. They share an n. Click a piece to see which next bytes become more or less likely when it loses its vote. Check that restoration reverses the change. Switch from 100 stories to one and run again. There is too little evidence to keep a span.
+3. **Prediction**. Try “In the garden the little” without a final space. The bars show which proposed words are most probable. Several sources can propose one word. Replace “little” with “happy” and compare.
+4. **New words**. Try `flibberwock`, then `happy`. The model sees the chosen word twice in a separate prompt. Can it spell the word? Did it propose it? Did it actually write it? In the 100-story lesson the first experiment ends with “happy bird.”
+
+The [CLI tour](tokenization.md) saves persistent revisions for replay. Workbench removes its temporary repository after each demonstration. The [qualification report](lexical-qualification.md) explains why even random examples can produce retained spans.
 
 ## Complete text or chat
 

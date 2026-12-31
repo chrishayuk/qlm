@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/qlm-foundation", "crates/qlm-api", "crates/qlm-cli", "crates/qlm-server", "crates/qlm-python"]
+members = ["crates/qlm-lexical", "crates/qlm-foundation", "crates/qlm-api", "crates/qlm-cli", "crates/qlm-server", "crates/qlm-python"]
 
 [workspace.package]
 version = "0.2.3"
