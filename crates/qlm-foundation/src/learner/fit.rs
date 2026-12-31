@@ -1,19 +1,22 @@
 use super::{visit, Count, Prepared, Program, Result, Use, Work, OPS};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
-pub(super) struct Allocation {
+pub(crate) struct Allocation {
     pub bg: f64,
     pub pool: bool,
     pub local: bool,
     pub weight: f64,
 }
-pub(super) const RAW: Allocation = Allocation {
+pub(crate) const RAW: Allocation = Allocation {
     bg: 0.,
     pool: false,
     local: true,
     weight: 0.5,
 };
 const WEIGHTS: [f64; 9] = [0.0625, 0.25, 0.5, 0.75, 0.9375, -0.25, -0.5, -1., -2.];
+pub(super) fn valid_weight(w: f64) -> bool {
+    WEIGHTS.contains(&w)
+}
 fn alpha(n: usize, d: usize, w: f64) -> f64 {
     if n == 0 {
         0.
@@ -48,22 +51,28 @@ pub(super) fn row(prior: &[f64], counts: &(Count, Count), a: Allocation) -> Vec<
     mix(&bg, &merged(counts, a.local), a.weight)
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct Rule {
+pub(crate) struct Rule {
     pub prog: Program,
     pub weight: f64,
     pub gain: f64,
     pub check: f64,
+    // The public receipt records qualification. The resolved graph additionally
+    // gates execution on promotion, standing and dependency availability.
     pub active: bool,
+    #[serde(skip)]
+    pub executable: bool,
     pub candidates: usize,
     pub offers: Vec<(Use, f64, f64)>,
     pub first_gain: f64,
     pub scans: u64,
 }
 #[derive(Serialize, Deserialize)]
-pub(super) struct Policy {
+pub(crate) struct Policy {
     pub first: Use,
     pub allocation: Allocation,
     pub proposed: Allocation,
+    #[serde(skip)]
+    pub accepted: bool,
     pub gain: f64,
     pub check: f64,
     pub rules: Vec<Rule>,
@@ -129,19 +138,19 @@ fn allocate(
         .unwrap();
     Ok((a, g[0], g[1], cases))
 }
+pub(crate) fn extensions(parent: &[Use]) -> impl Iterator<Item = Use> + '_ {
+    (1..=3)
+        .filter(|lag| !parent.iter().any(|d| d.lag == *lag))
+        .flat_map(|lag| OPS.map(|op| Use { lag, op }))
+}
 fn proposals(parent: &Program) -> Vec<Program> {
-    let mut all = vec![];
-    for lag in 1..=3 {
-        if parent.iter().any(|r| r.lag == lag) {
-            continue;
-        }
-        for op in OPS {
+    extensions(parent)
+        .map(|u| {
             let mut v = parent.clone();
-            v.push(Use { lag, op });
-            all.push(v);
-        }
-    }
-    all
+            v.push(u);
+            v
+        })
+        .collect()
 }
 pub(super) fn search(
     p: &Prepared,
@@ -210,6 +219,7 @@ pub(super) fn search(
         gain,
         check,
         active: gain > 12. && check > 0.,
+        executable: false,
         candidates,
         first_gain: totals[0]
             .iter()
@@ -227,14 +237,12 @@ pub(super) fn learn(
 ) -> Result<Policy> {
     let first = Use { lag: 1, op };
     let (proposed, gain, check, cases) = allocate(p, docs, first, work, stop)?;
-    let allocation = if gain > 12. && check > 0. {
-        proposed
-    } else {
-        RAW
-    };
+    let accepted = gain > 12. && check > 0.;
+    let allocation = if accepted { proposed } else { RAW };
     let mut policy = Policy {
         first,
         allocation,
+        accepted,
         proposed,
         gain,
         check,

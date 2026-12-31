@@ -8,7 +8,7 @@ The current scientific implementation accepts 100 through 10,000 stories in bloc
 
 Keep the JSON result of each successful `fit` and `append` alongside the model. Starting in 0.2.3, `result.training` records the Foundation package version and the first-address rule, `prefix-frequency-v1`. The same result contains the revision pin and input digest. An append names its parent and requalifies the first address on the retained opening stories. Keep the whole chain of receipts.
 
-The [qualification rule](learning.md) changed from comparing with uniform guessing in 0.2.2 to comparing with observed word frequencies. The inference contract remains `qlm-foundation/2`. On reopen, `info.version` identifies the reader. A database alone does not certify which version trained it. Match its pin to the training receipt before attributing a rule to it.
+The [qualification rule](learning.md) changed from comparing with uniform guessing in 0.2.2 to comparing with observed word frequencies. The inference contract remains `qlm-foundation/2`. On reopen, `info.version` identifies the reader. In [format 2](model.md), the pinned graph records the first-address rule, trainer version and partition boundaries. Match the pin to the receipt for the input digest and external run history. A commit identifies content without certifying who trained it.
 
 ## TinyStories
 

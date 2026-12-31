@@ -49,7 +49,7 @@ fn dependencies(g: &Graph, id: Id) -> Result<Vec<Id>> {
         .collect())
 }
 fn history(g: &Graph, l: &Limits) -> Result<Vec<String>> {
-    if body(g, 1, "Foundation")? != b"1" {
+    if body(g, 1, "Foundation")? != b"2" {
         return Err("unsupported model".into());
     }
     let ids = dependencies(g, 1)?;
@@ -82,62 +82,9 @@ fn repo(path: &Path) -> Result<(Repository, Store<'static>, Pin)> {
     let store = r.load(Verify::Now).map_err(err)?;
     Ok((r, store, tip))
 }
-fn resolve(g: &Graph) -> Result<(Vec<u8>, bool)> {
-    let data = body(g, 2, "Acquisition")?;
-    if dependencies(g, 2)? != [1] {
-        return Err("missing observations".into());
-    }
-    // Executable programs live only on definition nodes. Rebuild their ordered
-    // arguments using the actual graph dependencies, with separate qualifications.
-    let mut evidence: Value = serde_json::from_slice(data).map_err(err)?;
-    let count = evidence[1]["rules"]
-        .as_array()
-        .ok_or("missing rules")?
-        .len();
-    if !(1..=2).contains(&count) || !evidence[1].is_object() {
-        return Err("invalid rule count".into());
-    }
-    let mut program = vec![];
-    for i in 0..=count {
-        let id = 101 + i as u64;
-        let links = if i == 0 { vec![2] } else { vec![2, id - 1] };
-        if dependencies(g, id)? != links || dependencies(g, id + 100)? != [id, 2] {
-            return Err("broken program dependencies".into());
-        }
-        let [lag, op] = body(g, id, "Definition")? else {
-            return Err("invalid definition".into());
-        };
-        let active = match body(g, id + 100, "Qualification")? {
-            [1] => true,
-            [0] => false,
-            _ => return Err("invalid qualification".into()),
-        };
-        let operand = json!({"lag":lag,"op":op});
-        program.push(operand.clone());
-        if i == 0 {
-            if !active {
-                return Err("unqualified first operand".into());
-            }
-            evidence[1]["first"] = operand;
-        } else {
-            let r = evidence[1]["rules"][i - 1]
-                .as_object_mut()
-                .ok_or("invalid rule")?;
-            r.insert("prog".into(), json!(program));
-            r.insert("active".into(), json!(active));
-        }
-    }
-    let data = serde_json::to_vec(&evidence).map_err(err)?;
-    learner::sequence(&data)?;
-    if dependencies(g, 3)? != [102, 202] {
-        return Err("missing dependency".into());
-    }
-    match body(g, 3, "Standing")? {
-        [1] => Ok((data, true)),
-        [0] => Ok((data, false)),
-        _ => Err("invalid standing".into()),
-    }
-}
+mod authority;
+mod retention;
+use authority::*;
 impl Model {
     /// Current repository footprint, shared by all pins. No estimate of bytes
     /// exclusive to a revision, file-system allocation or transient journals.
@@ -171,7 +118,7 @@ impl Model {
         let docs = history(&graph, limits)?;
         let tokens = validate(&docs, limits, true)?;
         let (data, enabled) = resolve(&graph)?;
-        let engine = learner::Engine::new(&docs, &data, enabled)?;
+        let engine = learner::Engine::new(&docs, data, enabled)?;
         Ok(Self {
             path: path.into(),
             revision,
@@ -191,7 +138,7 @@ impl Model {
         if path.exists() {
             return Err("destination exists".into());
         }
-        publish(path, None, docs, true, limits, stop, emit)
+        publish(path, None, docs, limits, stop, emit)
     }
     pub fn append(
         &mut self,
@@ -210,15 +157,7 @@ impl Model {
         }
         let mut docs = history(&Graph::open(&store, tip).map_err(err)?, limits)?;
         docs.extend_from_slice(extra);
-        *self = publish(
-            &self.path,
-            Some((tip, self.n)),
-            &docs,
-            self.enabled,
-            limits,
-            stop,
-            emit,
-        )?;
+        *self = publish(&self.path, Some((tip, self.n)), &docs, limits, stop, emit)?;
         Ok(self.info())
     }
     pub fn set_authority(
@@ -228,39 +167,24 @@ impl Model {
         stop: &dyn Fn() -> bool,
     ) -> Result<Report> {
         check(stop)?;
-        if enabled == self.enabled {
-            return Err("unchanged authority".into());
-        }
-        if self.n > limits.max_stories || self.tokens > limits.max_tokens {
-            return Err("budget exceeded".into());
-        }
-        let (mut r, store, tip) = repo(&self.path)?;
-        if tip != self.revision {
-            return Err("stale parent".into());
-        }
-        let mut e = vec![];
-        put(&mut e, 3, "Standing", &[enabled as u8], &[102, 202])?;
-        let c = commit(&store, &[tip], &e).map_err(err)?;
-        check(stop)?;
-        let id = r.publish(BRANCH, &c, &[]).map_err(err)?;
-        // Close the writer before the independent pinned reopen.
-        drop(r);
-        *self = Self::open(&self.path, Some(&hex(id)), limits)?;
-        Ok(self.info())
+        let (_, store, _) = repo(&self.path)?;
+        let graph = Graph::open(&store, self.revision).map_err(err)?;
+        let joint = dependencies(&graph, PLAN)?[1];
+        let standing = dependencies(&graph, joint)?[3];
+        self.revise(standing, Decision::Flag(enabled), limits, stop)
     }
 }
 fn publish(
     path: &Path,
     parent: Option<(Pin, usize)>,
     docs: &[String],
-    enabled: bool,
     l: &Limits,
     stop: &dyn Fn() -> bool,
     emit: &dyn Fn(Event),
 ) -> Result<Model> {
     check(stop)?;
     validate(docs, l, true)?;
-    let payload = learner::acquire(docs, stop, emit)?;
+    let (choice, policy) = learner::acquire(docs, stop, emit)?;
     let mut edits = vec![];
     let ids = (1000..1000 + docs.len() as u64 / 20).collect::<Vec<_>>();
     for (i, group) in docs
@@ -276,37 +200,14 @@ fn publish(
             &[],
         )?;
     }
-    put(&mut edits, 1, "Foundation", b"1", &ids)?;
-    let mut evidence: Value = serde_json::from_slice(&payload).map_err(err)?;
-    evidence[1]
-        .as_object_mut()
-        .ok_or("missing fit")?
-        .remove("first");
-    for r in evidence[1]["rules"].as_array_mut().ok_or("missing rules")? {
-        let fields = r.as_object_mut().ok_or("missing fit")?;
-        fields.remove("prog");
-        fields.remove("active");
+    put(&mut edits, 1, "Foundation", b"2", &ids)?;
+    let mut previous = None;
+    if let Some((pin, _)) = parent {
+        let (_, ss, _) = repo(path)?;
+        let g = Graph::open(&ss, pin).map_err(err)?;
+        previous = Some(retention::prior_nodes(&g)?);
     }
-    put(
-        &mut edits,
-        2,
-        "Acquisition",
-        &serde_json::to_vec(&evidence).map_err(err)?,
-        &[1],
-    )?;
-    for (i, (lag, op, active)) in learner::sequence(&payload)?.into_iter().enumerate() {
-        let id = 101 + i as u64;
-        let links = if i == 0 { vec![2] } else { vec![2, id - 1] };
-        put(&mut edits, id, "Definition", &[lag, op], &links)?;
-        put(
-            &mut edits,
-            id + 100,
-            "Qualification",
-            &[active as u8],
-            &[id, 2],
-        )?;
-    }
-    put(&mut edits, 3, "Standing", &[enabled as u8], &[102, 202])?;
+    write_plan(&mut edits, &choice, &policy, docs.len(), previous)?;
     emit(json!({"stage":"publish","stories":docs.len()}));
     check(stop)?;
     let mut r = if parent.is_some() {
@@ -326,3 +227,7 @@ fn publish(
     drop(r);
     Model::open(path, Some(&hex(id)), l)
 }
+mod intervention;
+pub use intervention::Decision;
+mod occurrence;
+pub use occurrence::Occurrence;
