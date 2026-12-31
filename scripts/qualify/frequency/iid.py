@@ -1,8 +1,8 @@
 """Synthetic frequency controls for a public CLI. Write into a fresh scratch directory."""
 
+import argparse
 from pathlib import Path
 import random
-import sys
 import json
 import subprocess
 import concurrent.futures
@@ -21,7 +21,7 @@ def dataset(key):
 
 def check(key):
     path = directory / ("-".join(map(str, key)))
-    path.write_text(dataset(key))
+    path.write_bytes(dataset(key).encode("ascii"))
     res = subprocess.run(
         [
             exe,
@@ -43,17 +43,23 @@ def check(key):
         timeout=45,
     )
     if res.returncode != 0:
-        assert "no qualified first address" in res.stderr, res.stderr[:400]
+        if "no qualified first address" not in res.stderr:
+            raise RuntimeError(f"{key}: unexpected fit failure: {res.stderr[:400]}")
         return [*key, None, 0]
     p = json.loads(res.stdout)["result"]["learner"]["policy"]
     return [*key, p["first"]["op"], sum(r["active"] for r in p["rules"])]
 
 
-exe, directory = sys.argv[1:]
-directory = Path(directory)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("exe")
+parser.add_argument("directory", type=Path)
+parser.add_argument("--seeds", type=int, choices=(8, 64), default=8,
+                    help="number of seeds per population starting at 11800 (default 8)")
+args = parser.parse_args()
+exe, directory = args.exe, args.directory
 directory.mkdir()
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
     for result in pool.map(
-        check, [(k, s) for k in ["flat", "zipf", "runs"] for s in range(8)]
+        check, [(k, s) for k in ["flat", "zipf", "runs"] for s in range(args.seeds)]
     ):
         print(*result, flush=True)

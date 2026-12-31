@@ -37,7 +37,18 @@ Story scores are summed in canonical order for each metric. Reordering independe
 
 ## First-address controls
 
-Run `python3 scripts/qualify/frequency/iid.py target/release/qlm "$(mktemp -d)/controls"` after building the CLI. Each row gives the corpus, seed index, admitted operation (or `None` for a refusal) and number of active extensions. Across eight seeds each, the frequency rule refused all independent Zipf and flat samples. It accepted all eight structured controls made by sorting the same Zipf draws within each story. This tests sensitivity to order at fixed counts. The trials do not establish a general false acceptance rate.
+The Rust regression uses eight seeds per population with its own generator. The public CLI check defaults to eight Python seeds. The expanded check used those same eight plus 56 more, for **64 seeds per population**. The [192 recorded rows](../scripts/qualify/frequency/expected-64.txt) combine the two runs on `7057b58f` in population and seed order. Reproduce them from the repository root with Python 3.12 and the release CLI.
+
+```bash
+cargo build --release --locked -p qlm-cli
+out=$(mktemp -d)
+python3 scripts/qualify/frequency/iid.py target/release/qlm "$out/controls" --seeds 64 > "$out/actual.txt"
+diff -u scripts/qualify/frequency/expected-64.txt "$out/actual.txt"
+```
+
+Columns give the population, zero-based seed index (add 11800 for the Python seed), first operation (`None` for a refused fit) and active extension count. Each fit uses 100 stories of 64 tokens from 16 forms. The first address uses the opening 80 stories. The learner admitted **0/64** flat and **0/64** Zipf independent draws, and **64/64** structured controls (`runs`). Every structured control selected operation 1. Only 52 qualified an extension.
+
+The same seed drives all three populations. Each structured control sorts its corresponding Zipf sample within each story, preserving counts. These paired controls test sensitivity to order. They do not establish a general false acceptance rate.
 
 ## Reproduction
 
