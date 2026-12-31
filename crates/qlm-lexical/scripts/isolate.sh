@@ -18,6 +18,6 @@ if grep -E '^(qlm-|pyo3|python|workbench)' dependencies.txt | grep -vE '^qlm-lex
 fi
 cargo test -p qlm-lexical --offline --locked
 cargo bench -p qlm-lexical --offline --locked --no-run
-for example in vocabulary tokenisation withdrawal; do
+for example in vocabulary tokenisation withdrawal capabilities; do
   cargo run --offline --locked --release -p qlm-lexical --example "$example"
 done

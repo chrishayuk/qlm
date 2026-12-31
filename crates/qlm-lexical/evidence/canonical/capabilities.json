@@ -1,0 +1,73 @@
+{
+  "acquired_identities": 8,
+  "address_probe": {
+    "fourth_word_tv": 0.0,
+    "pin": "58f06096bd018fc32018a84dc37d5f18b219c8475c466b5a54ef1305b550c705",
+    "third_word_tv": 0.4629623830402734
+  },
+  "child": "99293d9a2a4c72d638f913389c903d40591b547b38fc59801413682af716a426",
+  "pin": "e44480fcd35f0d34a6c0bdecd2d4b4069c2347a57b2639c1ac3abdb416424e66",
+  "training_story_retention": {
+    "degraded": 10,
+    "improved": 0,
+    "saved_bits": -99.85516671789263
+  },
+  "trials": [
+    {
+      "bits": 67.39339167186436,
+      "constructed_without_observation": false,
+      "form": "flibberwock",
+      "generated_after_observation": false,
+      "offered": false
+    },
+    {
+      "bits": 54.34055701347327,
+      "constructed_without_observation": false,
+      "form": "Névo",
+      "generated_after_observation": false,
+      "offered": true
+    },
+    {
+      "bits": 64.00191689646088,
+      "constructed_without_observation": false,
+      "form": "🐦猫",
+      "generated_after_observation": false,
+      "offered": true
+    },
+    {
+      "bits": 46.204735844091005,
+      "constructed_without_observation": false,
+      "form": "Zarphin",
+      "generated_after_observation": false,
+      "offered": true
+    },
+    {
+      "bits": 90.73434493005495,
+      "constructed_without_observation": false,
+      "form": "004928",
+      "generated_after_observation": false,
+      "offered": true
+    },
+    {
+      "bits": 54.496302029318535,
+      "constructed_without_observation": false,
+      "form": "Qxø",
+      "generated_after_observation": false,
+      "offered": true
+    },
+    {
+      "bits": 28.056333378741062,
+      "constructed_without_observation": false,
+      "form": "unbird",
+      "generated_after_observation": false,
+      "offered": false
+    },
+    {
+      "bits": 35.67361529232929,
+      "constructed_without_observation": false,
+      "form": "happygate",
+      "generated_after_observation": false,
+      "offered": false
+    }
+  ]
+}

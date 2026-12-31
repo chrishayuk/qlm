@@ -109,8 +109,23 @@ fn measure(m: &Model, held: &[String], cancel: &dyn Fn() -> bool) -> Fallible<Va
         "story_bits":forms,"coverage_and_hit":proposals}),
     )
 }
+fn storage(dir: &Path) -> Fallible<u64> {
+    let mut bytes = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            bytes += storage(&entry.path())?;
+        } else if entry.file_type()?.is_file() {
+            bytes += entry.metadata()?.len();
+        } else {
+            return Err("unexpected repository entry".into());
+        }
+    }
+    Ok(bytes)
+}
 fn phase(op: &str, dir: &Path, n: usize, external: &[String]) -> Fallible<Value> {
-    let db = dir.join("graph.db");
+    let repo = dir.join("repository");
+    let db = repo.join("graph.db");
     let start = Instant::now();
     let cancel = || start.elapsed() > Duration::from_secs(600);
     if ![100, 1000, 10000, 100000].contains(&n) {
@@ -118,12 +133,13 @@ fn phase(op: &str, dir: &Path, n: usize, external: &[String]) -> Fallible<Value>
     }
     if op == "fit" {
         let (panel, sha) = load(n, external)?;
+        fs::create_dir(&repo)?;
         let bytes: usize = panel.train.iter().map(String::len).sum();
         let t = Instant::now();
         let pin = Model::build_with(&db, &panel.train, &cancel)?;
         let ns = t.elapsed().as_nanos();
         fs::write(dir.join("pin"), &pin)?;
-        let persisted = db.metadata()?.len();
+        let persisted = storage(&repo)?;
         Ok(
             json!({"pin":pin,"n":n,"bytes":bytes,"sha256":sha,"panel":if external.is_empty(){"synthetic-v1"}else{"external"},"fit_ns":ns,"bytes_s":bytes as f64*1e9/ns as f64,"persisted_bytes":persisted,"bytes_per_story":persisted as f64/n as f64}),
         )
@@ -152,17 +168,51 @@ fn phase(op: &str, dir: &Path, n: usize, external: &[String]) -> Fallible<Value>
                     .flat_map(|s| s.split_ascii_whitespace())
                     .collect::<HashSet<_>>()
                     .len();
+                let persisted = fit["persisted_bytes"]
+                    .as_u64()
+                    .ok_or("storage measurement")?;
                 let quality = measure(&m, &panel.held, &cancel)?;
                 Ok(
                     json!({"pin":pin,"held_sha256":hash(&serde_json::to_vec(&panel.held)?),"identities":unique,
-                "bytes_per_observed_word_identity":(unique>0).then(||db.metadata().unwrap().len() as f64/unique as f64),
-                "bytes_per_qualified_key":(qualified>0).then(||db.metadata().unwrap().len() as f64/qualified as f64),
+                "bytes_per_observed_word_identity":(unique>0).then(||persisted as f64/unique as f64),
+                "bytes_per_qualified_key":(qualified>0).then(||persisted as f64/qualified as f64),
                 "discover_and_publish_candidates_s":(candidates as f64)*1e9/fit["fit_ns"].as_f64().ok_or("fit duration")?,"quality":quality}),
                 )
             }
             _ => Err("unknown measurement".into()),
         }
     }
+}
+fn check_reference(row: &Value) -> Fallible<()> {
+    if row["fit"]["panel"] != "synthetic-v1" {
+        return Ok(());
+    }
+    let reference: Value =
+        serde_json::from_str(include_str!("../../evidence/canonical/ladder.json"))?;
+    let expected = reference["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["fit"]["n"] == row["fit"]["n"])
+        .ok_or("profile missing")?;
+    for field in [
+        "/fit/pin",
+        "/fit/sha256",
+        "/open/candidates",
+        "/open/qualified",
+        "/evaluate/held_sha256",
+        "/evaluate/identities",
+        "/evaluate/quality/story_bits",
+        "/evaluate/quality/bpb",
+        "/evaluate/quality/coverage_and_hit",
+        "/evaluate/quality/charged_keys",
+        "/evaluate/quality/proposals/offered",
+    ] {
+        if row.pointer(field).is_none() || row.pointer(field) != expected.pointer(field) {
+            return Err(format!("synthetic profile regression at {field}").into());
+        }
+    }
+    Ok(())
 }
 fn report(root: &Path, profiles: &[String]) -> Fallible<Value> {
     let mut rows = Vec::new();
@@ -193,6 +243,7 @@ fn report(root: &Path, profiles: &[String]) -> Fallible<Value> {
             row["vs_previous_profile"] = json!({"repairs":repairs,"losses":damage});
         }
         previous = Some(row["evaluate"].clone());
+        check_reference(&row)?;
         rows.push(row);
     }
     Ok(json!({"machine":fs::read_to_string(root.join("machine.txt"))?,"profiles":rows}))
