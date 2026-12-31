@@ -33,6 +33,18 @@ impl Model {
     ) -> Result<String> {
         qlm_lexical::Model::set_span_with(path, parent, key, enabled, cancel)
     }
+    /// Apply all withdrawals and restorations together against one parent.
+    pub fn set_spans(
+        path: &Path,
+        pin: &str,
+        changes: &[(&[u8], bool)],
+        cancel: Cancel,
+    ) -> Result<String> {
+        qlm_lexical::Model::set_spans_with(path, pin, changes, cancel)
+    }
+    pub fn withdrawals(&self) -> &[Vec<u8>] {
+        self.0.withdrawals()
+    }
     pub fn pin(&self) -> &str {
         self.0.pin()
     }
@@ -60,6 +72,7 @@ impl Model {
     pub fn spans_at(&self, story: usize, end: usize) -> Result<Vec<Evidence>> {
         self.0.spans_at(story, end)
     }
+    /// First withdrawn key. See withdrawals for the complete set.
     pub fn withdrawn(&self) -> Option<&[u8]> {
         self.0.withdrawn()
     }

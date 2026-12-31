@@ -1,5 +1,7 @@
 # Qualifying qlm-lexical independently
 
+The recorded timings and original pins below describe the earlier implementation. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the new storage costs.
+
 Run from the workspace root. Cargo needs the locked public Rust dependencies. The default suite uses only the [public fixtures](fixtures/README.md) and deterministic generators.
 
 ```bash
@@ -11,7 +13,7 @@ cargo run --release --locked -p qlm-lexical --example vocabulary
 cargo run --release --locked -p qlm-lexical --example withdrawal
 ```
 
-The tests compare every entry in 91 byte-and-stop distributions and 36 offers with source masks. They exercise malformed states, cancellation, stale writers, exact prior revisions, intervention, ledger reconstruction, page boundaries, random UTF-8 and histories of model changes. The 100-story fast profile checks exact model and data identities, per-story score bits and coverage. A change in semantics needs a separately named reference and a report of the differences. Keep the old evidence.
+The tests compare every entry in 91 byte-and-stop distributions and 36 offers with source masks. They exercise malformed states, cancellation, stale writers, exact prior revisions, intervention, native evidence replay, simultaneous edits, random UTF-8 and histories of model changes. The 100-story fast profile checks exact model and data identities, per-story score bits and coverage. A change in semantics needs a separately named reference and a report of the differences. Keep the old evidence.
 
 ## Test the dependency boundary
 

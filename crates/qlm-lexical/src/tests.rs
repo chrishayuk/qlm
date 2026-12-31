@@ -39,7 +39,7 @@ fn fixture() -> Vec<String> {
     docs
 }
 // Predictions and proposals use the independent a498dc74 oracle.
-// The evidence digest is specific to the libm revision of the ledger.
+// Storage identity changes. The independent numerical oracle remains frozen.
 #[test]
 fn standalone_conformance() -> Result<()> {
     let docs = fixture();
@@ -56,10 +56,6 @@ fn standalone_conformance() -> Result<()> {
     let temp = Scratch::new();
     let path = temp.path();
     let pin = Model::build(&path, &docs)?;
-    assert_eq!(
-        graph::digest(&graph::raw_open(&path, &pin, &|| false)?.ledger),
-        "ed4d13078b66a8edbb22fee3330124657aa9d5046287511b008cfb9bb59819ac"
-    );
     let m = Model::open(&path, &pin)?;
     let mut dist = Vec::new();
     let mut words = Vec::new();
@@ -194,7 +190,6 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     assert!(e.passes_screen && !e.contributes);
     assert!(Model::set_span(&path, &a, &span.key, false).is_err());
     assert!(Model::set_span(&path, &b, b"no", true).is_err());
-    assert!(Model::append(&path, &b, &docs).is_err());
     let c = Model::set_span(&path, &b, &span.key, true)?;
     let d = Model::append(&path, &c, &["never-seen 🐾".to_owned()])?;
     assert!(Model::append(&path, &c, &docs).is_err());
@@ -211,7 +206,7 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     Ok(())
 }
 #[test]
-fn paging_append_and_replay() -> Result<()> {
+fn story_append_and_replay() -> Result<()> {
     let t = Scratch::new();
     let path = t.path();
     let docs = vec!["".to_owned(); 1000];
@@ -427,22 +422,21 @@ fn census(path: &std::path::Path, pin: &str) -> Result<([u8; 32], usize, usize)>
     );
     let count = |label: &str| nodes.iter().filter(|n| n.record.label == label).count();
     assert_eq!(count("Raw"), 0);
-    Ok((g.state(), count("RawPage"), count("SpanEvidence")))
+    Ok((g.state(), count("Story"), count("SpanEvidence")))
 }
 
 #[test]
-fn paged_growth_preserves_closure_and_parent_revisions() -> Result<()> {
+fn native_growth_preserves_closure_and_parent_revisions() -> Result<()> {
     let temp = Scratch::new();
     let path = temp.path();
-    // 46 bytes per packed record gives exactly eight pages at 10k.
     let docs = vec!["abcdefghijklmnopqrstuv".repeat(2); 10001];
     let a = Model::build(&path, &docs[..1000])?;
     let b = Model::append(&path, &a, &docs[1000..10000])?;
     let c = Model::append(&path, &b, &docs[10000..])?;
-    for (pin, n, physical) in [(&a, 1000, 1), (&b, 10000, 8), (&c, 10001, 8)] {
-        let (_, raw, blocks) = census(&path, pin)?;
-        assert_eq!(raw, physical);
-        assert!(blocks > 0);
+    for (pin, n) in [(&a, 1000), (&b, 10000), (&c, 10001)] {
+        let (_, raw, evidence) = census(&path, pin)?;
+        assert_eq!(raw, n);
+        assert_eq!(evidence, Model::open(&path, pin)?.inventory().0);
         assert_eq!(Model::open(&path, pin)?.stories(), &docs[..n]);
     }
     let clean = temp.0.join("clean.db");
@@ -453,29 +447,73 @@ fn paged_growth_preserves_closure_and_parent_revisions() -> Result<()> {
 }
 
 #[test]
-fn shrinking_evidence_tail_is_removed_in_same_layout() -> Result<()> {
-    let temp = Scratch::new();
-    let path = temp.path();
-    let docs = fixture();
-    // Storage-only fixture. Ordinary prefix growth need not shrink the
-    // training ledger, so exercise the writer with explicit block sizes.
-    let mut parent = None;
-    let mut revisions = Vec::new();
-    for (size, blocks) in [(120001, 3), (60000, 1), (0, 0)] {
-        let ledger = vec![7; size];
-        let pin = graph::raw_save(&path, &docs, &ledger, parent.as_deref(), &|| false)?;
-        parent = Some(pin.clone());
-        revisions.push((pin, ledger, blocks));
+fn overlapping_authority_is_atomic_and_reversible() -> Result<()> {
+    let tmp = Scratch::new();
+    let path = tmp.path();
+    let docs: Vec<_> = include_str!("../fixtures/authority.txt")
+        .lines()
+        .cycle()
+        .take(100)
+        .map(str::to_owned)
+        .collect();
+    let a = Model::build(&path, &docs)?;
+    let before = Model::open(&path, &a)?;
+    let both: &[(&[u8], bool)] = &[(b"un", false), (b"n", false)];
+    let apply =
+        |pin: &str, edits: &[(&[u8], bool)]| Model::set_spans_with(&path, pin, edits, &|| false);
+    for edits in [
+        &[][..],
+        &[(b"un".as_slice(), false), (b"un", false)],
+        &[(b"un", false), (b"?", false)],
+        &[(b"n", true)],
+    ] {
+        assert!(apply(&a, edits).is_err());
     }
-    for (pin, ledger, blocks) in revisions {
-        assert_eq!(census(&path, &pin)?.2, blocks);
-        assert_eq!(graph::raw_open(&path, &pin, &|| false)?.ledger, ledger);
+    assert!(Model::set_spans_with(&path, &a, both, &|| true).is_err());
+    assert_eq!(graph::head(&path)?, a);
+    let b = apply(&a, both)?;
+    let cut = Model::open(&path, &b)?;
+    assert_eq!(cut.withdrawals(), [b"n".to_vec(), b"un".to_vec()]);
+    assert!(apply(&a, both).is_err());
+    assert!(apply(&b, both).is_err());
+    assert_ne!(before.predict(b"un")?, cut.predict(b"un")?);
+    assert_eq!(before.predict(b"u")?, cut.predict(b"u")?);
+    let c = apply(&b, &[(b"n", true)])?;
+    let n = Model::open(&path, &c)?;
+    assert_eq!(n.withdrawals(), [b"un".to_vec()]);
+    assert_ne!(n.predict(b"un")?, cut.predict(b"un")?);
+    assert_eq!(n.predict(b"n")?, before.predict(b"n")?);
+    let d = apply(&c, &[(b"un", true), (b"n", false)])?;
+    let un = Model::open(&path, &d)?;
+    assert_eq!(un.withdrawals(), [b"n".to_vec()]);
+    assert_ne!(un.predict(b"un")?, cut.predict(b"un")?);
+    assert_eq!(un.predict(b"n")?, cut.predict(b"n")?);
+    let e = apply(&d, &[(b"n", true)])?;
+    let f = apply(&e, &[both[1], both[0]])?;
+    let h = apply(&f, &[(b"n", true), (b"un", true)])?;
+    assert_eq!(census(&path, &b)?, census(&path, &f)?);
+    assert_eq!(census(&path, &a)?, census(&path, &h)?);
+    let restored = Model::open(&path, &h)?;
+    for text in docs.iter().take(10) {
+        for end in 0..=text.len() {
+            let prefix = &text.as_bytes()[..end];
+            assert_eq!(
+                restored.predict(prefix)?.map(f64::to_bits),
+                before.predict(prefix)?.map(f64::to_bits)
+            );
+        }
+    }
+    for (prior, model) in [(&a, &before), (&b, &cut), (&c, &n), (&d, &un)] {
+        assert_eq!(
+            Model::open(&path, prior)?.predict(b"un")?,
+            model.predict(b"un")?
+        );
     }
     Ok(())
 }
 
 #[test]
-fn refuses_orphan_even_with_valid_graph_and_unchanged_ledger() -> Result<()> {
+fn refuses_orphan_even_with_valid_graph_and_unchanged_evidence() -> Result<()> {
     use knotrail::ordered2::{commit, Body, Durability, Edit, Repository, Value, Verify};
     let temp = Scratch::new();
     let path = temp.path();
@@ -531,5 +569,75 @@ fn read_only_scoring_controls() -> Result<()> {
     assert!(m
         .score_controls(&["a".repeat(MAX_PREFIX_BYTES + 1)], 17, &|| false)
         .is_err());
+    Ok(())
+}
+
+#[test]
+fn withdrawals_follow_identity_through_screen_changes_and_append() -> Result<()> {
+    let d = Scratch::new();
+    let db = d.path();
+    let docs: Vec<_> = include_str!("../fixtures/authority.txt")
+        .lines()
+        .cycle()
+        .take(100)
+        .map(str::to_owned)
+        .collect();
+    let run = &|| false;
+    let a = Model::build(&db, &docs)?;
+    let b = Model::set_spans_with(&db, &a, &[(b"un", false), (b"n", false)], run)?;
+    // All former check events enter training. Neither key has a check left.
+    let filler = vec!["!".to_owned(); 25];
+    let c = Model::append(&db, &b, &filler)?;
+    let dormant = Model::open(&db, &c)?;
+    assert!(!dormant.evidence(b"un").unwrap().passes_screen);
+    assert_eq!(dormant.withdrawals(), [b"n".to_vec(), b"un".to_vec()]);
+    let d = Model::set_span(&db, &c, b"n", true)?;
+    assert!(!Model::open(&db, &d)?.evidence(b"n").unwrap().contributes);
+    let e = Model::append(&db, &d, &docs)?;
+    let back = Model::open(&db, &e)?;
+    let un = back.evidence(b"un").unwrap();
+    assert!(un.passes_screen && !un.contributes);
+    assert!(back.evidence(b"n").unwrap().contributes);
+    assert_eq!(back.withdrawals(), [b"un".to_vec()]);
+    let f = Model::set_span(&db, &e, b"un", true)?;
+    let restored = Model::open(&db, &f)?;
+    let fresh = db.with_extension("fresh");
+    let clean = Model::build(&fresh, restored.stories())?;
+    assert_eq!(census(&db, &f)?, census(&fresh, &clean)?);
+    assert_ne!(back.predict(b"un")?, restored.predict(b"un")?);
+    assert_eq!(Model::open(&db, &b)?.withdrawals(), dormant.withdrawals());
+    Ok(())
+}
+
+// Test-only fingerprint of the original ordered evidence at 5d0161a4.
+// Read the new model through its public interface. Never persist or load this buffer.
+#[test]
+fn native_evidence_matches_frozen_digest() -> Result<()> {
+    let t = Scratch::new();
+    let path = t.path();
+    let pin = Model::build(&path, &fixture())?;
+    let m = Model::open(&path, &pin)?;
+    let mut keys = std::collections::BTreeMap::new();
+    for (i, d) in m.stories().iter().enumerate() {
+        for j in 1..=d.len() {
+            for e in m.spans_at(i, j)? {
+                keys.insert(e.key.clone(), e);
+            }
+        }
+    }
+    assert_eq!(keys.len(), m.inventory().0);
+    let mut receipt = vec![];
+    for e in keys.values() {
+        receipt.push(e.key.len() as u8);
+        receipt.extend(&e.key);
+        receipt.extend(e.train.to_le_bytes());
+        receipt.extend(e.checks.to_le_bytes());
+        receipt.extend(e.gain.to_le_bytes());
+        receipt.push(e.passes_screen as u8);
+    }
+    assert_eq!(
+        graph::digest(&receipt),
+        "ed4d13078b66a8edbb22fee3330124657aa9d5046287511b008cfb9bb59819ac"
+    );
     Ok(())
 }

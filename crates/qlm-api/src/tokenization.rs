@@ -165,7 +165,7 @@ mod tests {
         let mid = Model::open(path, &off, stop)?;
         assert_eq!(mid.withdrawn(), Some(b"un".as_slice()));
         assert_ne!(mid.predict(b"un")?, m.predict(b"un")?);
-        assert!(Model::append(path, &off, &held, stop).is_err());
+        assert!(Model::append(path, &pin, &held, stop).is_err());
         let change = m.compare(&mid, &held, stop)?;
         assert_eq!(change.improved + change.degraded + change.equal, 3);
         assert!(
@@ -199,7 +199,17 @@ mod tests {
         assert_eq!(after.stories()[100], text);
         assert_eq!(after.words(100)?[0].identity, view["words"][0]["identity"]);
         assert_eq!(Model::open(path, &pin, stop)?.stories(), docs);
-        drop((m, mid, after, restored));
+        let both = Model::set_spans(path, &pin3, &[(b"n", false), (b"un", false)], stop)?;
+        let extended = Model::append(path, &both, &held, stop)?;
+        let latest = Model::open(path, &extended, stop)?;
+        assert_eq!(latest.withdrawals(), &[b"n".to_vec(), b"un".to_vec()]);
+        let partial = Model::set_span(path, &extended, b"un", true, stop)?;
+        assert_eq!(
+            Model::open(path, &partial, stop)?.withdrawals(),
+            &[b"n".to_vec()]
+        );
+        assert!(after.withdrawals().is_empty());
+        drop((m, mid, after, restored, latest));
         fs::remove_dir_all(dir).unwrap();
         Ok(())
     }

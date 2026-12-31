@@ -52,7 +52,7 @@ PY
 
 On this [ten-line fixture](../examples/data/vocabulary.txt) repeated ten times, `un` has 40 fit occurrences and 10 checks. Eight check predictions improve and two get worse. The net gain is about 14.725 bits. The longer `unhappiness` is recorded but stays out of the joint predictor. The shorter prefix improved prediction on these checks. This experiment establishes no meaning for a prefix and no relationship from `happi` to `happy`.
 
-The intervention uses the **selected span itself** as the prediction prefix. It disables its contribution, reopens the graph, measures the complete distribution, restores the span and reopens again. The three revisions have different histories. The first and last distributions must match exactly. This experiment permits one disabled key at a time. Restore before appending. Withdrawal leaves the recorded evidence and `passes_screen` intact while switching `contributes` off. The CLI includes individual check witnesses for a selected key with up to 64 checks.
+The intervention uses the **selected span itself** as the prediction prefix. It disables its contribution, reopens the graph, measures the complete distribution, restores the span and reopens again. The three revisions have different histories. The first and last distributions must match exactly. This CLI lesson changes one key. The [Rust API](api.md) can withdraw several keys together and preserve them across append. Withdrawal leaves the recorded evidence and `passes_screen` intact while switching `contributes` off. The CLI includes individual check witnesses for a selected key with up to 64 checks.
 
 ### 3. Reopen a revision and invent a word
 

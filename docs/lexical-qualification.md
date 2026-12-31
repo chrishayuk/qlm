@@ -1,5 +1,7 @@
 # Lexical candidate qualification
 
+**Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
+
 **Experimental only.** The graph replay checks pass locally on Apple silicon. The current rule admits spans on every independent-letter corpus tested. Retention alone cannot establish that the learner discovered a useful dependency.
 
 ## What does a retained span authorise?
@@ -114,7 +116,7 @@ python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
 
-The [public combination fixture](../scripts/qualify/lexical/public.json) holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.82377 versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
+The [public combination fixture](../scripts/qualify/lexical/public.json) uses the native pin here. Only the pin differs from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.82377 versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
 
 ## External inputs and limits
 

@@ -1,0 +1,90 @@
+{
+  "114d864f": [
+    {
+      "append_ms": 11322,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "cb377b913f0337dd35741eccc2cd414fb26f4d51775d3fcdddc958ab596fed24",
+      "growth_bytes": 182593528,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    },
+    {
+      "append_ms": 11420,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "cb377b913f0337dd35741eccc2cd414fb26f4d51775d3fcdddc958ab596fed24",
+      "growth_bytes": 182593528,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    },
+    {
+      "append_ms": 13612,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "cb377b913f0337dd35741eccc2cd414fb26f4d51775d3fcdddc958ab596fed24",
+      "growth_bytes": 182593528,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    }
+  ],
+  "selective": [
+    {
+      "append_ms": 4220,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "e9789e871a05dac5d5b396a6e05e26fde5361232f9be180383569b5df01b2509",
+      "growth_bytes": 20284272,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    },
+    {
+      "append_ms": 4725,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "e9789e871a05dac5d5b396a6e05e26fde5361232f9be180383569b5df01b2509",
+      "growth_bytes": 20284272,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    },
+    {
+      "append_ms": 4633,
+      "before_bytes": 391819600,
+      "changed_nodes": 4526,
+      "child": "e9789e871a05dac5d5b396a6e05e26fde5361232f9be180383569b5df01b2509",
+      "growth_bytes": 20284272,
+      "inventory": [
+        294837,
+        20701
+      ],
+      "nodes": 590680,
+      "parent": "11ade881dc8368c52d0c3b04a497736e6baa2511e5c69628864ed2f7bf4d3ae2",
+      "state": "d0d0ef5a9d90df201ff916ec88b704871df5abd13607ed43190569fcaa05e6a7"
+    }
+  ]
+}
