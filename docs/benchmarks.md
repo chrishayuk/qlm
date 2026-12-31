@@ -22,7 +22,7 @@ At 100, 1,000 and 10,000 stories, 197 of 2,100 reference answers were expressibl
 
 ## Foundation validation
 
-The same learner is used for fitting, reopening, prediction and scoring. These are experimental results from the 10k graph revision `0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9`. Rust and cold CLI scoring agreed on all aggregate measures below.
+The same learner is used for fitting, reopening, prediction and scoring. These are experimental results from the 10k graph revision `f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7`. Rust and cold CLI scoring agreed on all aggregate measures below.
 
 Panel | Targets | Pooled unknown | Bits per target | Perplexity | Top 1 | Top 5
 ---|---:|---:|---:|---:|---:|---:
@@ -33,7 +33,7 @@ The first 60 training stories supply 1,592 exact forms plus one unknown bucket. 
 
 Evaluation gives each distinct unfamiliar input form one temporary identity for the duration of its story, shared across lines. Known forms reuse their training identities. Each new story starts with the same trained vocabulary and identity capacity. Exhausting the available IDs in one story still fails explicitly. This does not change the output vocabulary or unknown-word scoring.
 
-Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. Against `0a832f26`, all 30,287 position records, model pins and intervention pins reproduced exactly. The changed summation order moved aggregate perplexities by less than 4 × 10⁻¹³. The [qualification record](archive/qualification.json) uses the canonical sums.
+Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). Revised evidence changed the model and intervention pins. The [current qualification record](archive/qualification.json) includes those new pins.
 
 ## Reproduction
 

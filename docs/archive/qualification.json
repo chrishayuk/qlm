@@ -367,7 +367,7 @@
         },
         "unknown": 0
       },
-      "pin": "142668c5f4238738a0501108deeaa31a97caa21e8c11e313993f66ff62532cdb",
+      "pin": "f8ddb6183a1cd658e144134113b605f2e5c2d285ececa5defd7e675532718e8a",
       "stories": 100,
       "tokens": 14770,
       "vocabulary_pin": "5c4886afef6543d5fbd48b00f891a5b57070bd0d5d16366d32663b124a4d37b1"
@@ -739,7 +739,7 @@
         },
         "unknown": 0
       },
-      "pin": "9e34355e6bbfa51b63e499446ecbaea08db72b6aa59bc31c6e18f543b0a40af5",
+      "pin": "c81d7cd32a6eb730ca6d2fa4242301abb290bee957bfb7f275247bcef2149403",
       "stories": 1000,
       "tokens": 183801,
       "vocabulary_pin": "5c4886afef6543d5fbd48b00f891a5b57070bd0d5d16366d32663b124a4d37b1"
@@ -1111,7 +1111,7 @@
         },
         "unknown": 0
       },
-      "pin": "0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9",
+      "pin": "f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7",
       "stories": 10000,
       "tokens": 1690708,
       "vocabulary_pin": "5c4886afef6543d5fbd48b00f891a5b57070bd0d5d16366d32663b124a4d37b1"
@@ -1122,7 +1122,7 @@
       "bits": 3.7288504841885803,
       "inspected": 326244683,
       "perplexity": 13.258544331962728,
-      "pin": "0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9",
+      "pin": "f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7",
       "targets": 16261,
       "top1": 0.299366582620995,
       "top10": 0.6352622839923744,
@@ -1134,7 +1134,7 @@
       "bits": 3.6801406044576495,
       "inspected": 281654459,
       "perplexity": 12.818367253291427,
-      "pin": "0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9",
+      "pin": "f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7",
       "targets": 14026,
       "top1": 0.31013831455867674,
       "top10": 0.6527876800228147,
@@ -1144,9 +1144,9 @@
     }
   ],
   "intervention": [
-    "0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9",
-    "4225cce310bd49a98ff61d515473ca8a0885013aa5d9879301c8afafadd72f49",
-    "a96e0a5d26792e4dcece188309125523003442f5d7ad79bff8e39e233b32f85e"
+    "f0775c1b95a3410eb5c6ee0a28f9839dcdcddb190335637e3fb8cee26f1599f7",
+    "5bd88f00e6e14c72b84c886b80735723772d6ceba3d63bf21236ece9ea7a54ff",
+    "b7430fd103a1a90ba7aec1a59484df2149033e15e66db98c6ee6edc5530a51be"
   ],
   "populations": {
     "train10000": "3c0a209caa843e59e6ca51eab52bafe1966eb84668e0ffb71e5a033a66a655c8",
