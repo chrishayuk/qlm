@@ -20,7 +20,7 @@ fn measure(c: &mut Criterion) {
     let m = Model::open(&db, &pin).unwrap();
     let key = (1..=docs[0].len())
         .flat_map(|end| m.spans_at(0, end).unwrap())
-        .find(|e| e.enabled)
+        .find(|e| e.contributes)
         .expect("positive control missing")
         .key;
     let mut build = c.benchmark_group("acquisition");

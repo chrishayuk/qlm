@@ -174,8 +174,8 @@ fn phase(op: &str, dir: &Path, n: usize, external: &[String]) -> Fallible<Value>
                 let quality = measure(&m, &panel.held, &cancel)?;
                 Ok(
                     json!({"pin":pin,"held_sha256":hash(&serde_json::to_vec(&panel.held)?),"identities":unique,
-                "bytes_per_observed_word_identity":(unique>0).then(||persisted as f64/unique as f64),
-                "bytes_per_qualified_key":(qualified>0).then(||persisted as f64/qualified as f64),
+                "bytes_per_observed_word_identity":if unique == 0 { None } else { Some(persisted as f64/unique as f64) },
+                "bytes_per_qualified_key":if qualified == 0 { None } else { Some(persisted as f64/qualified as f64) },
                 "discover_and_publish_candidates_s":(candidates as f64)*1e9/fit["fit_ns"].as_f64().ok_or("fit duration")?,"quality":quality}),
                 )
             }

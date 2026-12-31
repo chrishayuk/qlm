@@ -356,7 +356,7 @@ impl Trie {
     pub(super) fn withdraw(&mut self, key: &[u8]) -> Result<()> {
         let i = self.find(key).ok_or("unknown span")?;
         if !self.nodes[i].active {
-            return Err("unqualified span".into());
+            return Err("span failed the contribution screen".into());
         }
         self.nodes[i].disabled = true;
         Ok(())
@@ -368,21 +368,21 @@ impl Trie {
             train: n.train,
             checks: n.total - n.train,
             gain: n.gain,
-            qualified: n.active,
-            enabled: n.active && !n.disabled,
+            passes_screen: n.active,
+            contributes: n.active && !n.disabled,
         })
     }
 }
 
 impl Model {
-    /// Number of recorded and qualified keys, independent of current authority.
+    /// Number of recorded keys and keys passing the screen, independent of current authority.
     pub fn inventory(&self) -> (usize, usize) {
         let nodes = &self.span.trie.nodes[1..];
         (nodes.len(), nodes.iter().filter(|n| n.active).count())
     }
 }
 
-// Diagnostic only. Permute qualification decisions within length and
+// Diagnostic only. Permute predictive flags within length and
 // floor(log2(fit support)) strata. Neither the observations nor the fitted
 // node weights change. The caller never gets a mutable execution mask.
 impl Trie {

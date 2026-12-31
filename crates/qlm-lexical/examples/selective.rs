@@ -51,8 +51,8 @@ fn main() -> Result<()> {
     for key in &changed {
         let e = after.audit(key, 65536)?.evidence;
         let was = incumbent.get_mut(*key).unwrap();
-        gains += usize::from(!was.qualified && e.qualified);
-        losses += usize::from(was.qualified && !e.qualified);
+        gains += usize::from(!was.passes_screen && e.passes_screen);
+        losses += usize::from(was.passes_screen && !e.passes_screen);
         *was = e;
     }
     let selective_us = start.elapsed().as_micros();

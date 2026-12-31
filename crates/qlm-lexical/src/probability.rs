@@ -309,7 +309,11 @@ impl Model {
             bytes: p.len(),
             bits,
             stop_bits,
-            bits_per_byte: (!p.is_empty()).then(|| bits / p.len() as f64),
+            bits_per_byte: if p.is_empty() {
+                None
+            } else {
+                Some(bits / p.len() as f64)
+            },
         })
     }
     /// Conditional word masses after one supplied space and a word start.

@@ -42,7 +42,7 @@ fn main() -> Result<()> {
         receipt.extend(m.score(s, &|| false)?.bits.to_le_bytes());
     }
     let audit = m.audit(b"un", 100, &|| false)?;
-    if !audit.evidence.enabled {
+    if !audit.evidence.contributes {
         return Err("lost span".into());
     }
     receipt.extend(audit.evidence.gain.to_le_bytes());

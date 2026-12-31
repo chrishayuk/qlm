@@ -14,7 +14,7 @@ private enum Lesson: String, CaseIterable {
     var explanation: String {
         switch self {
         case .words: "Tokenization is how a model divides text into pieces it can use. QLM keeps the original text as bytes, the numbers a computer stores. It can also look at whole words and smaller pieces at the same time."
-        case .spans: "A span is a stretch of text. In “unhappiness”, “un” and “nh” share the letter n. QLM checks whether each stretch helps predict the next byte. It can keep both."
+        case .spans: "A span is a stretch of text. In “unhappiness”, “un” and “nh” share the letter n. QLM checks whether each stretch helps predict the next byte. Both can contribute."
         case .next: "Enter the beginning of a sentence without a final space. QLM looks for familiar words, repeated text and useful spans. Several of these clues can suggest the same next word."
         case .invent: "QLM can spell unfamiliar words one byte at a time. Here it sees your word twice in a short story. Will it suggest the word, and will it actually write it?"
         }
@@ -30,7 +30,7 @@ private enum Lesson: String, CaseIterable {
     var tip: String {
         switch self {
         case .words: "Replace é with e in just one copy of Café, then run again. Compare the lengths and spelling IDs."
-        case .spans: "Try 1 story, then 100. With one story there are too few examples to keep any spans."
+        case .spans: "Try 1 story, then 100. With one story there are too few examples for spans to contribute."
         case .next: "Change “little” to “happy” and run again. Which endings still appear?"
         case .invent: "Compare your invented word with “happy”, a word in the lesson. Copying a word alone cannot show that QLM knows what it means."
         }
@@ -46,7 +46,7 @@ struct TokenizationView: View {
     @State private var key = "un"
     @State private var report: TokenizationReport?
     @State private var initial = true
-    @State private var retainedOnly = false
+    @State private var contributingOnly = false
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
@@ -89,7 +89,7 @@ struct TokenizationView: View {
         word = "flibberwock"
         text = lesson.example
         key = "un"
-        retainedOnly = false
+        contributingOnly = false
         runDemo()
     }
 
@@ -156,13 +156,13 @@ struct TokenizationView: View {
     }
 
     @ViewBuilder private func spans(_ r: TokenizationReport) -> some View {
-        let rows = r.spans.filter { !retainedOnly || $0.evidence.enabled }
+        let rows = r.spans.filter { !contributingOnly || $0.evidence.contributes }
         HStack {
-            Text("Which pieces did QLM keep?").font(.headline)
+            Text("Which pieces can affect the next byte?").font(.headline)
             Spacer()
-            Toggle("Kept only",isOn:$retainedOnly)
+            Toggle("Contributing only",isOn:$contributingOnly)
         }
-        Text("QLM first looks for pieces it saw at least four times. It keeps one when it saves more than one bit across at least two later checks. A bit saved means the next byte was easier to predict on those checks. Even random text can pass this test by chance.")
+        Text("QLM first looks for pieces it saw at least four times. A piece can contribute when it saves more than one bit across at least two later checks. A bit saved means the next byte was easier to predict on those checks. Even random text can pass this test by chance.")
         if rows.isEmpty {
             Text("No matching spans in this view. Try more training stories or show all spans.").foregroundStyle(.secondary)
         } else {
@@ -177,8 +177,8 @@ struct TokenizationView: View {
                             Spacer()
                             Text("\(s.evidence.train) seen  ·  \(s.evidence.checks) checks")
                             Text("\(s.evidence.gain, specifier:"%+.3f") bits").monospacedDigit()
-                            Text(s.evidence.enabled ? "Kept" : "Rejected").frame(width:65)
-                                .foregroundStyle(s.evidence.enabled ? Color.teal : Color.secondary)
+                            Text(s.evidence.contributes ? "Contributes" : "Recorded only").frame(width:115)
+                                .foregroundStyle(s.evidence.contributes ? Color.teal : Color.secondary)
                         }
                     }
                 }
@@ -204,7 +204,7 @@ struct TokenizationView: View {
             }
             Label("Restoring the piece brought back all 257 probabilities for this prompt.",systemImage:"checkmark.circle")
                 .foregroundStyle(.teal)
-        } else { Text("This piece didn’t qualify, so it had no vote to remove.") }
+        } else { Text("This piece has no contribution to withdraw from the joint predictor.") }
     }
 
     @ViewBuilder private func proposals(_ ps:[TokenizationReport.Invention.Proposal]) -> some View {

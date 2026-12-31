@@ -133,12 +133,12 @@ fn show(r: &Value) -> Result<()> {
             &text[i..j]
         );
     }
-    println!("Retained matches · first 20, all available in JSON");
+    println!("Contributing matches · first 20, all available in JSON");
     for s in r["spans"]
         .as_array()
         .ok_or("missing spans")?
         .iter()
-        .filter(|s| s["evidence"]["enabled"] == true)
+        .filter(|s| s["evidence"]["contributes"] == true)
         .take(20)
     {
         let e = &s["evidence"];

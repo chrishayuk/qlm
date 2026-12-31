@@ -2,7 +2,7 @@ import Foundation
 
 struct TokenizationReport: Decodable {
     struct Word: Decodable { let start, end: Int; let identity: String }
-    struct Evidence: Decodable { let train, checks: Int; let gain: Double; let enabled: Bool }
+    struct Evidence: Decodable { let train, checks: Int; let gain: Double; let contributes: Bool }
     struct Span: Decodable { let start, end: Int; let form: String; let evidence: Evidence }
     struct Score: Decodable { let bits, stop_bits: Double; let bits_per_byte: Double? }
     struct Invention: Decodable {

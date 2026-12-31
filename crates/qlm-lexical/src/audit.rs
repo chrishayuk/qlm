@@ -1,4 +1,4 @@
-//! Independent, bounded remeasurement of one qualification from ordered graph facts.
+//! Independent, bounded remeasurement of one screening result from ordered graph facts.
 //! The training hot path avoids allocating per-observation strings for every key.
 use super::*;
 
@@ -17,7 +17,7 @@ pub struct Audit {
 }
 impl Model {
     /// Recompute one suffix's incremental gain over its shorter suffixes. The
-    /// qualification population is exhaustive or the request fails visibly.
+    /// check population is exhaustive or the request fails visibly.
     /// Execution authority has no effect on this historical measurement.
     pub fn audit(&self, key: &[u8], limit: usize) -> Result<Audit> {
         self.audit_with(key, limit, &|| false)
@@ -92,7 +92,7 @@ impl Model {
         if witnesses.len() != evidence.checks as usize
             || matched.as_ref().map_or(0., |m| m.net).to_bits() != evidence.gain.to_bits()
         {
-            return Err("qualification audit mismatch".into());
+            return Err("screen audit mismatch".into());
         }
         Ok(Audit {
             evidence,

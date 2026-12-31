@@ -14,8 +14,8 @@ import Foundation
         let early = try await client.tokenize(text:"unhappiness", word:"bird", stories:1, key:"un")
         precondition(early.intervention.status == "unavailable" && early.spans.isEmpty)
         let overlap = try await client.tokenize(text:"unhappiness", word:"🐦", stories:100, key:"un")
-        precondition(overlap.spans.contains { $0.form=="un" && $0.evidence.enabled })
-        precondition(overlap.spans.contains { $0.form=="unhappiness" && !$0.evidence.enabled })
+        precondition(overlap.spans.contains { $0.form=="un" && $0.evidence.contributes })
+        precondition(overlap.spans.contains { $0.form=="unhappiness" && !$0.evidence.contributes })
         print("qlm-lexical tokenization PASS",lexical.pin)
         #endif
         let a = try await client.fit(data.appendingPathComponent("lesson.txt"))

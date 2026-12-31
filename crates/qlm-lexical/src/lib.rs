@@ -51,8 +51,10 @@ pub struct Evidence {
     pub train: u32,
     pub checks: u32,
     pub gain: f64,
-    pub qualified: bool,
-    pub enabled: bool,
+    /// Passed the local predictive screen, independent of withdrawal.
+    pub passes_screen: bool,
+    /// May contribute to the joint predictor at matching prefixes.
+    pub contributes: bool,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Score {
@@ -137,7 +139,7 @@ fn verified(path: &Path, pin: &str, cancel: Cancel) -> Result<(Vec<String>, Span
     validate(&docs, cancel)?;
     let mut span = compact::build(&docs, cancel)?;
     if ledger != span.ledger {
-        return Err("qualification replay mismatch".into());
+        return Err("contribution screen replay mismatch".into());
     }
     span.ledger = Vec::new();
     if !disabled.is_empty() {
@@ -216,7 +218,7 @@ impl Model {
             return Err("span length".into());
         }
         let (_, span, disabled) = verified(path, pin, cancel)?;
-        if !span.trie.evidence(key).is_some_and(|e| e.qualified)
+        if !span.trie.evidence(key).is_some_and(|e| e.passes_screen)
             || (enabled && disabled != key)
             || (!enabled && !disabled.is_empty())
         {

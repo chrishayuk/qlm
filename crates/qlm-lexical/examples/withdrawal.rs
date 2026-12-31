@@ -1,4 +1,4 @@
-//! Audit, withdraw and restore one actually qualified suffix.
+//! Audit, withdraw and restore one contributing suffix.
 use qlm_lexical::{Model, Result};
 fn main() -> Result<()> {
     let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -13,8 +13,8 @@ fn main() -> Result<()> {
     let m = Model::open(&db, &pin)?;
     let key = (1..=docs[0].len())
         .flat_map(|i| m.spans_at(0, i).unwrap())
-        .find(|e| e.enabled)
-        .ok_or("no qualified span")?
+        .find(|e| e.contributes)
+        .ok_or("no contributing span")?
         .key;
     let proof = m.audit(&key, 65536)?;
     let off = Model::set_span(&db, &pin, &key, false)?;

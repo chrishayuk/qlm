@@ -42,7 +42,7 @@ r = json.load(open(sys.argv[1]))["result"]
 for s in r["spans"]:
     if s["start"] == 0:
         e = s["evidence"]
-        print(repr(s["form"]), e["train"], e["checks"], e["gain"], e["enabled"])
+        print(repr(s["form"]), e["train"], e["checks"], e["gain"], e["contributes"])
 x = r["intervention"]
 assert x["status"] == "restored" and len(x["before"]) == 257
 assert x["before"] != x["withdrawn"] and x["before"] == x["restored"]
@@ -50,9 +50,9 @@ print(r["audit"]["matched"])
 PY
 ```
 
-On this [ten-line fixture](../examples/data/vocabulary.txt) repeated ten times, `un` has 40 fit occurrences and 10 checks. Eight check predictions improve and two get worse. The net gain is about 14.725 bits. The longer `unhappiness` is recorded but fails to qualify. QLM has learned that some prefixes help predict the next byte. This experiment establishes no meaning for a prefix and no relationship from `happi` to `happy`.
+On this [ten-line fixture](../examples/data/vocabulary.txt) repeated ten times, `un` has 40 fit occurrences and 10 checks. Eight check predictions improve and two get worse. The net gain is about 14.725 bits. The longer `unhappiness` is recorded but stays out of the joint predictor. The shorter prefix improved prediction on these checks. This experiment establishes no meaning for a prefix and no relationship from `happi` to `happy`.
 
-The intervention uses the **selected span itself** as the prediction prefix. It disables its contribution, reopens the graph, measures the complete distribution, restores the span and reopens again. The three revisions have different histories. The first and last distributions must match exactly. This experiment permits one disabled key at a time. Restore before appending. Qualification survives withdrawal. The CLI includes individual check witnesses for a selected key with up to 64 checks.
+The intervention uses the **selected span itself** as the prediction prefix. It disables its contribution, reopens the graph, measures the complete distribution, restores the span and reopens again. The three revisions have different histories. The first and last distributions must match exactly. This experiment permits one disabled key at a time. Restore before appending. Withdrawal leaves the recorded evidence and `passes_screen` intact while switching `contributes` off. The CLI includes individual check witnesses for a selected key with up to 64 checks.
 
 ### 3. Reopen a revision and invent a word
 
@@ -79,19 +79,19 @@ import json, sys
 rows = json.load(open(sys.argv[1]))["snapshots"]
 assert [r["stories"] for r in rows] == [1, 10, 100, 1000, 10000, 100000]
 for r in rows:
-    print(r["stories"], r["pin"][:12], [c["span"] for c in r["candidates"] if c["qualified"]])
+    print(r["stories"], r["pin"][:12], [c["span"] for c in r["candidates"] if c["contributes"]])
 PY
 ```
 
-The [Rust example](../crates/qlm-api/examples/tokenization.rs) appends to one repository and refits at each step. These are nested prefixes of ten cycling lines. They illustrate the mechanism and deliberately reuse text between fit and check. They cannot establish generalisation. Among the displayed keys, `un` first qualifies at the 100-story snapshot and `ly` at 10,000. An absent key has insufficient fit evidence for a record. A rejected key was measured. Each snapshot bounds when a decision was first seen.
+The [Rust example](../crates/qlm-api/examples/tokenization.rs) appends to one repository and refits at each step. These are nested prefixes of ten cycling lines. They illustrate the mechanism and deliberately reuse text between fit and check. They cannot establish generalisation. Among the displayed keys, `un` first contributes at the 100-story snapshot and `ly` at 10,000. An absent key has insufficient fit evidence for a record. A recorded key can still have its contribution switched off. Each snapshot bounds when a decision was first seen.
 
 ## How a span earns a vote
 
 The first 80% of stories, rounded down, supply candidate byte suffixes of length 1–16 with at least four occurrences. On the remaining stories the learner compares the probability of the actual next byte or stop against a shorter-suffix estimate. It sums the base-two logarithms of the probability ratios. The threshold is **at least two checks and more than one bit saved**. A common phrase can add almost nothing if its shorter ending already predicts the next byte well. Deployment uses counts from the whole lesson. Repeated checks from the same story need not be independent.
 
-**How strong is this test?** All 64 uniform and all 64 frequency-skewed random corpora retained spans. Searching many candidates gives chance fluctuations many opportunities to pass. “Kept” here describes a local decision. See the [control results and reproduction commands](lexical-qualification.md) for the limits of that evidence.
+**How strong is this test?** All 64 uniform and all 64 frequency-skewed random corpora allowed at least one span to contribute. Searching many candidates gives chance fluctuations many opportunities to pass. A contribution reflects a local screening decision. See the [control results and reproduction commands](lexical-qualification.md) for the limits of that evidence.
 
-The pinned graph contains ordered raw observations, the definition, evidence and permission. The lookup structures are disposable. A cold open recomputes qualification and requires exact agreement with the saved evidence. A byte key may cross word boundaries or cover part of a Unicode scalar. The demo shows matches only at complete scalar boundaries. Word hints use ASCII whitespace, with the partial word and up to three preceding words within a line. The historical lookup limit is 128 bytes. These bounds and the equal blend of word and span evidence are supplied.
+The pinned graph contains ordered raw observations, the definition, evidence and permission. The lookup structures are disposable. A cold open recomputes the screen and requires exact agreement with the saved evidence. A byte key may cross word boundaries or cover part of a Unicode scalar. The demo shows matches only at complete scalar boundaries. Word hints use ASCII whitespace, with the partial word and up to three preceding words within a line. The historical lookup limit is 128 bytes. These bounds and the equal blend of word and span evidence are supplied.
 
 Each prediction normalises legal UTF-8 continuations with a small positive floor. Outcomes 0–255 denote bytes. Outcome 256 ends a story and is unavailable inside an incomplete scalar. Full-text cost counts every byte, including spaces, plus one stop. The denominator is the original byte count. An empty story has a stop cost and no bits-per-byte value. Reaching a byte budget drops an incomplete final scalar and returns `ByteLimit`.
 

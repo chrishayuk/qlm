@@ -87,7 +87,7 @@ impl Model {
             return Err("cancelled".into());
         }
         let before = self.predict(key.as_bytes())?;
-        if !self.evidence(key.as_bytes()).is_some_and(|e| e.enabled) {
+        if !self.evidence(key.as_bytes()).is_some_and(|e| e.contributes) {
             return Ok(json!({"key":key,"status":"unavailable"}));
         }
         let off = Self::set_span(path, self.pin(), key.as_bytes(), false, stop)?;
@@ -179,7 +179,7 @@ impl Model {
                 .collect();
             let m = knotrail_learn::qualify_scores(&a, &b).map_err(|e| e.to_string())?;
             Ok(
-                json!({"bits":bits,"stop_bits":stops,"bits_per_byte":(bytes>0).then(|| bits/bytes as f64),
+                json!({"bits":bits,"stop_bits":stops,"bits_per_byte":if bytes == 0 { None } else { Some(bits/bytes as f64) },
                 "full_vs_arm":{"improved":m.improved,"degraded":m.degraded,"equal":m.equal,
                 "saved_bits":m.gross_gain,"lost_bits":m.gross_loss,"net":m.net}}),
             )

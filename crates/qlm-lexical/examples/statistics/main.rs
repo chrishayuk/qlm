@@ -79,7 +79,7 @@ fn summarize(f: &str, series: &[Counts]) -> Value {
     resamples.sort_by(f64::total_cmp);
     let possible = n * planted(f);
     json!({"worlds":n,"false_worlds":worlds,"fp":fp,"tp":tp,"fdr":rates.iter().sum::<f64>()/n as f64,
- "bootstrap95":[resamples[49],resamples[1949]],"possible":possible,"sensitivity":(possible>0).then(||tp as f64/possible as f64)})
+ "bootstrap95":[resamples[49],resamples[1949]],"possible":possible,"sensitivity":if possible == 0 { None } else { Some(tp as f64/possible as f64) }})
 }
 fn main() -> Result<()> {
     let dir = std::env::args().nth(1).ok_or("supply fresh output path")?;
@@ -119,7 +119,7 @@ fn main() -> Result<()> {
                 let size = es.len();
                 assert_eq!(
                     m.inventory(),
-                    (size, es.iter().filter(|e| e.qualified).count())
+                    (size, es.iter().filter(|e| e.passes_screen).count())
                 );
                 candidates += size;
                 discoverable += count(f, &es, |_| true).tp;
@@ -132,7 +132,7 @@ fn main() -> Result<()> {
                     .fold(1., f64::max);
                 maxima.push(max);
                 let charge = 1. + libm::log2(size.max(1) as f64);
-                let raw = count(f, &es, |e| e.qualified);
+                let raw = count(f, &es, |e| e.passes_screen);
                 let charged = count(f, &es, |e| e.checks >= 2 && e.gain > charge);
                 let calibrated = count(f, &es, |e| e.checks >= 2 && e.gain > threshold);
                 emit(
@@ -148,7 +148,7 @@ fn main() -> Result<()> {
                 }
                 let best = es
                     .iter()
-                    .filter(|e| e.qualified)
+                    .filter(|e| e.passes_screen)
                     .max_by(|a, b| a.gain.total_cmp(&b.gain).then_with(|| b.key.cmp(&a.key)));
                 let Some(best) = best else {
                     absent += 1;

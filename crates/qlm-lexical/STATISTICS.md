@@ -50,6 +50,8 @@ The [replication results](evidence/canonical/statistics.json) at `07ffac22` give
 | Order two recovered | 4096/4096 | 4096/4096 | 4096/4096 |
 | Common recovered | 512/512 | 512/512 | 512/512 |
 | Rare recovered | 463/512 | 168/512 | 369/512 |
+| Order-two mean false discovery proportion | 32.04% | 0% observed | 0.26% |
+| Common mean false discovery proportion | 86.75% | 0% observed | 0.17% |
 | Rare mean false discovery proportion | 88.62% | 0% observed | 0% observed |
 
 The highest-gain original key cost 26.68, 19.96 and 54.24 aggregate bits across the three null follow-ups and saved 1335.95, 4096.41 and 609.14 across the positive families. Each `evidence` directory contains compressed per-world and per-origin JSONL receipts, including ties. Learn independently reconciled the 240 origin deltas in the first two original worlds per independent-letter or planted family. A story with zero net effect stays in the denominator. Sparse non-tied signs can coexist with substantial gains on a few stories. No threshold was promoted.

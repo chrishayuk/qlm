@@ -40,10 +40,10 @@ fn snapshots(path: &Path) -> Result<Value, String> {
         let candidates=keys.iter().map(|&span|{
             let count=m.stories().iter().map(|s|s.matches(span).count()).sum::<usize>();
             let ev=m.evidence(span.as_bytes());
-            let mut item=json!({"span":span,"occurrences":count,"decision":"absent","train":null,"checks":null,"gain":null,"qualified":false,"enabled":false});
+            let mut item=json!({"span":span,"occurrences":count,"decision":"absent","train":null,"checks":null,"gain":null,"passes_screen":false,"contributes":false});
             if let Some(e)=ev{
-                item=json!({"span":span,"occurrences":count,"decision":if e.qualified {"retained"}else{"rejected"},
-                    "train":e.train,"checks":e.checks,"gain":e.gain,"qualified":e.qualified,"enabled":e.enabled});
+                item=json!({"span":span,"occurrences":count,"decision":if e.passes_screen {"contributing"}else{"recorded"},
+                    "train":e.train,"checks":e.checks,"gain":e.gain,"passes_screen":e.passes_screen,"contributes":e.contributes});
             }
             item
         }).collect::<Vec<_>>();

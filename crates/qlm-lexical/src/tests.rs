@@ -176,12 +176,12 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     let mut hit = None;
     for end in 1..=docs[0].len() {
         let spans = m.spans_at(0, end)?;
-        if spans.len() > 1 && spans.iter().any(|s| s.enabled) {
-            hit = Some((end, spans.into_iter().find(|e| e.enabled).unwrap()));
+        if spans.len() > 1 && spans.iter().any(|s| s.contributes) {
+            hit = Some((end, spans.into_iter().find(|e| e.contributes).unwrap()));
             break;
         }
     }
-    let (end, span) = hit.expect("overlapping qualified witness");
+    let (end, span) = hit.expect("overlapping screened witness");
     let p = &docs[0].as_bytes()[..end];
     let before = m.predict(p)?;
     let b = Model::set_span(&path, &a, &span.key, false)?;
@@ -191,7 +191,7 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     assert_eq!(off.withdrawn(), Some(span.key.as_slice()));
     assert!(off.score_controls(&docs, 17, &|| false).is_err());
     let e = off.evidence(&span.key).unwrap();
-    assert!(e.qualified && !e.enabled);
+    assert!(e.passes_screen && !e.contributes);
     assert!(Model::set_span(&path, &a, &span.key, false).is_err());
     assert!(Model::set_span(&path, &b, b"no", true).is_err());
     assert!(Model::append(&path, &b, &docs).is_err());
@@ -285,7 +285,7 @@ fn ordered_audit_matches_every_key_and_does_not_confer_authority() -> Result<()>
     let pin = Model::build(&path, &docs)?;
     let m = Model::open(&path, &pin)?;
     let mut seen = std::collections::BTreeSet::new();
-    let mut qualified = None;
+    let mut screened = None;
     let mut total = 0;
     for (story, text) in docs.iter().enumerate() {
         for end in 1..=text.len() {
@@ -301,23 +301,23 @@ fn ordered_audit_matches_every_key_and_does_not_confer_authority() -> Result<()>
                     assert_eq!(m.resolve(&witness.occurrence)?, e.key);
                     assert!(witness.occurrence.story >= docs.len() * 4 / 5);
                 }
-                if e.qualified {
+                if e.passes_screen {
                     total += 1;
-                    qualified = Some(e)
+                    screened = Some(e)
                 }
             }
         }
     }
     assert_eq!(m.inventory(), (seen.len(), total));
-    let e = qualified.unwrap();
+    let e = screened.unwrap();
     assert!(m.audit(&e.key, 0).is_err());
     assert!(m.audit_with(&e.key, 128, &|| true).is_err());
     let off = Model::set_span(&path, &pin, &e.key, false)?;
     let withdrawn = Model::open(&path, &off)?;
     assert_eq!(withdrawn.inventory(), m.inventory());
     let a = withdrawn.audit(&e.key, 128)?;
-    assert!(!a.evidence.enabled);
-    assert!(a.evidence.qualified);
+    assert!(!a.evidence.contributes);
+    assert!(a.evidence.passes_screen);
     assert_eq!(a.matched.unwrap().net, e.gain);
     Ok(())
 }
@@ -380,8 +380,13 @@ fn cancelled_root_is_retryable_and_malformed_dependency_fails_closed() -> Result
     };
     let c = commit(&store, &[head], &[Edit::SetRow(2, vec![edge])]).map_err(err)?;
     let raw = repo.publish("lexical", &c, &[]).map_err(err)?;
+    // Release the writer before testing a cold open, including on Windows.
+    drop(repo);
     let bad = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    assert!(matches!(Model::open(&path,&bad),Err(e) if e=="changed dependency"));
+    assert_eq!(
+        Model::open(&path, &bad).err().as_deref(),
+        Some("changed dependency")
+    );
     assert_eq!(Model::open(&path, &a)?.stories(), docs);
     Ok(())
 }
@@ -477,8 +482,11 @@ fn refuses_orphan_even_with_valid_graph_and_unchanged_ledger() -> Result<()> {
     );
     let c = commit(&store, &[head], &[orphan]).map_err(err)?;
     let raw = repo.publish("lexical", &c, &[]).map_err(err)?;
+    // Release the writer before testing a cold open, including on Windows.
+    drop(repo);
     let bad = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    assert!(matches!(Model::open(&path,&bad),Err(e) if e.contains("unreachable")));
+    let reason = Model::open(&path, &bad).err().expect("accepted orphan");
+    assert!(reason.contains("unreachable"), "{reason}");
     assert!(Model::append(&path, &bad, &docs).is_err());
     assert_eq!(Model::open(&path, &good)?.stories(), docs);
     Ok(())

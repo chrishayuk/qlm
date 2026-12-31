@@ -60,13 +60,13 @@ fn controls(root: &Path, seeds: u64) -> Result<()> {
                         let i = e.key.len() - 1;
                         if seen.insert(e.key) {
                             recorded[i] += 1;
-                            qualified[i] += usize::from(e.qualified);
+                            qualified[i] += usize::from(e.passes_screen);
                         }
                     }
                 }
             }
             // Follow-up on a fixed key, without using the new outcomes for selection.
-            let admitted = m.evidence(b"a").is_some_and(|e| e.qualified);
+            let admitted = m.evidence(b"a").is_some_and(|e| e.passes_screen);
             let test = if admitted {
                 let off = Model::set_span(&path, &pin, b"a", false, &|| false)?;
                 let disabled = Model::open(&path, &off, &|| false)?;

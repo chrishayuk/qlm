@@ -151,7 +151,7 @@ fn randomized_revision_histories() -> Result<()> {
                         keys.extend(
                             m.spans_at(0, end)?
                                 .into_iter()
-                                .filter(|e| e.enabled)
+                                .filter(|e| e.contributes)
                                 .map(|e| e.key),
                         );
                     }
@@ -160,7 +160,7 @@ fn randomized_revision_histories() -> Result<()> {
                     let off = Model::set_span(&path, &pin, k, false)?;
                     let cut = Model::open(&path, &off)?;
                     assert_eq!(cut.withdrawn(), Some(k.as_slice()));
-                    assert!(!cut.evidence(k).unwrap().enabled);
+                    assert!(!cut.evidence(k).unwrap().contributes);
                     assert!(Model::set_span(&path, &pin, k, false).is_err());
                     let restored = Model::set_span(&path, &off, k, true)?;
                     let again = Model::open(&path, &restored)?;
