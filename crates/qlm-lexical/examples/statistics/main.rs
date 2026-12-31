@@ -172,7 +172,7 @@ fn main() -> Result<()> {
                     after.push((origin.clone(), Some(-b)));
                     emit(
                         &mut receipts,
-                        json!({"group":group,"origin":origin,"partition":"future","key":key,"family":size,"producer":pin,"control":off,"scorer":"pages-v3-libm-joint","fit_gain":best.gain,"ancestry":"all-prefixes-80/20-max","enabled_bits":b,"withheld_bits":a,"gain":a-b}),
+                        json!({"group":group,"origin":origin,"partition":"future","key":key,"family":size,"producer":pin,"control":off,"scorer":"lexical-native-v1-libm-joint","fit_gain":best.gain,"ancestry":"all-prefixes-80/20-max","enabled_bits":b,"withheld_bits":a,"gain":a-b}),
                     )?;
                 }
                 let paired = knotrail_learn::qualify_scores(&before, &after).map_err(error)?;

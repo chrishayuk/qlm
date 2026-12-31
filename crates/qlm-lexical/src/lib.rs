@@ -95,15 +95,16 @@ pub struct Proposal {
 }
 struct Span {
     trie: compact::Trie,
-    ledger: Vec<u8>,
+    keys: Vec<Vec<u8>>,
     base: Distribution,
+    marginal: Counts,
 }
 pub struct Model {
     pin: String,
     docs: Vec<String>,
     span: Span,
     words: compact::Starts,
-    disabled: Vec<u8>,
+    disabled: Vec<Vec<u8>>,
 }
 pub const MAX_STORIES: usize = 100000;
 pub const MAX_STORY_BYTES: usize = 8192;
@@ -130,24 +131,6 @@ fn validate(docs: &[String], cancel: Cancel) -> Result<()> {
     }
     Ok(())
 }
-fn verified(path: &Path, pin: &str, cancel: Cancel) -> Result<(Vec<String>, Span, Vec<u8>)> {
-    let graph::Snapshot {
-        docs,
-        ledger,
-        disabled,
-    } = graph::raw_open(path, pin, cancel)?;
-    validate(&docs, cancel)?;
-    let mut span = compact::build(&docs, cancel)?;
-    if ledger != span.ledger {
-        return Err("contribution screen replay mismatch".into());
-    }
-    span.ledger = Vec::new();
-    if !disabled.is_empty() {
-        span.trie.withdraw(&disabled)?;
-    }
-    check(cancel)?;
-    Ok((docs, span, disabled))
-}
 impl Model {
     pub fn build(path: &Path, stories: &[String]) -> Result<String> {
         Self::build_with(path, stories, &|| false)
@@ -156,17 +139,18 @@ impl Model {
         if path.exists() {
             return Err("destination exists".into());
         }
-        Self::write(path, None, stories, cancel)
+        Self::write(path, None, stories, &[], cancel)
     }
     fn write(
         path: &Path,
         parent: Option<&str>,
         stories: &[String],
+        disabled: &[Vec<u8>],
         cancel: Cancel,
     ) -> Result<String> {
         validate(stories, cancel)?;
-        let ledger = compact::build(stories, cancel)?.ledger;
-        graph::raw_save(path, stories, &ledger, parent, cancel)
+        let span = compact::build(stories, cancel)?;
+        graph::raw_save(path, stories, &span, parent, disabled, cancel)
     }
     pub fn open(path: &Path, pin: &str) -> Result<Self> {
         Self::open_with(path, pin, &|| false)
@@ -178,7 +162,11 @@ impl Model {
         Self::open_with(path, &graph::head(path)?, cancel)
     }
     pub fn open_with(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
-        let (docs, span, disabled) = verified(path, pin, cancel)?;
+        let graph::Snapshot {
+            docs,
+            span,
+            disabled,
+        } = graph::verified(path, pin, cancel)?;
         let words = compact::Starts::new(&docs, cancel)?;
         Ok(Self {
             pin: pin.to_owned(),
@@ -198,18 +186,15 @@ impl Model {
         cancel: Cancel,
     ) -> Result<String> {
         validate(additional, cancel)?;
-        let (mut docs, _, disabled) = verified(path, pin, cancel)?;
-        if !disabled.is_empty() {
-            return Err("restore authority before append".into());
-        }
+        let graph::Snapshot {
+            mut docs, disabled, ..
+        } = graph::verified(path, pin, cancel)?;
         if docs.len() + additional.len() > MAX_STORIES {
             return Err("story count budget".into());
         }
         docs.extend_from_slice(additional);
-        Self::write(path, Some(pin), &docs, cancel)
+        Self::write(path, Some(pin), &docs, &disabled, cancel)
     }
-    /// The frozen authority record holds one exclusion. A second withdrawal or
-    /// unrelated restoration must not silently grant the first key permission.
     pub fn set_span(path: &Path, pin: &str, key: &[u8], enabled: bool) -> Result<String> {
         Self::set_span_with(path, pin, key, enabled, &|| false)
     }
@@ -220,17 +205,37 @@ impl Model {
         enabled: bool,
         cancel: Cancel,
     ) -> Result<String> {
-        if key.is_empty() || key.len() > MAX {
-            return Err("span length".into());
+        Self::set_spans_with(path, pin, &[(key, enabled)], cancel)
+    }
+    /// One atomic commit. A key may occur once, and every request must change standing.
+    pub fn set_spans_with(
+        path: &Path,
+        pin: &str,
+        changes: &[(&[u8], bool)],
+        cancel: Cancel,
+    ) -> Result<String> {
+        if !(1..=65536).contains(&changes.len()) {
+            return Err("change budget".into());
         }
-        let (_, span, disabled) = verified(path, pin, cancel)?;
-        if !span.trie.evidence(key).is_some_and(|e| e.passes_screen)
-            || (enabled && disabled != key)
-            || (!enabled && !disabled.is_empty())
-        {
-            return Err("invalid authority change".into());
+        let mut seen = std::collections::BTreeSet::new();
+        for &(key, _) in changes {
+            check(cancel)?;
+            if key.is_empty() || key.len() > MAX || !seen.insert(key) {
+                return Err("invalid or duplicate key".into());
+            }
         }
-        graph::switch(path, pin, if enabled { &[] } else { key }, cancel)
+        let snapshot = graph::verified(path, pin, cancel)?;
+        for &(key, enable) in changes {
+            check(cancel)?;
+            let withdrawn = snapshot
+                .disabled
+                .binary_search_by(|k| k.as_slice().cmp(key))
+                .is_ok();
+            if enable != withdrawn || snapshot.span.trie.evidence(key).is_none() {
+                return Err("invalid authority change".into());
+            }
+        }
+        graph::switch(path, pin, changes, cancel)
     }
     pub fn pin(&self) -> &str {
         &self.pin
@@ -238,8 +243,13 @@ impl Model {
     pub fn stories(&self) -> &[String] {
         &self.docs
     }
+    /// All withdrawn keys, in byte order.
+    pub fn withdrawals(&self) -> &[Vec<u8>] {
+        &self.disabled
+    }
+    /// First withdrawn key, if any. Use withdrawals for the complete set.
     pub fn withdrawn(&self) -> Option<&[u8]> {
-        (!self.disabled.is_empty()).then_some(&self.disabled)
+        self.disabled.first().map(Vec::as_slice)
     }
     fn story(&self, i: usize) -> Result<&[u8]> {
         self.docs

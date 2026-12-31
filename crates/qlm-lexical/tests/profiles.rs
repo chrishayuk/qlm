@@ -33,7 +33,9 @@ fn pinned_smoke_profile_reproduces_before_timing() -> Fallible<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("model.db");
     let pin = Model::build(&path, &panel.train)?;
-    assert_eq!(pin, row["fit"]["pin"]);
+    let pins: serde_json::Value =
+        serde_json::from_str(include_str!("../evidence/native-pins.json"))?;
+    assert_eq!(pin, pins["100"]);
     let m = Model::open(&path, &pin)?;
     let (keys, qualified) = m.inventory();
     assert_eq!(keys, row["open"]["candidates"]);

@@ -129,11 +129,9 @@ impl Trie {
     }
 }
 struct Record {
+    index: usize,
     start: u32,
     len: u8,
-    n: u32,
-    checks: u32,
-    gain: f64,
 }
 impl Record {
     fn key<'a>(&self, text: &'a [u8]) -> &'a [u8] {
@@ -186,11 +184,9 @@ impl Build<'_> {
             node.gain = gain;
             node.active = checks >= 2 && gain > 1.;
             self.records.push(Record {
+                index: id,
                 start: events[0] - k as u32,
                 len: k as u8,
-                n: n as u32,
-                checks: checks as u32,
-                gain,
             });
             for (i, &p) in events[n..].iter().enumerate() {
                 if i > 0 && i.is_multiple_of(65536) {
@@ -318,25 +314,19 @@ pub(super) fn build(docs: &[String], cancel: Cancel) -> Result<Span> {
     base = [1. / 257.; 257];
     uni.blend(&mut base);
     check(cancel)?;
-    builder
-        .records
-        .sort_unstable_by(|x, y| x.key(&text).cmp(y.key(&text)));
+    builder.records.sort_unstable_by_key(|x| x.index);
     check(cancel)?;
-    let mut ledger = Vec::with_capacity(builder.records.iter().map(|r| 18 + r.len as usize).sum());
+    let mut keys = Vec::with_capacity(builder.records.len());
     for (i, r) in builder.records.into_iter().enumerate() {
-        if i.is_multiple_of(65536) {
+        if i.is_multiple_of(4096) {
             check(cancel)?;
         }
-        ledger.push(r.len);
-        ledger.extend(r.key(&text));
-        ledger.extend(r.n.to_le_bytes());
-        ledger.extend(r.checks.to_le_bytes());
-        ledger.extend(r.gain.to_le_bytes());
-        ledger.push(u8::from(r.checks >= 2 && r.gain > 1.));
+        keys.push(r.key(&text).to_vec());
     }
     Ok(Span {
-        ledger,
+        keys,
         base,
+        marginal: uni,
         trie: builder.trie,
     })
 }
@@ -353,12 +343,49 @@ impl Trie {
         }
         Some(current)
     }
-    pub(super) fn withdraw(&mut self, key: &[u8]) -> Result<()> {
-        let i = self.find(key).ok_or("unknown span")?;
-        if !self.nodes[i].active {
-            return Err("span failed the contribution screen".into());
+    pub(super) fn counts(&self, key: &[u8]) -> Result<&[(u16, u32)]> {
+        let n = &self.nodes[self.find(key).ok_or("missing key")?];
+        Ok(&self.cells[n.offset as usize..n.offset as usize + n.bins as usize])
+    }
+
+    /// Rebuild the disposable suffix index from ordered, typed graph data only.
+    /// Sibling byte labels are contiguous and sorted, as required by find().
+    pub(super) fn from_graph() -> Self {
+        Self {
+            nodes: vec![Node::default()],
+            cells: vec![],
         }
-        self.nodes[i].disabled = true;
+    }
+    pub(super) fn add_record(
+        &mut self,
+        e: Evidence,
+        counts: Counts,
+        withdrawn: bool,
+    ) -> Result<()> {
+        let (&byte, suffix) = e.key.split_first().ok_or("empty key")?;
+        let parent = self.find(suffix).ok_or("absent shorter suffix")?;
+        let pos = self.nodes.len() as u32;
+        let last = self.nodes.last().unwrap().byte;
+        let n = &mut self.nodes[parent];
+        if n.children == 0 {
+            n.first = pos
+        } else if n.first + u32::from(n.children) != pos || byte <= last {
+            return Err("invalid suffix order".into());
+        }
+        n.children += 1;
+        self.nodes.push(Node {
+            byte,
+            train: e.train,
+            gain: e.gain,
+            active: e.passes_screen,
+            disabled: withdrawn,
+            total: counts.n,
+            bins: counts.cells.len() as u16,
+            offset: self.cells.len().try_into().map_err(err)?,
+            ..Node::default()
+        });
+        self.cells
+            .extend(counts.cells.into_iter().map(|(event, n)| (event as u16, n)));
         Ok(())
     }
     pub(super) fn evidence(&self, key: &[u8]) -> Option<Evidence> {

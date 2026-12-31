@@ -1,6 +1,6 @@
 # qlm-lexical
 
-Standalone extraction of the compact observation, qualification and probability code from the QLM lexical experiments. The original Foundation model, its pins and its generation rules remain separate. This crate exposes Rust research interfaces. Runtime integration belongs to Foundation.
+Graph-native prototype of the QLM lexical observation, screening and probability mechanisms. The original Foundation model, its pins and its generation rules remain separate. This crate exposes Rust research interfaces. Runtime integration belongs to Foundation.
 
 ## Independent qualification
 
@@ -8,11 +8,13 @@ Start with the [benchmarks and reproduction guide](BENCHMARKS.md), the [public c
 
 ## What survives a restart
 
-A single Knotrail repository holds branch `lexical`. Its four roots are ordered observations, definition, qualification and authority. Every history packs length-prefixed UTF-8 on ordered pages of up to 60,000 bytes. A two-byte little-endian length precedes each story. A new page begins only if the next story would overflow the current page. An empty string is a story. NUL, CRLF, literal markers, exact Unicode spelling and repeated observations survive. A byte interval is half-open. Its occurrence includes revision and story ordinal. Equal contents have equal content identities even at distinct addresses. Individual bytes, words and spans do not need separate graph nodes.
+Knotrail stores one ordered Story node per observation on branch `lexical`. NUL, CRLF, empty stories, exact Unicode spelling and duplicate observations survive. A revision, story ordinal and half-open byte range name an occurrence. Equal contents can occur at different addresses.
 
-The compact ledger contains ordered byte keys, support, checks, floating point gain and the qualification decision. Each block depends on the definition, and qualification depends on observations, definition and the ordered blocks. The authority record holds at most one excluded key. It can be restored only by that key. Withdrawing a span affects its contribution at execution. It leaves the measured gain and the training history intact. Restore before appending.
+Each retained span has a stable identity and links to its own typed evidence, contribution decision and independently editable standing. The key holds the literal bytes of a suffix, which can be part of a Unicode scalar. Support, checks, gains and next-event counts are native properties. Evidence links to the observation set and shorter comparison context. The predictor records the fit boundary. Opening a pinned graph via Learn constructs the suffix predictor from those counts and links. An independent replay from observations may reject the graph. Its output never supplies the predictor. Word and prompt lookup remains disposable.
 
-`Model::open` uses Learn's exact revision replay on a verified Core store, checks graph relationships and reconstructs the complete ledger before accepting its disposable indexes. On append, obsolete declarations and their outgoing uses are removed from the new revision, including retired evidence blocks. Reopen checks that the entire revision matches the nodes and uses reachable from authority. Valid parent pins remain readable. Earlier experimental revisions containing unreachable declarations fail closed and require a fresh build from the original ordered observations. This is logical revision cleanup. It does not reclaim historical bytes from the repository. Writers must present the current head. Append replays the entire expanded observation sequence and requalifies against the updated split. The definition pins pages-v3 and the pure Rust libm 0.2.16 log2 implementation with default features disabled. Acquisition, witness audits and scoring use that arithmetic. Ledger equality is bitwise. A mismatch refuses reopen. Earlier research formats need their archived worker.
+`Model::set_spans_with` atomically changes multiple keys under a current head check. The changes persist across append, including when a span stops or starts passing the screen. Restoring a key removes its withdrawal. A failed screen still prevents its screened vote. Standing leaves observations, remeasurement and eligibility for the existing suffix search intact. These decisions confer no independent discovery grant.
+
+The definition is `lexical-native-v1/log2-libm-0.2.16`. Historical repositories require the engine at `5d0161a4`. The schema and pins change. See the [design and measurements](../../scripts/qualify/native-lexical/README.md) for the before and after comparison.
 
 ## Supplied structure and acquired evidence
 
@@ -32,7 +34,7 @@ The first floor(0.8 × stories) observations propose overlapping byte suffixes o
 
 Use 1 to 100,000 observations, each at most 8,192 bytes, with at most 160 million bytes including one separator per story, 24 million words and 40 million trie nodes. Scoring and prediction prefixes are capped at 16,384 bytes. Proposal prompts reserve 128 bytes for replayable spelling lookahead, leaving 16,256 bytes. Generation is capped at 8,192 bytes and the combined prompt and budget at 16,384. The `_with` APIs take a cooperative cancellation predicate. Sorting, a single prediction, Core operations and publication are indivisible. The initial repository is created after the final cancellation check. Publication uses the Core branch head check.
 
-A caller recovering from an interrupted edit can use `Model::open_head`. It verifies the observed revision before returning a model. Check its pin and withdrawn key before restoring. Another writer can still advance the head, in which case a stale edit fails. Core loads repository history before lexical limits apply. Use trusted, bounded repositories. Total history memory has no independent per-open cap.
+A caller recovering from an interrupted edit can use `Model::open_head`. It verifies the observed revision before returning a model. Check its pin and full set of withdrawals before restoring. Another writer can still advance the head, in which case a stale edit fails. Core loads repository history before lexical limits apply. Use trusted, bounded repositories. Total history memory has no independent per-open cap.
 
 Run from the workspace root.
 
@@ -40,4 +42,4 @@ Run from the workspace root.
 cargo test --release --locked -p qlm-lexical
 ```
 
-The independent oracle was recorded by `lexical_conformance_reference` at QLM research commit `a498dc74`. It checks 91 ordered 257-way rows, 36 spelling probabilities and their source masks on synthetic prompts. The ledger digest was recorded separately after pinning libm. Tests also cross page boundaries, exercise stale and malformed revisions, withdraw and restore a contributing key, and replay all fixture screening decisions. The paging test is synthetic. These checks measure implementation agreement and do not establish natural-language quality or production readiness.
+The independent oracle was recorded by `lexical_conformance_reference` at QLM research commit `a498dc74`. It checks 91 ordered 257-way rows, 36 spelling probabilities and their source masks on synthetic prompts. Tests cover native properties, graph-driven predictions, independent and simultaneous intervention, append, malformed revisions and exact replay. The statistical screen is unchanged. The synthetic cases measure implementation agreement only.
