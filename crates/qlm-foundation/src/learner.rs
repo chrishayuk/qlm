@@ -4,8 +4,12 @@ use knotrail::postings::Postings;
 use std::collections::BTreeMap;
 mod fit;
 use fit::*;
+pub(crate) use fit::{extensions, Allocation, Policy, Rule, RAW};
 pub const OPS: [u8; 12] = [1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14];
 pub const NIL: u16 = u16::MAX;
+pub(crate) fn weight_allowed(w: f64) -> bool {
+    fit::valid_weight(w)
+}
 pub type Row = [u16; 4];
 fn address(rows: &[Row], a: u16, op: u8, mut visit: impl FnMut(usize, u16)) {
     let (i, j) = ((op / 4) as usize, (op % 4) as usize);
@@ -198,9 +202,9 @@ fn training(v: &[&[u8]], stop: &dyn Fn() -> bool) -> Result<Choice> {
 }
 type Count = Vec<usize>;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct Use {
-    lag: usize,
-    op: u8,
+pub(crate) struct Use {
+    pub lag: usize,
+    pub op: u8,
 }
 type Program = Vec<Use>;
 struct Prepared {
@@ -424,11 +428,18 @@ pub(crate) struct Engine {
     fit: Policy,
     enabled: bool,
 }
+pub(crate) fn partition(n: usize) -> usize {
+    if n >= 200 {
+        n - 100
+    } else {
+        n - 20
+    }
+}
 pub(crate) fn acquire(
     docs: &[String],
     stop: &dyn Fn() -> bool,
     emit: &dyn Fn(Event),
-) -> Result<Vec<u8>> {
+) -> Result<(Choice, Policy)> {
     let d = docs.iter().map(String::as_bytes).collect::<Vec<_>>();
     let a = training(&d[..80], stop)?;
     if !a.approved {
@@ -436,11 +447,7 @@ pub(crate) fn acquire(
     }
     check(stop)?;
     emit(json!({"stage":"direction","choice":a}));
-    let split = if d.len() >= 200 {
-        d.len() - 100
-    } else {
-        d.len() - 20
-    };
+    let split = partition(d.len());
     let p = Prepared::new(&d[..split]);
     let mut work = Work::default();
     check(stop)?;
@@ -449,24 +456,23 @@ pub(crate) fn acquire(
     emit(
         json!({"stage":"discovery","inspected":work.inspected,"queries":work.queries,"partition":split}),
     );
-    serde_json::to_vec(&(a, f)).map_err(|e| e.to_string())
+    Ok((a, f))
 }
-pub(crate) fn sequence(data: &[u8]) -> Result<Vec<(u8, u8, bool)>> {
-    let (a, f): (Choice, Policy) = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+pub(crate) fn validate_plan(f: &Policy) -> Result<()> {
     if f.first.lag != 1
-        || f.first.op != a.op
-        || !a.approved
-        || !OPS.contains(&a.op)
+        || !OPS.contains(&f.first.op)
         || !(1..=2).contains(&f.rules.len())
         || ![0., 0.5, 1.].contains(&f.allocation.bg)
-        || f.allocation.weight >= 1.
+        || !fit::valid_weight(f.allocation.weight)
     {
         return Err("invalid direction or allocation".into());
     }
-    let mut v = vec![(1, a.op, true)];
     let mut prefix = vec![f.first];
     for r in &f.rules {
-        if r.prog.len() != prefix.len() + 1 || !r.prog.starts_with(&prefix) || r.weight >= 1. {
+        if r.prog.len() != prefix.len() + 1
+            || !r.prog.starts_with(&prefix)
+            || !fit::valid_weight(r.weight)
+        {
             return Err("invalid extension".into());
         }
         let u = r.prog[prefix.len()];
@@ -476,15 +482,13 @@ pub(crate) fn sequence(data: &[u8]) -> Result<Vec<(u8, u8, bool)>> {
         {
             return Err("invalid address".into());
         }
-        v.push((u.lag as u8, u.op, r.active));
         prefix.push(u);
     }
-    Ok(v)
+    Ok(())
 }
 impl Engine {
-    pub(crate) fn new(docs: &[String], payload: &[u8], enabled: bool) -> Result<Self> {
-        let (_, fit): (Choice, Policy) =
-            serde_json::from_slice(payload).map_err(|e| e.to_string())?;
+    pub(crate) fn new(docs: &[String], fit: Policy, enabled: bool) -> Result<Self> {
+        validate_plan(&fit)?;
         let p = Prepared::new(&docs.iter().map(String::as_bytes).collect::<Vec<_>>());
         Ok(Self { p, fit, enabled })
     }
@@ -516,7 +520,7 @@ impl Engine {
             },
             ..Work::default()
         };
-        let mass = distribution(&q, &self.fit, self.enabled, &mut work, linear);
+        let mass = distribution(&q, &self.fit, &mut work, linear);
         let p = work.page;
         (
             mass,
@@ -537,7 +541,7 @@ impl Engine {
             let mut totals = [0.0_f64; 4];
             let mut scores = vec![];
             visit(&self.p, &[d.as_bytes()], stop, |q, [_, line, pos, y]| {
-                let row = distribution(&q, &self.fit, self.enabled, &mut w, false);
+                let row = distribution(&q, &self.fit, &mut w, false);
                 let ahead = row.iter().filter(|&&v| v > row[y]).count();
                 let same = row.iter().filter(|&&v| v == row[y]).count();
                 let credit = |k: usize| {
@@ -576,7 +580,7 @@ impl Engine {
         )
     }
 }
-fn distribution(q: &Query, f: &Policy, enabled: bool, w: &mut Work, linear: bool) -> Vec<f64> {
+fn distribution(q: &Query, f: &Policy, w: &mut Work, linear: bool) -> Vec<f64> {
     let a = f.allocation;
     w.page.local = a.local;
     let direct = q.votes(&[f.first], a.pool, w, linear);
@@ -584,12 +588,12 @@ fn distribution(q: &Query, f: &Policy, enabled: bool, w: &mut Work, linear: bool
     if w.trace {
         w.stages.push(stage(1, &direct, &d, a.local));
     }
-    if enabled {
+    {
         let include_local = true;
         w.page.local = include_local;
         for r in &f.rules {
-            if !r.active {
-                break;
+            if !r.executable {
+                continue;
             }
             let v = q.votes(&r.prog, a.pool, w, linear);
             d = mix(&d, &merged(&v, include_local), r.weight);

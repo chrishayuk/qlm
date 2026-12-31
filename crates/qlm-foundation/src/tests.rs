@@ -274,3 +274,192 @@ fn local_matches_are_not_necessarily_votes() {
     assert_ne!(off, mass);
     assert_eq!(trace["excluded"], excluded);
 }
+#[test]
+fn independent_occurrences_rebind_by_block_not_by_value() {
+    let path = location("rebind");
+    let mut a = model(&path);
+    let first = a.locate(0, 0, 4).unwrap();
+    let later = a.locate(0, 0, 7).unwrap();
+    assert_ne!(first, later);
+    assert_eq!(a.read_occurrence(&first).unwrap(), "ball");
+    assert_eq!(a.read_occurrence(&later).unwrap(), "ball");
+    assert!(a.locate(0, usize::MAX, 1).is_err());
+    let parent = a.pin();
+    a.append(&docs()[..20], &limits(), &|| false, &|_| {})
+        .unwrap();
+    assert!(a.read_occurrence(&first).is_err());
+    let x = a.rebind(&first).unwrap();
+    let y = a.rebind(&later).unwrap();
+    assert_ne!(x, y);
+    assert_eq!(
+        a.read_occurrence(&x).unwrap(),
+        a.read_occurrence(&y).unwrap()
+    );
+    let child = a.locate(100, 0, 4).unwrap();
+    let old = Model::open(&path, Some(&parent), &limits()).unwrap();
+    assert!(old.rebind(&child).is_err());
+    let mut tampered = json!(first);
+    tampered["digest"] = json!("wrong");
+    assert!(a
+        .rebind(&serde_json::from_value(tampered).unwrap())
+        .is_err());
+}
+
+fn joint_fixture(name: &str) -> (PathBuf, Vec<String>, Model) {
+    let path = location(name);
+    let docs = (0..100)
+        .map(|i| {
+            let (a, b) = (i % 2, (i / 2) % 2);
+            format!("u{a} v{b} q t{a}{b} .")
+        })
+        .collect::<Vec<_>>();
+    let model = Model::train(&path, &docs, &limits(), &|| false, &|_| {}).unwrap();
+    (path, docs, model)
+}
+
+#[test]
+fn graph_permissions_predict_execution_and_preserve_qualification() {
+    let (path, _, mut m) = joint_fixture("permissions");
+    let l = limits();
+    let prompt = |m: &mut Model| m.predict(&request("u0 v0 q"), &l, &|| false).unwrap();
+    let before = prompt(&mut m);
+    let parent = m.pin();
+    let g = Model::inspect_at(&path, &parent).unwrap();
+    let nodes = &g["nodes"];
+    let order = nodes["4"]["reads"].as_array().unwrap();
+    assert_eq!(order.len(), 3);
+    let roles = |i: usize| &nodes[order[i].to_string()]["reads"];
+    assert_eq!(roles(2)[5], order[1]);
+    let field = |i, j: usize| roles(i)[j].as_u64().unwrap();
+    let mut stale = Model::open(&path, Some(&parent), &l).unwrap();
+    assert_eq!(before.evidence["stages"].as_array().unwrap().len(), 3);
+    assert!(m
+        .revise(field(1, 3), Decision::Flag(false), &l, &|| true)
+        .is_err());
+    assert!(m
+        .revise(field(1, 4), Decision::Scalar(f64::NAN), &l, &|| false)
+        .is_err());
+    assert!(m
+        .revise(field(1, 0), Decision::Flag(false), &l, &|| false)
+        .is_err());
+    assert_eq!(m.pin(), parent);
+    for i in [2, 1] {
+        for j in [3, 2, 1] {
+            let id = field(i, j);
+            m.revise(id, Decision::Flag(false), &l, &|| false).unwrap();
+            let off = prompt(&mut m);
+            assert_ne!(off.mass, before.mass);
+            assert_eq!(
+                off.evidence["stages"],
+                json!(&before.evidence["stages"].as_array().unwrap()[..i])
+            );
+            if j != 1 {
+                assert_eq!(off.evidence["policy"], before.evidence["policy"]);
+            }
+            assert!(stale
+                .revise(id, Decision::Flag(false), &l, &|| false)
+                .is_err());
+            m.revise(id, Decision::Flag(true), &l, &|| false).unwrap();
+            let on = prompt(&mut m);
+            assert_eq!(before.mass, on.mass);
+            assert_eq!(before.evidence, on.evidence);
+            assert_eq!(before.steps, on.steps);
+            assert_eq!(
+                Model::inspect_at(&path, &m.pin()).unwrap()["state"],
+                g["state"]
+            );
+        }
+    }
+    let weight = field(2, 4);
+    let old = nodes[weight.to_string()]["value"].as_f64().unwrap();
+    let new = if old == 0.5 { 0.25 } else { 0.5 };
+    m.revise(weight, Decision::Scalar(new), &l, &|| false)
+        .unwrap();
+    assert_ne!(before.mass, prompt(&mut m).mass);
+    m.revise(weight, Decision::Scalar(old), &l, &|| false)
+        .unwrap();
+    assert_eq!(before.mass, prompt(&mut m).mass);
+    assert_eq!(before.mass, prompt(&mut stale).mass);
+}
+
+#[test]
+fn standing_follows_the_same_definition_through_a_shorter_plan() {
+    let (path, docs, mut m) = joint_fixture("dormant");
+    let l = limits();
+    let view = |m: &Model| Model::inspect_at(&path, &m.pin()).unwrap()["nodes"].clone();
+    let before = view(&m);
+    let order = &before["4"]["reads"];
+    let last = &before[order[2].to_string()]["reads"];
+    let standing = last[3].as_u64().unwrap();
+    let root = m.pin();
+    m.revise(standing, Decision::Flag(false), &l, &|| false)
+        .unwrap();
+    m.append(&vec!["single".to_string(); 20], &l, &|| false, &|_| {})
+        .unwrap();
+    let short = view(&m);
+    assert_eq!(short["4"]["reads"].as_array().unwrap().len(), 2);
+    assert!(short.get(order[2].to_string()).is_none());
+    assert_eq!(short["9"]["reads"], json!([standing]));
+    let short_pin = m.pin();
+    m.append(&docs[80..], &l, &|| false, &|_| {}).unwrap();
+    let again = view(&m);
+    assert_eq!(&again["4"]["reads"], order);
+    assert_eq!(again[standing.to_string()]["value"], json!([0]));
+    assert!(again.get("9").is_none());
+    let stages = |m: &mut Model| {
+        m.predict(&request("u0 v0 q"), &l, &|| false)
+            .unwrap()
+            .evidence["stages"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(stages(&mut m), 2);
+    m.revise(standing, Decision::Flag(true), &l, &|| false)
+        .unwrap();
+    assert_eq!(stages(&mut m), 3);
+    assert_eq!(view(&Model::open(&path, Some(&root), &l).unwrap()), before);
+    assert_eq!(
+        view(&Model::open(&path, Some(&short_pin), &l).unwrap()),
+        short
+    );
+}
+
+#[test]
+fn direct_allocation_is_addressable_and_reversible() {
+    let (path, _, mut m) = joint_fixture("allocation");
+    let l = limits();
+    let graph = Model::inspect_at(&path, &m.pin()).unwrap();
+    let nodes = &graph["nodes"];
+    let reads = |id: &Value| &nodes[id.to_string()]["reads"];
+    let first = &nodes["4"]["reads"][0];
+    let branches = reads(&reads(first)[4]);
+    let gate = branches[0].as_u64().unwrap();
+    let accepted = nodes[gate.to_string()]["value"][0] == 1;
+    let background = reads(&branches[1])[0].as_u64().unwrap();
+    let prior = nodes[background.to_string()]["value"].as_f64().unwrap();
+    let replacement = if prior == 0.0 { 1. } else { 0. };
+    let set = |m: &mut Model, id, decision| {
+        m.revise(id, decision, &l, &|| false).unwrap();
+    };
+    if !accepted {
+        set(&mut m, gate, Decision::Flag(true));
+    }
+    let measure = |m: &mut Model| m.engine.prompt("q u0 missing", 0, 256, false).0;
+    let original = measure(&mut m);
+    set(&mut m, background, Decision::Scalar(replacement));
+    assert_ne!(measure(&mut m), original);
+    set(&mut m, gate, Decision::Flag(false));
+    let fallback = measure(&mut m);
+    set(&mut m, background, Decision::Scalar(prior));
+    assert_eq!(measure(&mut m), fallback);
+    set(&mut m, gate, Decision::Flag(true));
+    assert_eq!(measure(&mut m), original);
+    if !accepted {
+        set(&mut m, gate, Decision::Flag(false));
+    }
+    assert_eq!(
+        graph["state"],
+        Model::inspect_at(&path, &m.pin()).unwrap()["state"]
+    );
+}

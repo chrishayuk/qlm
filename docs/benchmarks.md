@@ -33,7 +33,7 @@ The first 60 training stories supply 1,592 exact forms plus one unknown bucket. 
 
 Evaluation gives each distinct unfamiliar input form one temporary identity for the duration of its story, shared across lines. Known forms reuse their training identities. Each new story starts with the same trained vocabulary and identity capacity. Exhausting the available IDs in one story still fails explicitly. This does not change the output vocabulary or unknown-word scoring.
 
-Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). The progressive 10,000-story fit changed from `0799815c` (0.2.2) to `f0775c1b` (0.2.3) because the pin covers the qualification evidence. Intervention pins and report digests also changed. The [current qualification record](archive/qualification.json) includes those new pins.
+Story scores are summed in canonical order for each metric. Reordering independent stories preserves aggregates while position arrays, progress and population hashes reflect input order. After changing first-address qualification from a uniform baseline to a frequency baseline, all 30,287 position records, fitted policies and both aggregate scores matched [the original qualification](https://github.com/chrishayuk/qlm/blob/6ddd60a33b4038aa8b901487f18a86f0d21df9f1/docs/archive/qualification.json). The progressive 10,000-story fit changed from `0799815c` (0.2.2) to `f0775c1b` (0.2.3) because the pin covers the qualification evidence. Intervention pins and report digests also changed. The [frequency qualification record](https://github.com/chrishayuk/qlm/blob/bf65934ff371d037edc57f50e1736706177fb7d7/docs/archive/qualification.json) preserves those pins. The [graph plan qualification](archive/qualification.json) records the same fit with pin `8d32d24f`. The graph schema changes model identity. The evaluation positions and scientific scores are identical.
 
 ## First-address controls
 
@@ -71,3 +71,13 @@ python3 scripts/qualify/panels.py "$QLM_DATA" "$(mktemp -d)/qualification"
 The driver reopens between initial training, continued fitting and evaluation. It checks both rounded perplexities, withdrawal sensitivity and exact restoration of the prompt distribution, ordered support and seeded generation. [Recorded outputs](archive/qualification.json) include selected programs and pins. The small README fixture tests mechanics. Its scores have no scientific standing.
 
 Keep [historical protocols](archive/README.md) separate. A different alphabet, prefix policy, normalization denominator or training exposure can reverse the ordering.
+
+## Graph format comparison
+
+Run the panel procedure in separate clean checkouts of the [Learn baseline](https://github.com/chrishayuk/qlm/tree/19de1fbc58b7ab841edace173c13feaa9ed10eb2) and this change. Keep the resulting qualification directories and their respective CLI binaries separate. Supply their paths as environment variables and use the same verified population for both runs.
+
+```bash
+python3 scripts/qualify/authority.py "$BASE_CLI" "$BASE_RESULTS" "$NEW_CLI" "$NEW_RESULTS" "$QLM_DATA/held"
+```
+
+The comparison checks the entire two panel results except their pins and report digests. It also checks four prompts on the qualified, withdrawn and restored revisions, comparing every prediction field except the model pin. Case 133 includes all 1,458 ordered witnesses. The seeded prompts cover generation, empty input and multiple lines. A separate synthetic regression exercises independent permissions, direct allocation, a temporary loss of the third definition and restoration after relearning.
