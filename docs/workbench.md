@@ -29,15 +29,14 @@ The app remembers approved file locations and pins, chats, saved observations an
 
 Build the opt-in macOS app with `QLM_FOUNDATION2=1 bash apps/workbench/build-foundation.sh`. If you have set `QLM_NATIVE_CLI`, supply a worker built with `--features foundation2` or unset the variable before building. Use the new app path printed by the builder.
 
-Choose **Laboratory → Tokenization**. Each **Run demo** fits and reopens a temporary synthetic lesson. The active chat model stays untouched. Start at 100 stories.
+Choose **Laboratory → Tokenization**. Each lesson runs its example when you select it. Start at 100 stories. The model learns from ten repeating lines. Your edits probe a temporary revision and leave the chat model untouched. Choose **Run demo** after editing or **Reset example** to return to the starting text.
 
-1. **Repeated forms** shows where the two copies of Café occur. Expand the byte view and compare their identity prefixes.
-2. **Overlapping spans** shows several possible readings of the same characters. Turn off the retained filter to see rejected candidates. Click a span to run a fresh withdrawal. Compare the largest probability changes and verify restoration.
-3. **Next word** shows alternate completions and their sources. A form can have several proposal routes.
-4. **Invent a word** tests the spelling in a separate prompt. Edit the Invent field. Compare spelling cost, shortlist inclusion and the actual generated text.
-5. Switch the story count to 1, then 100 or 10,000 and run again. Watch the evidence change as the lesson repeats.
+1. **Words & bytes**. Why does Café take five bytes? The letter é uses two. Compare the two copies, then change just one é to e. Watch the spelling IDs and byte offsets.
+2. **Overlap**. Find `un` and `nh` in `unhappiness`. They share an n. Click a piece to see which next bytes become more or less likely when it loses its vote. Check that restoration reverses the change. Switch from 100 stories to one and run again. There is too little evidence to keep a span.
+3. **Prediction**. Try “In the garden the little” without a final space. The bars show which proposed words are most probable. Several sources can propose one word. Replace “little” with “happy” and compare.
+4. **New words**. Try `flibberwock`, then `happy`. The model sees the chosen word twice in a separate prompt. Can it spell the word? Did it propose it? Did it actually write it? In the 100-story lesson the first experiment ends with “happy bird.”
 
-The [CLI tour](tokenization.md) saves persistent revisions for replay. Workbench removes its temporary repository after each demonstration.
+The [CLI tour](tokenization.md) saves persistent revisions for replay. Workbench removes its temporary repository after each demonstration. The [qualification report](lexical-qualification.md) explains why even random examples can produce retained spans.
 
 ## Complete text or chat
 
