@@ -66,15 +66,9 @@ const LEX: &str = "lexical";
 pub(super) fn digest(data: &[u8]) -> String {
     hex(knotrail::pin(data))
 }
-// Never overlap ordered observation IDs with ledger chunks. Existing 1k pins stay byte-identical.
-fn layout(n: usize) -> Result<(Id, &'static [u8])> {
-    match n {
-        1..=1000 => Ok((10000, b"lexical-v1")),
-        1001..=10000 => Ok((20000, b"lexical-ladder-v2")),
-        10001..=100000 => Ok((120000, b"lexical-pages-v3")),
-        _ => Err("observation capacity".into()),
-    }
-}
+// Page and evidence addresses are disjoint across the entire story budget.
+const EVIDENCE: Id = 120000;
+const DEFINITION: &[u8] = b"lexical-pages-v3/log2-libm-0.2.16";
 // A page edge plus an ordered local ordinal identifies an occurrence even for equal text.
 
 const PAGE: &[u8] = b"UTF8/pages-v3";
@@ -120,7 +114,9 @@ pub(super) fn raw_save(
     parent: Option<&str>,
     cancel: Cancel,
 ) -> Result<String> {
-    let (base, version) = layout(docs.len())?;
+    if !(1..=super::MAX_STORIES).contains(&docs.len()) {
+        return Err("observation capacity".into());
+    }
     check(cancel)?;
     // A cancelled initial build must leave a retryable path. Prepare the
     // complete root commit in memory, creating the repository only at publication.
@@ -139,16 +135,13 @@ pub(super) fn raw_save(
         (None, None, Store::new())
     };
     let mut edits = vec![];
-    let paged = docs.len() > 10000;
-    let pages = if paged { pack(docs)? } else { vec![] };
-    let count = if paged { pages.len() } else { docs.len() };
+    let pages = pack(docs)?;
+    let count = pages.len();
     let blocks = ledger.chunks(60000);
     let raw_ids = STORY..STORY + count as Id;
-    let evidence_ids = base..base + blocks.len() as Id;
+    let evidence_ids = EVIDENCE..EVIDENCE + blocks.len() as Id;
     if let Some(pin) = parent {
-        // The parent was verified before acquisition. Knotrail inherits all
-        // declarations unless explicitly removed. Retire the *difference* of
-        // the two layouts, since an old evidence ID can become a new Raw ID.
+        // Retire any pages and evidence blocks absent from this revision.
         let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
         for node in g.nodes().map_err(err)? {
             check(cancel)?;
@@ -159,23 +152,12 @@ pub(super) fn raw_save(
             }
         }
     }
-    for i in 0..count {
+    for (i, page) in pages.iter().enumerate() {
         check(cancel)?;
-        let (label, data) = if paged {
-            ("RawPage", pages[i].as_slice())
-        } else {
-            ("Raw", docs[i].as_bytes())
-        };
-        put(&mut edits, STORY + i as Id, label, data, [])?;
+        put(&mut edits, STORY + i as Id, "RawPage", page, [])?;
     }
-    put(
-        &mut edits,
-        1,
-        "Observations",
-        if paged { PAGE } else { b"UTF8" },
-        raw_ids,
-    )?;
-    put(&mut edits, 2, "Definition", version, [1])?;
+    put(&mut edits, 1, "Observations", PAGE, raw_ids)?;
+    put(&mut edits, 2, "Definition", DEFINITION, [1])?;
     put(
         &mut edits,
         3,
@@ -185,7 +167,7 @@ pub(super) fn raw_save(
     )?;
     for (i, b) in blocks.enumerate() {
         check(cancel)?;
-        put(&mut edits, base + i as Id, "SpanEvidence", b, [2])?
+        put(&mut edits, EVIDENCE + i as Id, "SpanEvidence", b, [2])?
     }
     put(&mut edits, 4, "Authority", b"", [2, 3])?;
     let c = commit(&store, head.as_slice(), &edits).map_err(err)?;
@@ -212,15 +194,12 @@ pub(super) fn raw_open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapsho
     check(cancel)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
     let (name, ids) = get(&g, 1, "Observations")?;
-    let paged = name == PAGE;
-    let (base, version) = layout(if paged { 100000 } else { ids.len() })?;
-    if ids.len() > if paged { 15000 } else { 10000 } {
-        return Err("observation page count".into());
+    if name != PAGE || ids.is_empty() || ids.len() > 15000 {
+        return Err("observation pages".into());
     }
     let (sum, refs) = get(&g, 3, "Qualification")?;
     let (disabled, inputs) = get(&g, 4, "Authority")?;
-    if (!paged && name != b"UTF8")
-        || get(&g, 2, "Definition")? != (version.to_vec(), vec![1])
+    if get(&g, 2, "Definition")? != (DEFINITION.to_vec(), vec![1])
         || !refs.starts_with(&[1, 2])
         || inputs != [2, 3]
     {
@@ -235,28 +214,27 @@ pub(super) fn raw_open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapsho
         return Err("unreachable or unexpected graph declarations".into());
     }
     let mut docs = vec![];
+    let mut previous = 0;
     for (i, id) in ids.into_iter().enumerate() {
         check(cancel)?;
         if id != STORY + i as Id {
             return Err("changed story address".into());
         }
-        let (bytes, deps) = get(&g, id, if paged { "RawPage" } else { "Raw" })?;
+        let (bytes, deps) = get(&g, id, "RawPage")?;
         if !deps.is_empty() {
             return Err("changed observation order".into());
         }
-        if paged {
-            unpack(&bytes, &mut docs)?;
-        } else {
-            docs.push(String::from_utf8(bytes).map_err(err)?);
+        let start = docs.len();
+        unpack(&bytes, &mut docs)?;
+        if i > 0 && previous + 2 + docs[start].len() <= 60000 {
+            return Err("noncanonical observation page".into());
         }
-    }
-    if layout(docs.len())?.0 != base {
-        return Err("observation layout".into());
+        previous = bytes.len();
     }
     let mut ledger = vec![];
     for (i, &id) in refs.iter().skip(2).enumerate() {
         check(cancel)?;
-        if id != base + i as Id {
+        if id != EVIDENCE + i as Id {
             return Err("changed evidence address".into());
         }
         let (bytes, deps) = get(&g, id, "SpanEvidence")?;
@@ -297,13 +275,20 @@ pub(super) fn switch(path: &Path, pin: &str, key: &[u8], cancel: Cancel) -> Resu
 mod layout_tests {
     use super::*;
     #[test]
-    fn lexical_layout_keeps_story_and_ledger_ids_disjoint() {
-        for n in [1, 1000, 1001, 2500, 5000, 10000, 10001, 100000] {
-            let (base, _) = layout(n).unwrap();
-            assert!(STORY + n as Id <= base);
+    fn packed_records_preserve_boundaries_and_reject_truncation() {
+        const { assert!(STORY + super::super::MAX_STORIES as Id <= EVIDENCE) };
+        let mut docs = vec!["a".repeat(7498); 8];
+        docs.push(String::new());
+        let pages = pack(&docs).unwrap();
+        assert_eq!(pages[0].len(), 60000);
+        assert_eq!(pages[1], [0, 0]);
+        let mut copy = Vec::new();
+        for page in pages {
+            unpack(&page, &mut copy).unwrap();
         }
-        assert_eq!(layout(1000).unwrap().0, 10000);
-        assert_ne!(layout(1000), layout(1001));
-        assert!(layout(0).is_err() && layout(100001).is_err());
+        assert_eq!(copy, docs);
+        for bad in [&[][..], &[0], &[2, 0, 1], &[1, 0, 255]] {
+            assert!(unpack(bad, &mut vec![]).is_err());
+        }
     }
 }

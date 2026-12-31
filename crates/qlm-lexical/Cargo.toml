@@ -3,10 +3,11 @@ name = "qlm-lexical"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Foundation 2 research candidate for lossless lexical observations"
+description = "QLM lexical research candidate for lossless lexical observations"
 publish = false
 
 [dependencies]
+libm = { version = "=0.2.16", default-features = false }
 knotrail.workspace = true
 knotrail-learn.workspace = true
 serde = {version="1", features=["derive"]}

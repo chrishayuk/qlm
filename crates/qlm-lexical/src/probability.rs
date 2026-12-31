@@ -277,10 +277,10 @@ impl Model {
         let mut bits = 0.;
         for (i, &b) in p.iter().enumerate() {
             check(cancel)?;
-            bits -= m.predict(&p[..i])[b as usize].log2();
+            bits -= libm::log2(m.predict(&p[..i])[b as usize]);
         }
         check(cancel)?;
-        let stop_bits = -m.predict(p)[EOS].log2();
+        let stop_bits = -libm::log2(m.predict(p)[EOS]);
         bits += stop_bits;
         Ok(Score {
             bytes: p.len(),

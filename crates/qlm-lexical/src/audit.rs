@@ -74,7 +74,7 @@ impl Model {
                 // Centre each pair at its own control to preserve the exact
                 // log ratio arithmetic of the original compact ledger.
                 control.push((id.clone(), Some(0.)));
-                proposal.push((id, Some((candidate / prior).log2())));
+                proposal.push((id, Some(libm::log2(candidate / prior))));
                 witnesses.push(Witness {
                     occurrence: self.occurrence(story, start, end)?,
                     next,

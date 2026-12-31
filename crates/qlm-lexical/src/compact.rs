@@ -176,7 +176,7 @@ impl Build<'_> {
                 }
                 let old = &mut self.prior[p as usize - self.split];
                 let new = counts.one(*old, symbol(self.text[p as usize]));
-                gain += (new / *old).log2();
+                gain += libm::log2(new / *old);
                 *old = new;
             }
             let checks = events.len() - n;
@@ -370,5 +370,13 @@ impl Trie {
             qualified: n.active,
             enabled: n.active && !n.disabled,
         })
+    }
+}
+
+impl Model {
+    /// Number of recorded and qualified keys, independent of current authority.
+    pub fn inventory(&self) -> (usize, usize) {
+        let nodes = &self.span.trie.nodes[1..];
+        (nodes.len(), nodes.iter().filter(|n| n.active).count())
     }
 }

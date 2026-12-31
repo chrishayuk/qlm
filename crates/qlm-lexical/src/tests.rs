@@ -38,7 +38,8 @@ fn fixture() -> Vec<String> {
     .collect();
     docs
 }
-// Independent token004 oracle from a498dc74, with the five-gram bit excluded.
+// Predictions and proposals use the independent a498dc74 oracle.
+// The evidence digest is specific to the libm revision of the ledger.
 #[test]
 fn standalone_conformance() -> Result<()> {
     let docs = fixture();
@@ -57,7 +58,7 @@ fn standalone_conformance() -> Result<()> {
     let pin = Model::build(&path, &docs)?;
     assert_eq!(
         graph::digest(&graph::raw_open(&path, &pin, &|| false)?.ledger),
-        "0efdc79fb0fafbcdc848d682d9f08fddf7819a08df6ccc8341e9336ab426057b"
+        "ed4d13078b66a8edbb22fee3330124657aa9d5046287511b008cfb9bb59819ac"
     );
     let m = Model::open(&path, &pin)?;
     let mut dist = Vec::new();
@@ -146,12 +147,12 @@ fn lossless_occurrences_and_open_expression() -> Result<()> {
                     .is_none_or(|e| e.error_len().is_none());
                 assert_eq!(*q > 0., legal);
             }
-            bits -= d[s.as_bytes().get(i).map_or(EOS, |b| *b as usize)].log2();
+            bits -= libm::log2(d[s.as_bytes().get(i).map_or(EOS, |b| *b as usize)]);
         }
         let score = m.score(s)?;
         assert_eq!(score.bits, bits);
         assert_eq!(score.bits_per_byte.is_none(), s.is_empty());
-        assert_eq!(score.stop_bits, -m.predict(s.as_bytes())?[EOS].log2());
+        assert_eq!(score.stop_bits, -libm::log2(m.predict(s.as_bytes())?[EOS]));
     }
     for invalid in [
         &[255][..],
@@ -284,6 +285,7 @@ fn ordered_audit_matches_every_key_and_does_not_confer_authority() -> Result<()>
     let m = Model::open(&path, &pin)?;
     let mut seen = std::collections::BTreeSet::new();
     let mut qualified = None;
+    let mut total = 0;
     for (story, text) in docs.iter().enumerate() {
         for end in 1..=text.len() {
             for e in m.spans_at(story, end)? {
@@ -299,16 +301,20 @@ fn ordered_audit_matches_every_key_and_does_not_confer_authority() -> Result<()>
                     assert!(witness.occurrence.story >= docs.len() * 4 / 5);
                 }
                 if e.qualified {
+                    total += 1;
                     qualified = Some(e)
                 }
             }
         }
     }
+    assert_eq!(m.inventory(), (seen.len(), total));
     let e = qualified.unwrap();
     assert!(m.audit(&e.key, 0).is_err());
     assert!(m.audit_with(&e.key, 128, &|| true).is_err());
     let off = Model::set_span(&path, &pin, &e.key, false)?;
-    let a = Model::open(&path, &off)?.audit(&e.key, 128)?;
+    let withdrawn = Model::open(&path, &off)?;
+    assert_eq!(withdrawn.inventory(), m.inventory());
+    let a = withdrawn.audit(&e.key, 128)?;
     assert!(!a.evidence.enabled);
     assert!(a.evidence.qualified);
     assert_eq!(a.matched.unwrap().net, e.gain);
@@ -406,24 +412,20 @@ fn census(path: &std::path::Path, pin: &str) -> Result<([u8; 32], usize, usize)>
         (seen.len() as u64, uses.len() as u64)
     );
     let count = |label: &str| nodes.iter().filter(|n| n.record.label == label).count();
-    Ok((
-        g.state(),
-        count("Raw") + count("RawPage"),
-        count("SpanEvidence"),
-    ))
+    assert_eq!(count("Raw"), 0);
+    Ok((g.state(), count("RawPage"), count("SpanEvidence")))
 }
 
 #[test]
-fn layout_transitions_retire_every_unreachable_node_and_keep_old_revisions() -> Result<()> {
+fn paged_growth_preserves_closure_and_parent_revisions() -> Result<()> {
     let temp = Scratch::new();
     let path = temp.path();
-    // 46 bytes per packed record gives exactly eight pages. Jumping to
-    // 10k also reassigns the initial ledger address to an observation.
+    // 46 bytes per packed record gives exactly eight pages at 10k.
     let docs = vec!["abcdefghijklmnopqrstuv".repeat(2); 10001];
     let a = Model::build(&path, &docs[..1000])?;
     let b = Model::append(&path, &a, &docs[1000..10000])?;
     let c = Model::append(&path, &b, &docs[10000..])?;
-    for (pin, n, physical) in [(&a, 1000, 1000), (&b, 10000, 10000), (&c, 10001, 8)] {
+    for (pin, n, physical) in [(&a, 1000, 1), (&b, 10000, 8), (&c, 10001, 8)] {
         let (_, raw, blocks) = census(&path, pin)?;
         assert_eq!(raw, physical);
         assert!(blocks > 0);

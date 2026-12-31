@@ -23,3 +23,7 @@ workspace = true
 [[example]]
 name = "lexical_qualification"
 required-features = ["foundation2"]
+
+[[example]]
+name = "lexical_exchange"
+required-features = ["foundation2"]
