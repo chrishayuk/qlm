@@ -2,6 +2,10 @@
 
 Standalone extraction of the compact observation, qualification and probability code from the QLM lexical experiments. The original Foundation model, its pins and its generation rules remain separate. This crate exposes Rust research interfaces. Runtime integration belongs to Foundation.
 
+## Independent qualification
+
+Start with the [benchmarks and reproduction guide](BENCHMARKS.md), the [public conformance fixtures](fixtures/README.md) and the [statistical protocol and results](STATISTICS.md). The current filter admits spans on independent noise. In this crate, “qualified” records the decision of that experimental rule. It does not establish that a span will improve new predictions. Promotion remains blocked pending independent review.
+
 ## What survives a restart
 
 A single Knotrail repository holds branch `lexical`. Its four roots are ordered observations, definition, qualification and authority. Every history packs length-prefixed UTF-8 on ordered pages of up to 60,000 bytes. A two-byte little-endian length precedes each story. A new page begins only if the next story would overflow the current page. An empty string is a story. NUL, CRLF, literal markers, exact Unicode spelling and repeated observations survive. A byte interval is half-open. Its occurrence includes revision and story ordinal. Equal contents have equal content identities even at distinct addresses. Individual bytes, words and spans do not need separate graph nodes.

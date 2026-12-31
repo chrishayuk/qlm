@@ -1,0 +1,114 @@
+Benchmarking acquisition/ingest_discover_qualify_publish
+Benchmarking acquisition/ingest_discover_qualify_publish: Warming up for 250.00 ms
+Benchmarking acquisition/ingest_discover_qualify_publish: Collecting 12 samples in estimated 1.1316 s (24 iterations)
+Benchmarking acquisition/ingest_discover_qualify_publish: Analyzing
+acquisition/ingest_discover_qualify_publish
+                        time:   [45.930 ms 47.376 ms 49.031 ms]
+                        thrpt:  [77.677 KiB/s 80.392 KiB/s 82.922 KiB/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+Benchmarking acquisition/cold_reconstruct_all_candidates
+Benchmarking acquisition/cold_reconstruct_all_candidates: Warming up for 250.00 ms
+Benchmarking acquisition/cold_reconstruct_all_candidates: Collecting 12 samples in estimated 1.0781 s (468 iterations)
+Benchmarking acquisition/cold_reconstruct_all_candidates: Analyzing
+acquisition/cold_reconstruct_all_candidates
+                        time:   [2.2505 ms 2.2779 ms 2.3059 ms]
+                        thrpt:  [1.8569 Melem/s 1.8798 Melem/s 1.9027 Melem/s]
+Benchmarking acquisition/identity_materialisation
+Benchmarking acquisition/identity_materialisation: Warming up for 250.00 ms
+Benchmarking acquisition/identity_materialisation: Collecting 12 samples in estimated 1.0008 s (87k iterations)
+Benchmarking acquisition/identity_materialisation: Analyzing
+acquisition/identity_materialisation
+                        time:   [11.693 µs 11.730 µs 11.776 µs]
+                        thrpt:  [764.27 Kelem/s 767.26 Kelem/s 769.66 Kelem/s]
+Found 2 outliers among 12 measurements (16.67%)
+  1 (8.33%) low severe
+  1 (8.33%) low mild
+Benchmarking acquisition/independent_qualification_audit
+Benchmarking acquisition/independent_qualification_audit: Warming up for 250.00 ms
+Benchmarking acquisition/independent_qualification_audit: Collecting 12 samples in estimated 1.0003 s (29k iterations)
+Benchmarking acquisition/independent_qualification_audit: Analyzing
+acquisition/independent_qualification_audit
+                        time:   [33.508 µs 33.729 µs 33.916 µs]
+                        thrpt:  [29.484 Kelem/s 29.648 Kelem/s 29.844 Kelem/s]
+
+Benchmarking prediction/next_byte
+Benchmarking prediction/next_byte: Warming up for 250.00 ms
+Benchmarking prediction/next_byte: Collecting 12 samples in estimated 1.0000 s (1.3M iterations)
+Benchmarking prediction/next_byte: Analyzing
+prediction/next_byte    time:   [769.03 ns 810.15 ns 869.62 ns]
+                        thrpt:  [1.1499 Melem/s 1.2343 Melem/s 1.3003 Melem/s]
+Found 2 outliers among 12 measurements (16.67%)
+  1 (8.33%) high mild
+  1 (8.33%) high severe
+Benchmarking prediction/retrieve_candidates
+Benchmarking prediction/retrieve_candidates: Warming up for 250.00 ms
+Benchmarking prediction/retrieve_candidates: Collecting 12 samples in estimated 1.0004 s (8190 iterations)
+Benchmarking prediction/retrieve_candidates: Analyzing
+prediction/retrieve_candidates
+                        time:   [133.23 µs 145.37 µs 170.32 µs]
+                        thrpt:  [5.8714 Kelem/s 6.8792 Kelem/s 7.5058 Kelem/s]
+Found 2 outliers among 12 measurements (16.67%)
+  2 (16.67%) high severe
+Benchmarking prediction/novel_utf8_4
+Benchmarking prediction/novel_utf8_4: Warming up for 250.00 ms
+Benchmarking prediction/novel_utf8_4: Collecting 12 samples in estimated 1.0000 s (417k iterations)
+Benchmarking prediction/novel_utf8_4: Analyzing
+prediction/novel_utf8_4 time:   [2.1753 µs 2.3268 µs 2.5066 µs]
+                        thrpt:  [1.5219 MiB/s 1.6395 MiB/s 1.7536 MiB/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+Benchmarking prediction/novel_utf8_16
+Benchmarking prediction/novel_utf8_16: Warming up for 250.00 ms
+Benchmarking prediction/novel_utf8_16: Collecting 12 samples in estimated 1.0005 s (128k iterations)
+Benchmarking prediction/novel_utf8_16: Analyzing
+prediction/novel_utf8_16
+                        time:   [7.5120 µs 7.7202 µs 8.0459 µs]
+                        thrpt:  [1.8965 MiB/s 1.9765 MiB/s 2.0313 MiB/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+Benchmarking prediction/novel_utf8_64
+Benchmarking prediction/novel_utf8_64: Warming up for 250.00 ms
+Benchmarking prediction/novel_utf8_64: Collecting 12 samples in estimated 1.0004 s (32k iterations)
+Benchmarking prediction/novel_utf8_64: Analyzing
+prediction/novel_utf8_64
+                        time:   [31.039 µs 32.340 µs 34.354 µs]
+                        thrpt:  [1.7766 MiB/s 1.8873 MiB/s 1.9664 MiB/s]
+Found 3 outliers among 12 measurements (25.00%)
+  1 (8.33%) low mild
+  2 (16.67%) high severe
+Benchmarking prediction/novel_utf8_256
+Benchmarking prediction/novel_utf8_256: Warming up for 250.00 ms
+Benchmarking prediction/novel_utf8_256: Collecting 12 samples in estimated 1.0098 s (7488 iterations)
+Benchmarking prediction/novel_utf8_256: Analyzing
+prediction/novel_utf8_256
+                        time:   [156.88 µs 169.50 µs 190.82 µs]
+                        thrpt:  [1.2794 MiB/s 1.4404 MiB/s 1.5562 MiB/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+
+Benchmarking persistence/append
+Benchmarking persistence/append: Warming up for 250.00 ms
+Benchmarking persistence/append: Collecting 12 samples in estimated 1.7946 s (24 iterations)
+Benchmarking persistence/append: Analyzing
+persistence/append      time:   [24.732 ms 28.460 ms 32.838 ms]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+
+Benchmarking persistence/withdraw
+Benchmarking persistence/withdraw: Warming up for 250.00 ms
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 1.5s, or reduce sample count to 10.
+Benchmarking persistence/withdraw: Collecting 12 samples in estimated 1.5406 s (12 iterations)
+Benchmarking persistence/withdraw: Analyzing
+persistence/withdraw    time:   [33.237 ms 40.260 ms 48.808 ms]
+Found 2 outliers among 12 measurements (16.67%)
+  2 (16.67%) high severe
+
+Benchmarking persistence/restore
+Benchmarking persistence/restore: Warming up for 250.00 ms
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 2.5s, or reduce sample count to 10.
+Benchmarking persistence/restore: Collecting 12 samples in estimated 2.5494 s (12 iterations)
+Benchmarking persistence/restore: Analyzing
+persistence/restore     time:   [29.649 ms 37.375 ms 45.813 ms]
