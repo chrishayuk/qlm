@@ -104,7 +104,7 @@ impl Trie {
             d[i as usize] += n as f64 / den;
         }
     }
-    pub(super) fn apply(&self, p: &[u8], d: &mut Distribution, mode: &str) {
+    pub(super) fn apply(&self, p: &[u8], d: &mut Distribution, mode: &str, mask: Option<&[bool]>) {
         let mut node = &self.nodes[0];
         let mut last = None;
         for &b in p.iter().rev().take(MAX) {
@@ -114,7 +114,8 @@ impl Trie {
                 break;
             };
             node = &children[i];
-            if !node.disabled && (mode == "frequency" || node.active) {
+            if !node.disabled && (mode == "frequency" || mask.map_or(node.active, |v| v[start + i]))
+            {
                 if mode == "longest" {
                     last = Some(node);
                 } else {
@@ -378,5 +379,61 @@ impl Model {
     pub fn inventory(&self) -> (usize, usize) {
         let nodes = &self.span.trie.nodes[1..];
         (nodes.len(), nodes.iter().filter(|n| n.active).count())
+    }
+}
+
+// Diagnostic only. Permute qualification decisions within length and
+// floor(log2(fit support)) strata. Neither the observations nor the fitted
+// node weights change. The caller never gets a mutable execution mask.
+impl Trie {
+    pub(super) fn shuffled(&self, mut seed: u64, cancel: Cancel) -> Result<Vec<bool>> {
+        check(cancel)?;
+        let mut bins = BTreeMap::<(u8, u32), Vec<u32>>::new();
+        let mut depth = vec![0u8; self.nodes.len()];
+        let mut flags = Vec::with_capacity(self.nodes.len());
+        for (i, n) in self.nodes.iter().enumerate() {
+            if i.is_multiple_of(65536) {
+                check(cancel)?;
+            }
+            flags.push(n.active);
+            if i > 0 {
+                bins.entry((depth[i], n.train.ilog2()))
+                    .or_default()
+                    .push(i as u32);
+            }
+            let child_depth = depth[i] + 1;
+            let start = n.first as usize;
+            depth[start..start + n.children as usize].fill(child_depth);
+        }
+        for group in bins.values() {
+            for i in (1..group.len()).rev() {
+                if i.is_multiple_of(65536) {
+                    check(cancel)?;
+                }
+                seed = seed.wrapping_add(0x9e3779b97f4a7c15);
+                let mut v = seed;
+                v = (v ^ (v >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+                v = (v ^ (v >> 27)).wrapping_mul(0x94d049bb133111eb);
+                let j = (((v ^ (v >> 31)) as u128 * (i + 1) as u128) >> 64) as usize;
+                flags.swap(group[i] as usize, group[j] as usize);
+            }
+        }
+        Ok(flags)
+    }
+}
+
+impl Trie {
+    // Diagnostic defined before the independent lexical confirmation.
+    // A count penalty is not an estimate of false discovery probability.
+    pub(super) fn charged(&self, cancel: Cancel) -> Result<Vec<bool>> {
+        let threshold = 1. + libm::log2((self.nodes.len() - 1).max(1) as f64);
+        let mut flags = Vec::with_capacity(self.nodes.len());
+        for (i, n) in self.nodes.iter().enumerate() {
+            if i.is_multiple_of(65536) {
+                check(cancel)?;
+            }
+            flags.push(n.total - n.train >= 2 && n.gain > threshold);
+        }
+        Ok(flags)
     }
 }

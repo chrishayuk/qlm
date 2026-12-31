@@ -189,6 +189,7 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     assert_ne!(off.predict(p)?, before);
     assert_eq!(off.predict(b"unrelated!")?, m.predict(b"unrelated!")?);
     assert_eq!(off.withdrawn(), Some(span.key.as_slice()));
+    assert!(off.score_controls(&docs, 17, &|| false).is_err());
     let e = off.evidence(&span.key).unwrap();
     assert!(e.qualified && !e.enabled);
     assert!(Model::set_span(&path, &a, &span.key, false).is_err());
@@ -480,5 +481,39 @@ fn refuses_orphan_even_with_valid_graph_and_unchanged_ledger() -> Result<()> {
     assert!(matches!(Model::open(&path,&bad),Err(e) if e.contains("unreachable")));
     assert!(Model::append(&path, &bad, &docs).is_err());
     assert_eq!(Model::open(&path, &good)?.stories(), docs);
+    Ok(())
+}
+
+#[test]
+fn read_only_scoring_controls() -> Result<()> {
+    let dir = Scratch::new();
+    let path = dir.path();
+    let stories = fixture();
+    let pin = Model::build(&path, &stories)?;
+    let m = Model::open(&path, &pin)?;
+    let before = m.predict(b"Ada")?;
+    let probe = vec!["".to_owned(), "Ada had 🫖".into(), "Mia had tea.".into()];
+    let results = m.score_controls(&probe, 17, &|| false)?;
+    assert_eq!(results.len(), 3);
+    let replay = m.score_controls(&probe, 17, &|| false)?;
+    for (i, r) in results.iter().enumerate() {
+        assert_eq!(r.full.bits, m.score(&probe[i])?.bits);
+        assert_eq!(r.shuffled.bits, replay[i].shuffled.bits);
+        assert_eq!(r.full.bytes, probe[i].len());
+        assert!(r.charged_keys <= m.inventory().1);
+        assert!(r.marginal.bits.is_finite());
+        assert!(r.all.bits.is_finite() && r.fourgram.bits.is_finite());
+    }
+    let flags = m.span.trie.shuffled(17, &|| false)?;
+    assert_eq!(flags.iter().filter(|&&v| v).count(), m.inventory().1);
+    assert_eq!(results[0].disabled.bits, results[0].full.bits);
+    assert_eq!(results[0].uniform.bits_per_byte, None);
+    assert!(results.iter().any(|r| r.full.bits != r.disabled.bits));
+    assert_eq!(m.predict(b"Ada")?, before);
+    assert!(m.score_controls(&[], 17, &|| false).is_err());
+    assert!(m.score_controls(&probe, 17, &|| true).is_err());
+    assert!(m
+        .score_controls(&["a".repeat(MAX_PREFIX_BYTES + 1)], 17, &|| false)
+        .is_err());
     Ok(())
 }

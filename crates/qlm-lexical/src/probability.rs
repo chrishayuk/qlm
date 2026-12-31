@@ -124,27 +124,39 @@ struct Predictor<'a> {
     span: &'a Span,
     words: &'a compact::Starts,
     mode: &'a str,
+    mask: Option<&'a [bool]>,
 }
 impl Predictor<'_> {
     fn predict(&self, p: &[u8]) -> Distribution {
         let mut d = self.span.base;
         match self.mode {
-            "words" | "prompt" | "joint" => {
+            "uniform" => d.fill(1. / 257.),
+            "marginal" => (),
+            "fourgram" => {
+                self.span
+                    .trie
+                    .apply(&p[p.len().saturating_sub(3)..], &mut d, "frequency", None)
+            }
+            "words" | "prompt" | "joint" | "disabled" | "all" => {
                 for key in word_keys(p) {
                     self.words.apply(key, &mut d);
                 }
                 if self.mode != "words" {
                     local(p, &mut d)
                 }
-                if self.mode == "joint" {
+                if matches!(self.mode, "joint" | "disabled" | "all") {
                     let mut s = self.span.base;
-                    self.span.trie.apply(p, &mut s, "utility");
+                    if self.mode == "all" {
+                        self.span.trie.apply(p, &mut s, "frequency", None);
+                    } else if self.mode == "joint" {
+                        self.span.trie.apply(p, &mut s, "utility", self.mask);
+                    }
                     for (x, q) in d.iter_mut().zip(s) {
                         *x = (*x + q) * 0.5
                     }
                 }
             }
-            _ => self.span.trie.apply(p, &mut d, self.mode),
+            _ => self.span.trie.apply(p, &mut d, self.mode, None),
         }
         project(p, &mut d);
         d
@@ -259,6 +271,7 @@ impl Model {
             span: &self.span,
             words: &self.words,
             mode,
+            mask: None,
         }
     }
     /// Byte events 0..255 plus EOS. An unfinished scalar permits only legal continuations.
@@ -271,9 +284,19 @@ impl Model {
     }
     /// Score every byte and exactly one stop. The empty story has no byte denominator.
     pub fn score_with(&self, text: &str, cancel: Cancel) -> Result<Score> {
+        self.score_arm(text, "joint", None, cancel)
+    }
+    fn score_arm(
+        &self,
+        text: &str,
+        mode: &'static str,
+        mask: Option<&[bool]>,
+        cancel: Cancel,
+    ) -> Result<Score> {
         let p = text.as_bytes();
         validate_prefix(p)?;
-        let m = self.predictor("joint");
+        let mut m = self.predictor(mode);
+        m.mask = mask;
         let mut bits = 0.;
         for (i, &b) in p.iter().enumerate() {
             check(cancel)?;
@@ -396,5 +419,55 @@ impl Model {
             Err(e) => return Err(err(e)),
         };
         Ok(Generation { text, stop })
+    }
+}
+
+/// Read-only scoring contrasts. Each row is a complete story including stop.
+#[derive(Debug, Serialize)]
+pub struct ControlScores {
+    pub uniform: Score,
+    pub marginal: Score,
+    pub fourgram: Score,
+    pub disabled: Score,
+    pub prompt: Score,
+    pub all: Score,
+    pub shuffled: Score,
+    pub charged: Score,
+    pub charged_keys: usize,
+    pub full: Score,
+}
+
+impl Model {
+    /// One seeded permutation per panel. No scoring intervention changes authority.
+    pub fn score_controls(
+        &self,
+        texts: &[String],
+        seed: u64,
+        cancel: Cancel,
+    ) -> Result<Vec<ControlScores>> {
+        if self.withdrawn().is_some() || texts.is_empty() || texts.len() > MAX_STORIES {
+            return Err("expected intact revision and bounded nonempty panel".into());
+        }
+        let flags = self.span.trie.shuffled(seed, cancel)?;
+        let charged = self.span.trie.charged(cancel)?;
+        let charged_keys = charged.iter().filter(|&&active| active).count();
+        texts
+            .iter()
+            .map(|text| {
+                let score = |mode| self.score_arm(text, mode, None, cancel);
+                Ok(ControlScores {
+                    uniform: score("uniform")?,
+                    marginal: score("marginal")?,
+                    fourgram: score("fourgram")?,
+                    disabled: score("disabled")?,
+                    prompt: score("prompt")?,
+                    all: score("all")?,
+                    shuffled: self.score_arm(text, "joint", Some(&flags), cancel)?,
+                    charged: self.score_arm(text, "joint", Some(&charged), cancel)?,
+                    charged_keys,
+                    full: self.score_with(text, cancel)?,
+                })
+            })
+            .collect()
     }
 }

@@ -102,16 +102,44 @@ fn read(path: &str, budget: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn natural(db: &Path, train: &str, held: &str) -> Result<()> {
+// Preserve every whitespace run and each story's spelling histogram.
+// Do not pool the training, checking or held-out origins.
+fn permute_words(stories: &mut [String], mut state: u64) {
+    for text in stories {
+        let mut words = text.split_ascii_whitespace().collect::<Vec<_>>();
+        for i in (1..words.len()).rev() {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            words.swap(i, ((state as u128 * (i + 1) as u128) >> 64) as usize);
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut inside = false;
+        for c in text.chars() {
+            if c.is_ascii_whitespace() {
+                out.push(c);
+                inside = false;
+            } else if !inside {
+                out.push_str(words.pop().unwrap());
+                inside = true;
+            }
+        }
+        assert!(words.is_empty());
+        assert_eq!(text.len(), out.len());
+        *text = out;
+    }
+}
+
+fn natural(db: &Path, train: &str, held: &str, mode: &str) -> Result<()> {
     let raw = read(train, 160_000_000)?;
     let data = read(held, 2_000_000)?;
-    let stories = std::str::from_utf8(&raw)
+    let mut stories = std::str::from_utf8(&raw)
         .map_err(|e| e.to_string())?
         .split('\0')
         .take(1000)
         .map(String::from)
         .collect::<Vec<_>>();
-    let panel: Vec<String> = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+    let mut panel: Vec<String> = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
     let norm = |s: &String| {
         s.split_whitespace()
             .collect::<Vec<_>>()
@@ -127,8 +155,25 @@ fn natural(db: &Path, train: &str, held: &str) -> Result<()> {
     {
         return Err("need 1,000 training and 100 distinct disjoint probe stories".into());
     }
+    if mode == "permuted" {
+        permute_words(&mut stories, 101);
+        permute_words(&mut panel, 202);
+        let roots: BTreeSet<_> = stories.iter().map(norm).collect();
+        let checks: BTreeSet<_> = panel.iter().map(norm).collect();
+        if checks.len() != panel.len() || !roots.is_disjoint(&checks) {
+            return Err("overlap after permutation".into());
+        }
+    }
     let pin = Model::fit(db, &stories, &|| false)?;
     let m = Model::open(db, &pin, &|| false)?;
+    if mode != "natural" {
+        let mut report = m.score_ladder(&panel, 17, &|| false)?;
+        report["mode"] = json!(mode);
+        report["training_stream"] = json!(sha256(&raw));
+        report["panel"] = json!(sha256(&data));
+        println!("{report}");
+        return Ok(());
+    }
     let mut bits = 0.;
     let mut stops = 0.;
     let mut bytes = 0;
@@ -174,15 +219,58 @@ fn replay(db: &Path, pin: &str, prompts: &str) -> Result<()> {
     Ok(())
 }
 
+// A small public end-to-end fixture. Hold out every eleventh combination.
+fn public_ladder(db: &Path) -> Result<()> {
+    let mut fit = Vec::new();
+    let mut panel = Vec::new();
+    for name in [
+        "Kit", "Ada", "Rae", "Léo", "Mia", "Nia", "Tia", "Sam", "Uma", "Kai",
+    ] {
+        for verb in ["found", "lost", "hid", "kept", "saw"] {
+            for item in [
+                "a ball",
+                "the blue bag",
+                "a bird",
+                "one toy",
+                "two boxes",
+                "a bell",
+                "the key",
+                "a book",
+                "some tea",
+                "a cake",
+            ] {
+                let example = format!("{name} {verb} {item}.\n{name} went home.");
+                if (fit.len() + panel.len()).is_multiple_of(11) {
+                    panel.push(example)
+                } else {
+                    fit.push(example)
+                }
+            }
+        }
+    }
+    let pin = Model::fit(db, &fit, &|| false)?;
+    let m = Model::open(db, &pin, &|| false)?;
+    println!("{}", m.score_ladder(&panel, 17, &|| false)?);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [mode,db,stream] if mode=="scale"=>scale(Path::new(db),stream),
-        [mode,db,pin,prompts] if mode=="replay"=>replay(Path::new(db),pin,prompts),
+        [mode, db, stream] if mode == "scale" => scale(Path::new(db), stream),
+        [mode, db, pin, prompts] if mode == "replay" => replay(Path::new(db), pin, prompts),
         [mode, root, n] if mode == "controls" => {
             controls(Path::new(root), n.parse().map_err(|_| "seed count")?)
         }
-        [mode, db, train, held] if mode == "natural" => natural(Path::new(db), train, held),
-        _ => Err("controls NEW_DIR SEEDS | natural NEW_DB NUL_STREAM JSON_STORIES | scale NEW_DB NUL_STREAM | replay DB PIN JSON_PROMPTS".into()),
+        [mode, db, train, held] if matches!(mode.as_str(), "natural" | "ladder" | "permuted") => {
+            natural(Path::new(db), train, held, mode)
+        }
+        [mode, db] if mode == "public" => public_ladder(Path::new(db)),
+        _ => Err(concat!(
+            "public NEW_DB | controls NEW_DIR SEEDS | ",
+            "natural/ladder/permuted NEW_DB NUL_STREAM JSON_STORIES | ",
+            "scale NEW_DB NUL_STREAM | replay DB PIN JSON_PROMPTS"
+        )
+        .into()),
     }
 }

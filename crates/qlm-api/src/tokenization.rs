@@ -78,6 +78,10 @@ mod tests {
         assert_eq!(invention["generated"], false);
         assert_eq!(invention["generation"]["text"], "happy bird.");
         let held = vec![text.into(), "unhappy".into(), String::new()];
+        let ladder = m.score_ladder(&held, 17, stop)?;
+        assert_eq!(ladder["arms"]["full"]["full_vs_arm"]["equal"], 3);
+        assert!(m.score_ladder(&[], 17, stop).is_err());
+        assert!(m.score_ladder(&held, 17, &|| true).is_err());
         let audit = m.audit(b"un", 10, stop)?;
         assert_eq!(audit.witnesses.len(), 10);
         assert!(m.audit(b"un", 9, stop).is_err());

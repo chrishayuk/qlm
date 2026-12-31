@@ -11,8 +11,8 @@ pub use audit::{Audit, Witness};
 mod compact;
 mod graph;
 mod probability;
+pub use probability::{ControlScores, Distribution, EOS};
 use probability::{Counts, MAX};
-pub use probability::{Distribution, EOS};
 pub type Result<T> = std::result::Result<T, String>;
 pub type Cancel<'a> = &'a dyn Fn() -> bool;
 fn err(e: impl std::fmt::Debug) -> String {
