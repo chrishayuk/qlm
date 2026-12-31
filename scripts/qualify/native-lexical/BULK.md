@@ -4,6 +4,43 @@ This follow-up keeps every recorded span, including keys that fail the local
 screen. It uses released Knotrail 0.10.2. Core owns all storage and indexes.
 The prediction rule, proposal paths and screen remain unchanged.
 
+## Breaking lexical format change
+
+The predictor node declares `lexical-native-v2/log2-libm-0.2.16`. The first
+import hashes the same identifier. The v1 writer at `6397b616` stored
+suffix traversal order. The original bulk prototype at `7de8513a` reused
+that identifier for fourth-occurrence order. Keep those repositories
+with the exact code that wrote them. Neither is a v2 input. Use a new fit
+for v2 and re-establish any interventions explicitly. A refit alone cannot
+preserve historical pins, manual withdrawals or downstream references.
+
+The [rejection test](reject-incompatible.sh) uses the release example
+`lexical_exchange` from two isolated builds. Build each with
+`cargo build --release --locked -p qlm-api --features foundation2 --example lexical_exchange`.
+Run the following once per archived reader, with a fresh output path.
+
+```sh
+bash scripts/qualify/native-lexical/reject-incompatible.sh "$V1_READER" "$V2_READER" "$OUT"
+```
+
+It checks equal predictive receipts and distinct pins, rejection in both
+directions and successful reopening by the original reader after a rejected
+attempt. The Rust unit test also changes only the declared version in an
+otherwise valid revision and checks head, pinned read, append and withdrawal
+fail before changing state. No legacy loader is included.
+
+On macOS arm64 both archived readers rejected the v2 exchange repository
+and the v2 reader rejected both of their repositories. Repeating the v2
+read against the six archived producer artifacts from runs 53041876350
+and 53041963914 (macOS, Ubuntu and Windows) rejected all six. The v2
+exchange pin starts with `ac2a37d0`. The [prediction digest](exchange.txt)
+was identical for all three builds. The four synthetic prediction profiles
+passed the existing quality checks after refreshing only their revision pins.
+
+The large natural-corpus timings, graph sizes and pins below describe
+the earlier bulk prototype. The current synthetic fixtures exercise the v2
+identifier. The natural 100k graph has not been rebuilt under v2.
+
 ## Initial source and subsequent edits
 
 The [initial writer](../../../crates/qlm-lexical/src/graph/bulk.rs) uses

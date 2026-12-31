@@ -16,7 +16,7 @@ Each retained span has a stable identity and links to its own typed evidence, co
 
 Append keeps full parent verification and refits the extended sequence. It writes new stories and spans, changed measurements and changed contribution links. New members append in fourth-fit-occurrence order, shortest suffix first on ties. Existing standing links stay in place. The original evidence digest is checked in tests only.
 
-The definition is `lexical-native-v1/log2-libm-0.2.16`. Historical repositories require the engine at `5d0161a4`. The schema and pins change. See the [design and measurements](../../scripts/qualify/native-lexical/README.md) for the before and after comparison.
+The definition is `lexical-native-v2/log2-libm-0.2.16`. This is a breaking change to the opt-in lexical inventory order and import identity. Opening, appending and changing standing require the exact version. Keep earlier repositories with their original readers. Use `6397b616` for the ordered native v1 writer, `7de8513a` for the experimental bulk writer that also used the v1 label, and `5d0161a4` for the earlier packed format. These writers produce different revisions. See [format tests and costs](../../scripts/qualify/native-lexical/BULK.md).
 
 ## Supplied structure and acquired evidence
 

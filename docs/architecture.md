@@ -33,6 +33,8 @@ A revision uses one Core repository. Each Story holds literal text. The [native 
 
 **Remaining authority gap.** The historical word lookup and prompt repetition votes still derive directly from Story text and the supplied prompt. Their individual relationships have no persistent evidence, contribution or standing records. Withdrawing a suffix can leave the same answer available through either path. Foundation and Lexical Acquisition should address these votes separately before using them as independently trusted ingredients in embeddings or composition. The next acceptance test is to name, withdraw and restore each source independently, with stable occurrence references and an unaffected control.
 
+**Lexical format v2.** The predictor declares the fourth-occurrence inventory order through its version. Reopening checks that version before projecting the inventory. Pin experiments to their original engine and repository. The default Foundation format has a separate lifecycle.
+
 **Scale regression.** A fit still stages a complete graph in Core. See [bulk publication and measured costs](../scripts/qualify/native-lexical/BULK.md) before choosing an input size.
 
 The candidate tests whether useful units can overlap. It replaces compulsory output vocabulary lookup within this experiment. The [executable controls](tokenization.md) include a negative spelling example, a measured withdrawal and complete restoration. Integration into general model commands requires a separate review of combined acquisition, revision safety, end-to-end generation and resource budgets. The synthetic lab remains isolated until then.
