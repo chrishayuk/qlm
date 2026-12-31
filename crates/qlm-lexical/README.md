@@ -14,9 +14,9 @@ Each retained span has a stable identity and links to its own typed evidence, co
 
 `Model::set_spans_with` atomically changes multiple keys under a current head check. The changes persist across append, including when a span stops or starts passing the screen. Restoring a key removes its withdrawal. A failed screen still prevents its screened vote. Standing leaves observations, remeasurement and eligibility for the existing suffix search intact. These decisions confer no independent discovery grant.
 
-Append keeps full parent verification and refits the extended sequence. It writes new stories and spans, changed measurements and changed contribution links. An expanded inventory replaces its ordered membership row once. Existing standing links stay in place. The original evidence digest is checked in tests only.
+Append keeps full parent verification and refits the extended sequence. It writes new stories and spans, changed measurements and changed contribution links. New members append in fourth-fit-occurrence order, shortest suffix first on ties. Existing standing links stay in place. The original evidence digest is checked in tests only.
 
-The definition is `lexical-native-v1/log2-libm-0.2.16`. Historical repositories require the engine at `5d0161a4`. The schema and pins change. See the [design and measurements](../../scripts/qualify/native-lexical/README.md) for the before and after comparison.
+The definition is `lexical-native-v2/log2-libm-0.2.16`. This is a breaking change to the opt-in lexical inventory order and import identity. Opening, appending and changing standing require the exact version. Keep earlier repositories with their original readers. Use `6397b616` for the ordered native v1 writer, `7de8513a` for the experimental bulk writer that also used the v1 label, and `5d0161a4` for the earlier packed format. These writers produce different revisions. See [format tests and costs](../../scripts/qualify/native-lexical/BULK.md).
 
 ## Supplied structure and acquired evidence
 
@@ -34,7 +34,7 @@ The first floor(0.8 × stories) observations propose overlapping byte suffixes o
 
 ## Limits and checks
 
-The 100,000-story demonstration repeats a small vocabulary. A real 100,000-story fit is currently outside the supported memory envelope on a 128 GB host. A reviewer measured about 19.5 GB peak fit memory at 10,000 natural stories. Opens and edits continue to audit the entire revision.
+The 100,000-story demonstration repeats a small vocabulary. See [bulk publication](../../scripts/qualify/native-lexical/BULK.md) for natural training costs, deterministic source verification and the scope of edits on an already verified model.
 
 Input bounds allow 1 to 100,000 observations, each at most 8,192 bytes, with at most 160 million bytes including one separator per story, 24 million words and 40 million trie nodes. Scoring and prediction prefixes are capped at 16,384 bytes. Proposal prompts reserve 128 bytes for replayable spelling lookahead, leaving 16,256 bytes. Generation is capped at 8,192 bytes and the combined prompt and budget at 16,384. The `_with` APIs take a cooperative cancellation predicate. Sorting, a single prediction, Core operations and publication are indivisible. The initial repository is created after the final cancellation check. Publication uses the Core branch head check.
 

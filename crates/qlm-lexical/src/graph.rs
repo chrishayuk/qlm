@@ -13,9 +13,12 @@ const RULE: Id = 2;
 const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
+mod bulk;
 mod projection;
 mod publication;
-const VERSION: &str = "lexical-native-v1/log2-libm-0.2.16";
+// The inventory is ordered by fourth fit occurrence. The version also
+// participates in the parentless Core import's source digest.
+const VERSION: &str = "lexical-native-v2/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -48,22 +51,25 @@ fn dependency(owner: Id, slot: Id, target: Id, role: &str) -> Result<EdgeDecl> {
         body: node(owner, role, &[])?,
     })
 }
+fn predictor(split: usize, version: &str) -> Result<Body> {
+    node(
+        RULE,
+        "SuffixPredictor",
+        &[
+            ("version", Value::Text(version)),
+            ("fit_stories", Value::Uint(split as u64)),
+            ("minimum_train", Value::Uint(4)),
+            ("minimum_checks", Value::Uint(2)),
+            ("gain_above_bits", Value::Float(1.)),
+            ("maximum_bytes", Value::Uint(super::MAX as u64)),
+        ],
+    )
+}
 fn roots(split: usize) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
     Ok(vec![
         (
             RULE,
-            node(
-                RULE,
-                "SuffixPredictor",
-                &[
-                    ("version", Value::Text(VERSION)),
-                    ("fit_stories", Value::Uint(split as u64)),
-                    ("minimum_train", Value::Uint(4)),
-                    ("minimum_checks", Value::Uint(2)),
-                    ("gain_above_bits", Value::Float(1.)),
-                    ("maximum_bytes", Value::Uint(super::MAX as u64)),
-                ],
-            )?,
+            predictor(split, VERSION)?,
             vec![
                 dependency(RULE, 0, FACTS, "TrainedOn")?,
                 dependency(RULE, 1, BASE, "Background")?,
@@ -154,7 +160,6 @@ pub(super) fn raw_save(
     docs: &[String],
     span: &Span,
     parent: Option<&str>,
-    disabled: &[Vec<u8>],
     cancel: Cancel,
 ) -> Result<String> {
     check(cancel)?;
@@ -172,12 +177,14 @@ pub(super) fn raw_save(
         }
         (None, None, Store::new())
     };
-    let prior = parent
-        .map(|pin| knotrail_learn::replay::reopen(&store, pin).map_err(err))
-        .transpose()?;
-    let edits = publication::changes(prior.as_ref(), docs, span, disabled, cancel)?;
-    check(cancel)?;
-    let c = commit(&store, head.as_slice(), &edits).map_err(err)?;
+    let c = if let Some(pin) = parent {
+        let prior = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
+        let edits = publication::changes(&prior, docs, span, cancel)?;
+        check(cancel)?;
+        commit(&store, head.as_slice(), &edits).map_err(err)?
+    } else {
+        bulk::initial(&store, docs, span, cancel)?
+    };
     check(cancel)?;
     let mut repo = match repo {
         Some(r) => r,
@@ -211,6 +218,9 @@ pub(super) fn verified(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapsho
     let store = r.load(Verify::Now).map_err(err)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
     check(cancel)?;
+    if g.get(RULE).map_err(err)?.record.get("version") != Some(Value::Text(VERSION)) {
+        return Err(format!("unsupported lexical format, expected {VERSION}"));
+    }
     exact(&g, FACTS, node(FACTS, "Observations", &[])?)?;
     exact(&g, INVENTORY, node(INVENTORY, "Inventory", &[])?)?;
     let observed = g.row(FACTS).map_err(err)?;
@@ -265,16 +275,24 @@ pub(super) fn switch(
     if hex(tip) != pin {
         return Err("stale parent".into());
     }
-    let store = repo.load(Verify::Now).map_err(err)?;
+    let store = repo.load(Verify::OnRead).map_err(err)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
     let mut edits = vec![];
     for &(key, on) in changes {
         check(cancel)?;
         let id = address(key);
-        edits.push(Edit::SetRow(
+        exact(&g, id, identity(id, key)?)?;
+        let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
+        let current = g.edge(before.id).map_err(err)?;
+        if current.owner != id || current.slot != 2 || current.declaration() != before {
+            return Err("standing mismatch".into());
+        }
+        edits.push(Edit::ReplaceEdge(dependency(
             id,
-            links(id, g.row(id).map_err(err)?.uses()[1].record.label, !on)?,
-        ));
+            2,
+            RULE,
+            if on { "Permitted" } else { "Withdrawn" },
+        )?));
     }
     check(cancel)?;
     let c = commit(&store, &[tip], &edits).map_err(err)?;
@@ -341,6 +359,37 @@ mod tests {
                 g.get(STORY + 10).map_err(err)?.record.get("text"),
                 Some(Value::Text(&stories[0]))
             );
+        }
+        Ok(())
+    }
+    #[test]
+    fn incompatible_format_refuses_reads_and_changes_before_projection() -> Result<()> {
+        // Only the declaration changes. Even a graph with a matching inventory
+        // and valid evidence cannot stand in for another format.
+        let d = tempfile::tempdir().map_err(err)?;
+        let path = d.path().join("version");
+        let docs = vec!["aaaaa".to_owned(); 20];
+        let good = Model::build(&path, &docs)?;
+        let expected = "unsupported lexical format, expected lexical-native-v2/log2-libm-0.2.16";
+        for version in ["lexical-native-v1/log2-libm-0.2.16", "future", ""] {
+            let mut r = Repository::open(&path, Durability::Device).map_err(err)?;
+            let store = r.load(Verify::Now).map_err(err)?;
+            let edit = Edit::PutNode(RULE, predictor(docs.len() * 4 / 5, version)?);
+            let c = commit(&store, &[r.head(LEX).map_err(err)?.unwrap()], &[edit]).map_err(err)?;
+            let bad = hex(r.publish(LEX, &c, &[]).map_err(err)?);
+            drop(r);
+            assert_eq!(Model::open(&path, &bad).err().as_deref(), Some(expected));
+            assert_eq!(
+                Model::open_head(&path, &|| false).err().as_deref(),
+                Some(expected)
+            );
+            assert_eq!(Model::append(&path, &bad, &docs).unwrap_err(), expected);
+            assert_eq!(
+                Model::set_span(&path, &bad, b"a", false).unwrap_err(),
+                expected
+            );
+            assert_eq!(head(&path)?, bad);
+            assert_eq!(Model::open(&path, &good)?.pin(), good);
         }
         Ok(())
     }

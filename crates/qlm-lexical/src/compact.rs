@@ -129,7 +129,7 @@ impl Trie {
     }
 }
 struct Record {
-    index: usize,
+    fourth: u32,
     start: u32,
     len: u8,
 }
@@ -184,7 +184,7 @@ impl Build<'_> {
             node.gain = gain;
             node.active = checks >= 2 && gain > 1.;
             self.records.push(Record {
-                index: id,
+                fourth: events[3],
                 start: events[0] - k as u32,
                 len: k as u8,
             });
@@ -314,7 +314,9 @@ pub(super) fn build(docs: &[String], cancel: Cancel) -> Result<Span> {
     base = [1. / 257.; 257];
     uni.blend(&mut base);
     check(cancel)?;
-    builder.records.sort_unstable_by_key(|x| x.index);
+    // A key first enters the inventory at its fourth fit event. Prefix
+    // growth can only add later events. Ties at one event are nested suffixes.
+    builder.records.sort_unstable_by_key(|x| (x.fourth, x.len));
     check(cancel)?;
     let mut keys = Vec::with_capacity(builder.records.len());
     for (i, r) in builder.records.into_iter().enumerate() {

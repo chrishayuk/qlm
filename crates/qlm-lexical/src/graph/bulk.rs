@@ -1,0 +1,137 @@
+//! Only the parentless fit uses a Core import. Include the exact learner
+//! version and every ordered story boundary, including empty and NUL text.
+use super::*;
+use knotrail::ordered2::{load, Commit, Declared};
+
+fn source(docs: &[String], cancel: Cancel) -> Result<knotrail::Pin> {
+    let mut input = knotrail::pin(VERSION.as_bytes()).to_vec();
+    for text in docs {
+        check(cancel)?;
+        input.extend(knotrail::pin(text.as_bytes()));
+    }
+    Ok(knotrail::pin(&input))
+}
+
+pub(super) fn initial(
+    store: &Store,
+    docs: &[String],
+    span: &Span,
+    cancel: Cancel,
+) -> Result<Commit> {
+    let digest = source(docs, cancel)?;
+    let mut headers = roots(docs.len() * 4 / 5)?;
+    let observations = (0..docs.len())
+        .map(|i| dependency(FACTS, 0, STORY + i as Id, "Observed"))
+        .collect::<Result<Vec<_>>>()?;
+    headers.push((FACTS, node(FACTS, "Observations", &[])?, observations));
+    let members = checked_keys(span, cancel)?;
+    // Sort references only. Core takes declarations in increasing native ID
+    // order, independent of the model's ordered membership relationships.
+    let mut order: Vec<_> = members
+        .iter()
+        .zip(&span.keys)
+        .map(|(e, k)| (e.target, k.as_slice()))
+        .collect();
+    order.sort_unstable_by_key(|&(id, _)| id);
+    check(cancel)?;
+    headers.push((INVENTORY, node(INVENTORY, "Inventory", &[])?, members));
+    headers.push((BASE, projection::base(&span.marginal)?, vec![]));
+    headers.sort_unstable_by_key(|r| r.0);
+    let stories = docs.iter().enumerate().map(|(i, text)| {
+        check(cancel)?;
+        let id = STORY + i as Id;
+        Ok((id, story(id, text)?, vec![]))
+    });
+    let spans = order.into_iter().flat_map(|(id, key)| {
+        let pair = || -> Result<[Declared; 2]> {
+            check(cancel)?;
+            let e = span.trie.evidence(key).ok_or("missing evidence")?;
+            Ok([
+                (id, identity(id, key)?, links(id, role(&e), false)?),
+                (
+                    id + 1,
+                    projection::measurement(id, &e, span.trie.counts(key)?)?,
+                    provenance(id, key)?,
+                ),
+            ])
+        };
+        match pair() {
+            Ok([a, b]) => [Some(Ok(a)), Some(Ok(b))],
+            Err(e) => [Some(Err(e)), None],
+        }
+        .into_iter()
+        .flatten()
+    });
+    let rows = headers.into_iter().map(Ok).chain(stories).chain(spans);
+    let mut error = None;
+    let imported = load(
+        store,
+        digest,
+        rows.map(|row| {
+            row.map_err(|e| {
+                error = Some(e);
+                knotrail::Error::Invalid
+            })
+        }),
+    );
+    imported.map_err(|e| error.unwrap_or_else(|| err(e)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Model;
+    #[test]
+    fn source_boundaries_and_reconstruction() -> Result<()> {
+        let run = &|| false;
+        let docs = vec![
+            "x\0".to_owned(),
+            "y".to_owned(),
+            String::new(),
+            "ab".repeat(10),
+            "ab".repeat(5),
+        ];
+        let mut other = docs.clone();
+        other[0] = "x".into();
+        other[1] = "\0y".into();
+        assert_eq!(docs.join("\0"), other.join("\0"));
+        assert_ne!(source(&docs, run)?, source(&other, run)?);
+        let dir = tempfile::tempdir().map_err(err)?;
+        let path = dir.path().join("a");
+        let root = Model::build(&path, &docs)?;
+        let appended = Model::append(&path, &root, &other)?;
+        let model = Model::open(&path, &root)?;
+        let copy = Model::build(&dir.path().join("copy"), model.stories())?;
+        assert_eq!(copy, root);
+        let repo = Repository::open(&path, Durability::Device).map_err(err)?;
+        let store = repo.load(Verify::Now).map_err(err)?;
+        let tip = repo.head(LEX).map_err(err)?.unwrap();
+        assert_eq!(hex(tip), appended);
+        assert_eq!(
+            knotrail::ordered2::verify_history(&store, tip, 2).map_err(err)?,
+            2
+        );
+        let g = knotrail_learn::replay::reopen(&store, &root).map_err(err)?;
+        // Independent native edit publication of the same public declarations.
+        let mut edits = vec![];
+        for n in g.nodes().map_err(err)? {
+            edits.push(Edit::PutNode(n.id, Body::from(n.record)));
+            let row = g.row(n.id).map_err(err)?;
+            edits.push(Edit::SetRow(
+                n.id,
+                row.uses().iter().map(|e| e.declaration()).collect(),
+            ));
+        }
+        let mut independent = Store::new();
+        let pin = commit(&independent, &[], &edits)
+            .map_err(err)?
+            .admit(&mut independent)
+            .map_err(err)?;
+        assert_ne!(hex(pin), root);
+        assert_eq!(
+            Graph::open(&independent, pin).map_err(err)?.state(),
+            g.state()
+        );
+        Ok(())
+    }
+}

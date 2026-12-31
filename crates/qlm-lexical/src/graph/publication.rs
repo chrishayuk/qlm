@@ -3,93 +3,70 @@
 use super::*;
 
 pub(super) fn changes(
-    prior: Option<&Graph>,
+    g: &Graph,
     docs: &[String],
     span: &Span,
-    disabled: &[Vec<u8>],
     cancel: Cancel,
 ) -> Result<Vec<Edit>> {
     let mut edits = vec![];
-    for (id, body, edges) in roots(docs.len() * 4 / 5)? {
-        if let Some(g) = prior {
-            // Only the fit boundary can change on these fixed roots.
-            if Body::from(g.get(id).map_err(err)?.record) != body {
-                edits.push(Edit::PutNode(id, body));
-            }
-        } else {
+    for (id, body, _) in roots(docs.len() * 4 / 5)? {
+        if Body::from(g.get(id).map_err(err)?.record) != body {
             edits.push(Edit::PutNode(id, body));
-            edits.push(Edit::SetRow(id, edges));
         }
     }
-    // Each added story adds at least a stop to the marginal.
     edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
-    let start = match prior {
-        Some(g) => g.row(FACTS).map_err(err)?.uses().len(),
-        None => 0,
-    };
+    let start = g.row(FACTS).map_err(err)?.uses().len();
     if docs.len() <= start {
         return Err("expected additional stories".into());
     }
-    let mut observations = Vec::new();
     for (i, text) in docs.iter().enumerate().skip(start) {
         check(cancel)?;
         let id = STORY + i as Id;
         edits.push(Edit::PutNode(id, story(id, text)?));
         let edge = dependency(FACTS, 0, id, "Observed")?;
-        if prior.is_some() {
-            edits.push(Edit::InsertEdge(FACTS, i, edge));
-        } else {
-            observations.push(edge);
-        }
+        edits.push(Edit::InsertEdge(FACTS, i, edge));
     }
-    if prior.is_none() {
-        edits.push(Edit::PutNode(FACTS, node(FACTS, "Observations", &[])?));
-        edits.push(Edit::SetRow(FACTS, observations));
-        edits.push(Edit::PutNode(INVENTORY, node(INVENTORY, "Inventory", &[])?));
+    let previous = g.row(INVENTORY).map_err(err)?;
+    if span.keys.len() < previous.uses().len() {
+        return Err("append lost retained key".into());
     }
-    let membership = checked_keys(span, cancel)?;
-    let mut retained = 0;
-    for (key, member) in span.keys.iter().zip(&membership) {
+    let mut new = BTreeSet::new();
+    for (slot, key) in span.keys.iter().enumerate() {
         check(cancel)?;
-        let id = member.target;
+        let id = address(key);
         let e = span.trie.evidence(key).ok_or("missing evidence")?;
         let proof = projection::measurement(id, &e, span.trie.counts(key)?)?;
-        if let Some(g) = prior {
-            if let Some(old) = g.occurrence(id).map_err(err)? {
-                if old.record.get("key") != Some(Value::Bytes(key)) {
-                    return Err("span address collision".into());
-                }
-                retained += 1;
-                // The key, shorter comparator, population reference and standing
-                // are stable. Recompute the screen only through the refit above.
-                if Body::from(g.get(id + 1).map_err(err)?.record) != proof {
-                    edits.push(Edit::PutNode(id + 1, proof));
-                    let gate = dependency(id, 1, RULE, role(&e))?;
-                    if g.edge(gate.id).map_err(err)?.declaration() != gate {
-                        edits.push(Edit::ReplaceEdge(gate));
-                    }
-                }
-                continue;
+        if let Some(member) = previous.uses().get(slot) {
+            if member.target != id {
+                return Err("append moved retained key".into());
             }
+            let old = g.get(id).map_err(err)?;
+            if old.record.get("key") != Some(Value::Bytes(key)) {
+                return Err("span address collision".into());
+            }
+            // The key, shorter comparator, population reference and standing
+            // are stable. Recompute the screen only through the refit above.
+            if Body::from(g.get(id + 1).map_err(err)?.record) != proof {
+                edits.push(Edit::PutNode(id + 1, proof));
+                let gate = dependency(id, 1, RULE, role(&e))?;
+                if g.edge(gate.id).map_err(err)?.declaration() != gate {
+                    edits.push(Edit::ReplaceEdge(gate));
+                }
+            }
+            continue;
         }
+        if !new.insert(id) || g.occurrence(id).map_err(err)?.is_some() {
+            return Err("span address collision".into());
+        }
+        edits.push(Edit::InsertEdge(
+            INVENTORY,
+            slot,
+            dependency(INVENTORY, 0, id, "Records")?,
+        ));
         edits.push(Edit::PutNode(id, identity(id, key)?));
         edits.push(Edit::PutNode(id + 1, proof));
         edits.push(Edit::SetRow(id + 1, provenance(id, key)?));
-        edits.push(Edit::SetRow(
-            id,
-            links(id, role(&e), disabled.binary_search(key).is_ok())?,
-        ));
-    }
-    if let Some(g) = prior {
-        // Extending the fit prefix cannot lose any previously retained key.
-        if retained != g.row(INVENTORY).map_err(err)?.uses().len() {
-            return Err("append lost retained key".into());
-        }
-    }
-    // New keys may be interleaved throughout this ordered row. Replace it
-    // once when membership grows, avoiding repeated middle insertions.
-    if prior.is_none() || retained != membership.len() {
-        edits.push(Edit::SetRow(INVENTORY, membership));
+        edits.push(Edit::SetRow(id, links(id, role(&e), false)?));
     }
     Ok(edits)
 }
@@ -124,9 +101,10 @@ mod tests {
             drop(repo);
             let graph = knotrail_learn::replay::reopen(&store, &parent).map_err(err)?;
             let span = compact::build(&docs, run)?;
-            let edits = changes(Some(&graph), &docs, &span, &[b"un".to_vec()], run)?;
+            let edits = changes(&graph, &docs, &span, run)?;
             let mut puts = BTreeSet::new();
-            let mut new_membership = false;
+            let mut added = 0;
+            let prior_len = graph.row(INVENTORY).map_err(err)?.uses().len();
             for edit in &edits {
                 match edit {
                     Edit::PutNode(id, body) => {
@@ -139,20 +117,22 @@ mod tests {
                         assert_eq!(e.target, RULE);
                         assert_ne!(graph.edge(e.id).map_err(err)?.declaration(), *e);
                     }
+                    Edit::InsertEdge(INVENTORY, slot, e) => {
+                        assert_eq!(*slot, prior_len + added);
+                        assert!(graph.occurrence(e.target).map_err(err)?.is_none());
+                        added += 1;
+                    }
                     Edit::InsertEdge(owner, slot, e) => {
                         assert_eq!(*owner, FACTS);
                         assert_eq!(e.target, STORY + *slot as Id);
                         assert!(graph.occurrence(e.target).map_err(err)?.is_none());
                     }
-                    Edit::SetRow(INVENTORY, row) => {
-                        assert!(row.len() > graph.row(INVENTORY).map_err(err)?.uses().len());
-                        new_membership = true;
-                    }
                     Edit::SetRow(id, _) => assert!(graph.occurrence(*id).map_err(err)?.is_none()),
                     _ => panic!("unexpected removal on append"),
                 }
             }
-            assert_eq!(new_membership, step == 1);
+            assert_eq!(added > 0, step == 1);
+            assert_eq!(prior_len + added, span.keys.len());
             assert_eq!(puts.contains(&RULE), step == 1);
             if step == 0 {
                 assert!(puts.len() < span.keys.len());
