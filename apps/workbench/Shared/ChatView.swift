@@ -14,6 +14,8 @@ struct WorkbenchSidebar: View {
                 Image(systemName:"circle.hexagongrid.fill").foregroundStyle(.teal).font(.title)
                 Text("QLM").font(.title2.bold())
                 Spacer()
+                SettingsLink { Image(systemName:"gearshape") }
+                    .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings")
                 Button { lab.activate(Conversation()) } label: { Image(systemName:"square.and.pencil") }
                     .keyboardShortcut("n").help("New chat").accessibilityLabel("New chat").disabled(lab.temporary)
             }.padding(.bottom,10)

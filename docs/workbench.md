@@ -6,6 +6,10 @@ See the [Wave 2 review](workbench-wave2.md) for the nine current protocols, data
 
 See the [Wave 1 review](workbench-wave1.md) for Learning Inspector, scale comparisons, benchmark coverage and signed application checks. The three embedded suites ship in this checkout.
 
+## Appearance
+
+Click the gear beside **QLM** or press **⌘,** to open Settings. **System** follows macOS, including automatic changes. Choose **Light** or **Dark** to override it just for Workbench. The app remembers your choice across launches.
+
 ## Build and open on macOS
 
 Use a Mac with Xcode command-line tools, a Swift compiler supporting macOS 14 or later, stable Rust and Python 3 for the example checks. From a combined checkout containing Foundation, Runtime, the Workbench sources and `examples/data`, run

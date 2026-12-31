@@ -1,11 +1,43 @@
 import SwiftUI
 import Charts
 
-@main struct FoundationApp:App {
-    var body:some Scene {
-        Window("QLM Workbench",id:"home") { Home() }.defaultSize(width:1180,height:780)
+private enum Appearance: String, CaseIterable {
+    case system = "System", light = "Light", dark = "Dark"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
     }
 }
+
+@main struct FoundationApp: App {
+    @AppStorage("workbench.appearance") private var appearance = Appearance.system
+
+    var body: some Scene {
+        Window("QLM Workbench", id: "home") {
+            Home().preferredColorScheme(appearance.scheme)
+        }.defaultSize(width:1180,height:780)
+
+        Settings {
+            Form {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }.pickerStyle(.segmented)
+                Text("System follows the appearance set in macOS.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(24)
+            .frame(width: 430)
+            .preferredColorScheme(appearance.scheme)
+        }
+    }
+}
+
 struct Home:View {
     @StateObject private var lab = Lab()
     var body:some View {
