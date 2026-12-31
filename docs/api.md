@@ -68,6 +68,8 @@ See [Wave 2 investigation and learning costs](runtime-wave2.md) for pinned posit
 
 ## Opt-in lexical recovery
 
-In the Rust `foundation2` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to verify the observed head, check `pin()` and `withdrawn()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append requires a restored head.
+In the Rust `foundation2` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to verify the observed head, check `pin()` and `withdrawals()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append preserves withdrawals by key. `withdrawn()` reports only the first in byte order.
+
+`Model::set_spans(path, pin, changes, cancel)` accepts 1 through 65,536 unique `(&[u8], bool)` changes in one revision. False withdraws and true restores. Each recorded key must change standing. An invalid, stale or duplicate request fails as a unit. A restoration leaves the local contribution screen in effect.
 
 `Evidence.passes_screen` reports the local check, while `contributes` includes withdrawal state. The ladder reports `passing_screen` counts. Historical qualification studies retain their original measurement names. See [limits and evidence](lexical-qualification.md).

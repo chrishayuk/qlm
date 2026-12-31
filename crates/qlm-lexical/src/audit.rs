@@ -72,7 +72,7 @@ impl Model {
                 let candidate = last.one(prior, next);
                 let id = format!("{}:{story}:{start}:{end}", self.pin);
                 // Centre each pair at its own control to preserve the exact
-                // log ratio arithmetic of the original compact ledger.
+                // log ratio arithmetic of the predictive screen.
                 control.push((id.clone(), Some(0.)));
                 proposal.push((id, Some(libm::log2(candidate / prior))));
                 witnesses.push(Witness {
