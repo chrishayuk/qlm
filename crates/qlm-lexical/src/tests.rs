@@ -378,3 +378,105 @@ fn cancelled_root_is_retryable_and_malformed_dependency_fails_closed() -> Result
     assert_eq!(Model::open(&path, &a)?.stories(), docs);
     Ok(())
 }
+
+// Independent closure check. Traverse outgoing dependencies from Authority,
+// then compare the complete pinned revision by identity, not just row count.
+fn census(path: &std::path::Path, pin: &str) -> Result<([u8; 32], usize, usize)> {
+    use knotrail::ordered2::{Durability, Repository, Verify};
+    use std::collections::BTreeSet;
+    let repo = Repository::open(path, Durability::Device).map_err(err)?;
+    let store = repo.load(Verify::Now).map_err(err)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
+    let nodes = g.nodes().map_err(err)?;
+    let declared = nodes.iter().map(|n| n.id).collect::<BTreeSet<_>>();
+    let mut pending = vec![4];
+    let mut seen = BTreeSet::new();
+    let mut uses = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if seen.insert(id) {
+            for edge in g.row(id).map_err(err)?.uses() {
+                assert!(uses.insert(edge.id));
+                pending.push(edge.target);
+            }
+        }
+    }
+    assert_eq!(seen, declared);
+    assert_eq!(
+        g.counts().map_err(err)?,
+        (seen.len() as u64, uses.len() as u64)
+    );
+    let count = |label: &str| nodes.iter().filter(|n| n.record.label == label).count();
+    Ok((
+        g.state(),
+        count("Raw") + count("RawPage"),
+        count("SpanEvidence"),
+    ))
+}
+
+#[test]
+fn layout_transitions_retire_every_unreachable_node_and_keep_old_revisions() -> Result<()> {
+    let temp = Scratch::new();
+    let path = temp.path();
+    // 46 bytes per packed record gives exactly eight pages. Jumping to
+    // 10k also reassigns the initial ledger address to an observation.
+    let docs = vec!["abcdefghijklmnopqrstuv".repeat(2); 10001];
+    let a = Model::build(&path, &docs[..1000])?;
+    let b = Model::append(&path, &a, &docs[1000..10000])?;
+    let c = Model::append(&path, &b, &docs[10000..])?;
+    for (pin, n, physical) in [(&a, 1000, 1000), (&b, 10000, 10000), (&c, 10001, 8)] {
+        let (_, raw, blocks) = census(&path, pin)?;
+        assert_eq!(raw, physical);
+        assert!(blocks > 0);
+        assert_eq!(Model::open(&path, pin)?.stories(), &docs[..n]);
+    }
+    let clean = temp.0.join("clean.db");
+    let root = Model::build(&clean, &docs)?;
+    assert_ne!(root, c);
+    assert_eq!(census(&path, &c)?, census(&clean, &root)?);
+    Ok(())
+}
+
+#[test]
+fn shrinking_evidence_tail_is_removed_in_same_layout() -> Result<()> {
+    let temp = Scratch::new();
+    let path = temp.path();
+    let docs = fixture();
+    // Storage-only fixture. Ordinary prefix growth need not shrink the
+    // training ledger, so exercise the writer with explicit block sizes.
+    let mut parent = None;
+    let mut revisions = Vec::new();
+    for (size, blocks) in [(120001, 3), (60000, 1), (0, 0)] {
+        let ledger = vec![7; size];
+        let pin = graph::raw_save(&path, &docs, &ledger, parent.as_deref(), &|| false)?;
+        parent = Some(pin.clone());
+        revisions.push((pin, ledger, blocks));
+    }
+    for (pin, ledger, blocks) in revisions {
+        assert_eq!(census(&path, &pin)?.2, blocks);
+        assert_eq!(graph::raw_open(&path, &pin, &|| false)?.ledger, ledger);
+    }
+    Ok(())
+}
+
+#[test]
+fn refuses_orphan_even_with_valid_graph_and_unchanged_ledger() -> Result<()> {
+    use knotrail::ordered2::{commit, Body, Durability, Edit, Repository, Value, Verify};
+    let temp = Scratch::new();
+    let path = temp.path();
+    let docs = fixture();
+    let good = Model::build(&path, &docs)?;
+    let mut repo = Repository::open(&path, Durability::Device).map_err(err)?;
+    let head = repo.head("lexical").map_err(err)?.unwrap();
+    let store = repo.load(Verify::Now).map_err(err)?;
+    let orphan = Edit::PutNode(
+        9123,
+        Body::new("Raw", 9123, &[("data", Value::Bytes(b"unused"))]).map_err(err)?,
+    );
+    let c = commit(&store, &[head], &[orphan]).map_err(err)?;
+    let raw = repo.publish("lexical", &c, &[]).map_err(err)?;
+    let bad = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    assert!(matches!(Model::open(&path,&bad),Err(e) if e.contains("unreachable")));
+    assert!(Model::append(&path, &bad, &docs).is_err());
+    assert_eq!(Model::open(&path, &good)?.stories(), docs);
+    Ok(())
+}

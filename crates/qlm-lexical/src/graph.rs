@@ -142,6 +142,23 @@ pub(super) fn raw_save(
     let paged = docs.len() > 10000;
     let pages = if paged { pack(docs)? } else { vec![] };
     let count = if paged { pages.len() } else { docs.len() };
+    let blocks = ledger.chunks(60000);
+    let raw_ids = STORY..STORY + count as Id;
+    let evidence_ids = base..base + blocks.len() as Id;
+    if let Some(pin) = parent {
+        // The parent was verified before acquisition. Knotrail inherits all
+        // declarations unless explicitly removed. Retire the *difference* of
+        // the two layouts, since an old evidence ID can become a new Raw ID.
+        let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
+        for node in g.nodes().map_err(err)? {
+            check(cancel)?;
+            let id = node.id;
+            if id > 4 && !raw_ids.contains(&id) && !evidence_ids.contains(&id) {
+                edits.push(Edit::SetRow(id, vec![]));
+                edits.push(Edit::RemoveNode(id));
+            }
+        }
+    }
     for i in 0..count {
         check(cancel)?;
         let (label, data) = if paged {
@@ -156,16 +173,15 @@ pub(super) fn raw_save(
         1,
         "Observations",
         if paged { PAGE } else { b"UTF8" },
-        STORY..STORY + count as Id,
+        raw_ids,
     )?;
     put(&mut edits, 2, "Definition", version, [1])?;
-    let blocks = ledger.chunks(60000);
     put(
         &mut edits,
         3,
         "Qualification",
         digest(ledger).as_bytes(),
-        [1, 2].into_iter().chain(base..base + blocks.len() as Id),
+        [1, 2].into_iter().chain(evidence_ids),
     )?;
     for (i, b) in blocks.enumerate() {
         check(cancel)?;
@@ -209,6 +225,14 @@ pub(super) fn raw_open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapsho
         || inputs != [2, 3]
     {
         return Err("incomplete authority".into());
+    }
+    // The rows below must visit all four roots and disjoint, consecutive
+    // observation and evidence ranges. Each block has one back-reference.
+    // Comparing both counts therefore excludes unreachable components too.
+    let observations = ids.len() as u64;
+    let blocks = (refs.len() - 2) as u64;
+    if g.counts().map_err(err)? != (4 + observations + blocks, 5 + observations + 2 * blocks) {
+        return Err("unreachable or unexpected graph declarations".into());
     }
     let mut docs = vec![];
     for (i, id) in ids.into_iter().enumerate() {
