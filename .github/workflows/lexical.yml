@@ -1,0 +1,58 @@
+name: Independent qlm-lexical qualification
+on:
+  pull_request:
+    paths:
+      - 'crates/qlm-lexical/**'
+      - 'Cargo.*'
+      - '.github/workflows/lexical.yml'
+  schedule:
+    - cron: '19 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        description: Include 100k synthetic stories
+        default: false
+permissions:
+  contents: read
+jobs:
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the crate boundary including dev and optional dependencies
+        run: |
+          cargo fmt -p qlm-lexical --check
+          cargo clippy -p qlm-lexical --locked --all-targets --all-features --release -- -D warnings
+          cargo fetch --locked
+          bash crates/qlm-lexical/scripts/isolate.sh "$RUNNER_TEMP/alone"
+      - name: Run public smoke and prediction profiles without other QLM crates
+        working-directory: ${{ runner.temp }}/alone
+        run: |
+          bash crates/qlm-lexical/scripts/scale.sh results 100 1000
+          cargo run --offline --locked --release -p qlm-lexical --example selective
+      - name: Scheduled regression
+        if: github.event_name != 'pull_request'
+        working-directory: ${{ runner.temp }}/alone
+        run: |
+          cargo bench --offline --locked -p qlm-lexical
+          bash crates/qlm-lexical/scripts/scale.sh scheduled 10000
+          cargo run --offline --locked --release -p qlm-lexical --example statistics -- statistics
+      - name: Release candidate profile
+        if: github.event_name == 'workflow_dispatch' && inputs.full
+        working-directory: ${{ runner.temp }}/alone
+        run: bash crates/qlm-lexical/scripts/scale.sh candidate 100000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-lexical-reports
+          path: |
+            ${{ runner.temp }}/alone/*/report.json
+            ${{ runner.temp }}/alone/statistics/summary.json
+            ${{ runner.temp }}/alone/target/criterion/**/new/estimates.json
+          retention-days: 7
