@@ -13,6 +13,7 @@ const RULE: Id = 2;
 const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
+mod bulk;
 mod projection;
 mod publication;
 const VERSION: &str = "lexical-native-v1/log2-libm-0.2.16";
@@ -154,7 +155,6 @@ pub(super) fn raw_save(
     docs: &[String],
     span: &Span,
     parent: Option<&str>,
-    disabled: &[Vec<u8>],
     cancel: Cancel,
 ) -> Result<String> {
     check(cancel)?;
@@ -172,12 +172,14 @@ pub(super) fn raw_save(
         }
         (None, None, Store::new())
     };
-    let prior = parent
-        .map(|pin| knotrail_learn::replay::reopen(&store, pin).map_err(err))
-        .transpose()?;
-    let edits = publication::changes(prior.as_ref(), docs, span, disabled, cancel)?;
-    check(cancel)?;
-    let c = commit(&store, head.as_slice(), &edits).map_err(err)?;
+    let c = if let Some(pin) = parent {
+        let prior = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
+        let edits = publication::changes(&prior, docs, span, cancel)?;
+        check(cancel)?;
+        commit(&store, head.as_slice(), &edits).map_err(err)?
+    } else {
+        bulk::initial(&store, docs, span, cancel)?
+    };
     check(cancel)?;
     let mut repo = match repo {
         Some(r) => r,
@@ -265,16 +267,24 @@ pub(super) fn switch(
     if hex(tip) != pin {
         return Err("stale parent".into());
     }
-    let store = repo.load(Verify::Now).map_err(err)?;
+    let store = repo.load(Verify::OnRead).map_err(err)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
     let mut edits = vec![];
     for &(key, on) in changes {
         check(cancel)?;
         let id = address(key);
-        edits.push(Edit::SetRow(
+        exact(&g, id, identity(id, key)?)?;
+        let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
+        let current = g.edge(before.id).map_err(err)?;
+        if current.owner != id || current.slot != 2 || current.declaration() != before {
+            return Err("standing mismatch".into());
+        }
+        edits.push(Edit::ReplaceEdge(dependency(
             id,
-            links(id, g.row(id).map_err(err)?.uses()[1].record.label, !on)?,
-        ));
+            2,
+            RULE,
+            if on { "Permitted" } else { "Withdrawn" },
+        )?));
     }
     check(cancel)?;
     let c = commit(&store, &[tip], &edits).map_err(err)?;

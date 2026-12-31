@@ -1,5 +1,8 @@
 # Native lexical graph prototype
 
+See [bulk publication](BULK.md) for the current writer and verified edit path.
+The timings and pins below describe the earlier native prototype.
+
 Local experiment against `5d0161a48ac21c2092b014fef49d4ab4594c7415`.
 The opt-in predictor, training split and proposed spellings stay fixed.
 The graph schema, revisions and storage costs change. Use the archived base
@@ -116,8 +119,7 @@ rare-structure results](../../../docs/lexical-qualification.md) still apply.
 
 ## Known scale regression
 
-Treat a natural 100,000-story lexical fit as unsupported on the 128 GB test
-machine for this change. Earlier packed experiments reached that scale.
+The first writer could not establish support for a natural 100,000-story fit on the 128 GB host. Earlier packed experiments reached that scale.
 An independent reviewer measured 2.5 million spans at 10,000 natural stories.
 These are approximate single runs under shared load, supplied during review.
 The append observation predates the selective writer below.
@@ -131,18 +133,14 @@ The append observation predates the selective writer below.
 | Append one | 4 s | 181 s |
 
 The reviewer's estimate of 170 GB at 100,000 natural stories is an
-extrapolation. No such fit ran in this experiment. Keep the full audit on
-every open and edit pending a separately verified Core alternative. A small
-standing write still pays for the audit. Holding the same graph state across
-the write correction does not resolve the memory cost of a first fit.
+extrapolation for the original edit-based writer. See the linked bulk experiment for current measurements.
 
 ## Append publication
 
 An append still refits all observations because the fit/check boundary can
 move. Only new stories, changed split information, marginal counts, new
 keys, changed evidence and changed contribution links need publication.
-Stable identity, provenance and standing links survive in place. When new
-keys interleave, Core receives one updated ordered membership row.
+Stable identity, provenance and standing links survive in place. The original differential writer replaced one full membership row when new keys interleaved. The bulk follow-up appends members in discovery order.
 A regression test compares the edited graph state to a fresh fit with the
 same withdrawal and rejects redundant node writes, covering both stable
 and growing inventory. A test-only digest checks every ordered key, fit and

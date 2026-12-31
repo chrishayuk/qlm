@@ -61,6 +61,7 @@ pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec
     marginal.blend(&mut probabilities);
     let mut trie = compact::Trie::from_graph();
     let mut disabled = vec![];
+    let mut order = Vec::with_capacity(k as usize);
     for edge in inventory.uses() {
         check(cancel)?;
         let id = edge.target;
@@ -70,6 +71,19 @@ pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec
         if key.is_empty() || key.len() > super::super::MAX || id != address(key) {
             return Err("invalid key".into());
         }
+        order.push((key, id));
+    }
+    // The disposable trie groups sorted siblings by their reversed parent
+    // path. Its node indices stay identical to those of the fit traversal.
+    order.sort_unstable_by(|(a, _), (b, _)| {
+        a[1..]
+            .iter()
+            .rev()
+            .cmp(b[1..].iter().rev())
+            .then(a[0].cmp(&b[0]))
+    });
+    for (key, id) in order {
+        check(cancel)?;
         exact(g, id, identity(id, key)?)?;
         let uses = g.row(id).map_err(err)?;
         let [proof, contribution, standing] = uses.uses() else {

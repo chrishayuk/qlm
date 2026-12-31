@@ -1,0 +1,3 @@
+{"fit_ms": 16763, "n": 10000, "pin": "0742b688656e72ec9139e7b7cfbf1339451d5650a0cc114093bd5b8e26081fee", "phase": "fit", "peak_bytes": 4919607296, "db_bytes": 1963832520}
+{"edit_us": 19956, "inventory": [2546585, 131939], "n": 10000, "open_ms": 49618, "pin": "0742b688656e72ec9139e7b7cfbf1339451d5650a0cc114093bd5b8e26081fee", "rows": "eabd9adbd6ac9b04906a3f9a1484ee777cb73646aae109236a750a49b95ad42a", "withdrawal": "b692be55fa0b67378c2d735480c5e07390d6c16cf43da27716bb2f639ad038cb", "phase": "edit", "peak_bytes": 3138863104, "db_bytes": 1963853000}
+{"n": 10000, "verified": "b692be55fa0b67378c2d735480c5e07390d6c16cf43da27716bb2f639ad038cb", "phase": "verify-edit", "peak_bytes": 3137126400, "db_bytes": 1963853000}

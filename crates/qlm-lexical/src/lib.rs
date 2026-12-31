@@ -139,18 +139,17 @@ impl Model {
         if path.exists() {
             return Err("destination exists".into());
         }
-        Self::write(path, None, stories, &[], cancel)
+        Self::write(path, None, stories, cancel)
     }
     fn write(
         path: &Path,
         parent: Option<&str>,
         stories: &[String],
-        disabled: &[Vec<u8>],
         cancel: Cancel,
     ) -> Result<String> {
         validate(stories, cancel)?;
         let span = compact::build(stories, cancel)?;
-        graph::raw_save(path, stories, &span, parent, disabled, cancel)
+        graph::raw_save(path, stories, &span, parent, cancel)
     }
     pub fn open(path: &Path, pin: &str) -> Result<Self> {
         Self::open_with(path, pin, &|| false)
@@ -186,14 +185,12 @@ impl Model {
         cancel: Cancel,
     ) -> Result<String> {
         validate(additional, cancel)?;
-        let graph::Snapshot {
-            mut docs, disabled, ..
-        } = graph::verified(path, pin, cancel)?;
+        let graph::Snapshot { mut docs, .. } = graph::verified(path, pin, cancel)?;
         if docs.len() + additional.len() > MAX_STORIES {
             return Err("story count budget".into());
         }
         docs.extend_from_slice(additional);
-        Self::write(path, Some(pin), &docs, &disabled, cancel)
+        Self::write(path, Some(pin), &docs, cancel)
     }
     pub fn set_span(path: &Path, pin: &str, key: &[u8], enabled: bool) -> Result<String> {
         Self::set_span_with(path, pin, key, enabled, &|| false)
@@ -214,6 +211,25 @@ impl Model {
         changes: &[(&[u8], bool)],
         cancel: Cancel,
     ) -> Result<String> {
+        Self::check_request(changes, cancel)?;
+        let snapshot = graph::verified(path, pin, cancel)?;
+        Self::check_standing(&snapshot.span, &snapshot.disabled, changes, cancel)?;
+        graph::switch(path, pin, changes, cancel)
+    }
+    /// Change standing against this fully audited immutable revision. Only
+    /// touched Core objects are hashed again. A stale live head is rejected.
+    /// The resulting revision still requires a full audit before prediction.
+    pub fn edit_verified(
+        &self,
+        path: &Path,
+        changes: &[(&[u8], bool)],
+        cancel: Cancel,
+    ) -> Result<String> {
+        Self::check_request(changes, cancel)?;
+        Self::check_standing(&self.span, &self.disabled, changes, cancel)?;
+        graph::switch(path, &self.pin, changes, cancel)
+    }
+    fn check_request(changes: &[(&[u8], bool)], cancel: Cancel) -> Result<()> {
         if !(1..=65536).contains(&changes.len()) {
             return Err("change budget".into());
         }
@@ -224,18 +240,22 @@ impl Model {
                 return Err("invalid or duplicate key".into());
             }
         }
-        let snapshot = graph::verified(path, pin, cancel)?;
+        Ok(())
+    }
+    fn check_standing(
+        span: &Span,
+        disabled: &[Vec<u8>],
+        changes: &[(&[u8], bool)],
+        cancel: Cancel,
+    ) -> Result<()> {
         for &(key, enable) in changes {
             check(cancel)?;
-            let withdrawn = snapshot
-                .disabled
-                .binary_search_by(|k| k.as_slice().cmp(key))
-                .is_ok();
-            if enable != withdrawn || snapshot.span.trie.evidence(key).is_none() {
+            let withdrawn = disabled.binary_search_by(|k| k.as_slice().cmp(key)).is_ok();
+            if enable != withdrawn || span.trie.evidence(key).is_none() {
                 return Err("invalid authority change".into());
             }
         }
-        graph::switch(path, pin, changes, cancel)
+        Ok(())
     }
     pub fn pin(&self) -> &str {
         &self.pin

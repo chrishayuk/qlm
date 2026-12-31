@@ -641,3 +641,36 @@ fn native_evidence_matches_frozen_digest() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn verified_model_edits_match_cold_edits_and_reject_stale_requests() -> Result<()> {
+    let a = Scratch::new();
+    let path = a.path();
+    let cold = a.0.join("second");
+    let docs = fixture();
+    let pin = Model::build(&path, &docs)?;
+    assert_eq!(Model::build(&cold, &docs)?, pin);
+    let model = Model::open(&path, &pin)?;
+    let edit: &[(&[u8], bool)] = &[(b"da", false), (b"a", false)];
+    let run = &|| false;
+    assert!(model.edit_verified(&path, &[], run).is_err());
+    assert!(model.edit_verified(&path, &[(b"a", true)], run).is_err());
+    assert!(model.edit_verified(&path, &[(b"xxx", false)], run).is_err());
+    assert!(model.edit_verified(&path, edit, &|| true).is_err());
+    let child = model.edit_verified(&path, edit, run)?;
+    assert_eq!(child, Model::set_spans_with(&cold, &pin, edit, run)?);
+    assert!(model.edit_verified(&path, edit, run).is_err());
+    let changed = Model::open(&path, &child)?;
+    assert_eq!(changed.withdrawals().len(), 2);
+    let restored = changed.edit_verified(&path, &[(b"da", true), (b"a", true)], run)?;
+    let fresh = Model::open(&path, &restored)?;
+    for doc in &docs {
+        for i in 0..=doc.len() {
+            assert_eq!(
+                model.predict(&doc.as_bytes()[..i])?,
+                fresh.predict(&doc.as_bytes()[..i])?
+            );
+        }
+    }
+    Ok(())
+}
