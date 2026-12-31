@@ -53,3 +53,22 @@ cargo build --release --locked -p qlm-cli
 perl -e 'alarm 480; exec @ARGV' python3 -B scripts/qualify/native-foundation/compare.py \
     "$BASE/target/release/qlm" target/release/qlm target/default-comparison.json
 ```
+
+## Cross-platform exchange
+
+The [checkpoint exchange](../../../.github/workflows/lexical-exchange.yml)
+also carries a default learner database and its companion files. The
+[public example](../../../crates/qlm-api/examples/foundation_exchange.rs)
+writes four revisions and then reopens every pin. Readers on macOS, Linux
+and Windows must each replay the original fit, withdrawal, restoration and
+append from all three producer repositories, without any refit. Each read
+checks the producer's exact revision and the complete prediction digest
+for five prompts, greedy and seed 7. The intervention must change probability
+mass and restoration must recover the original predictions exactly.
+
+CI also compares these prediction digests across independent fits after
+checking and excluding each model's revision field. The workflow logs the
+producer pins separately. This tests portable reopening and prediction on
+the fixture. Platform logarithms in default training can affect gain fields,
+so the workflow does not assume that all independent fits have the same pin.
+The lexical fixture keeps its separate strict cross-fit pin requirement.

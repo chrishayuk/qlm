@@ -7,6 +7,8 @@ on:
       - 'crates/qlm-api/**'
       - 'Cargo.*'
       - 'examples/data/vocabulary.txt'
+      - 'examples/data/lesson.txt'
+      - 'examples/data/append.txt'
       - '.github/workflows/lexical-exchange.yml'
 permissions:
   contents: read
@@ -33,6 +35,10 @@ jobs:
         run: |
           mkdir fixture
           cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- fixture/model.db > fixture/receipt
+      - name: Record default learner fit, withdrawal, restoration and append
+        run: |
+          cargo run --release --locked -p qlm-api --features foundation2 --example foundation_exchange -- fixture/default.db > fixture/default-receipt
+          cat fixture/default-receipt
       - uses: actions/upload-artifact@v4
         with:
           name: lexical-${{ matrix.os }}
@@ -63,4 +69,18 @@ jobs:
             read -r pin digest < "$db/receipt"
             cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- "$db/model.db" "$pin" > replay
             cmp "$db/receipt" replay
+          done
+
+      - name: Replay every default learner revision and compare all prediction digests
+        shell: bash
+        run: |
+          tail -n 1 exchange/lexical-macos-15/default-receipt > expected
+          for os in macos-15 ubuntu-24.04 windows-2025; do
+            db="exchange/lexical-$os"
+            read -r fit withdrawn restored appended < "$db/default-receipt"
+            cargo run --release --locked -p qlm-api --features foundation2 --example foundation_exchange -- \
+              "$db/default.db" "$fit" "$withdrawn" "$restored" "$appended" > default-replay
+            cmp "$db/default-receipt" default-replay
+            tail -n 1 default-replay | cmp expected -
+            echo "Replayed all four revisions from $os"
           done
