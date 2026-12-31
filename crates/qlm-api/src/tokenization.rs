@@ -1,4 +1,4 @@
-//! Bounded, public inspection reports for the opt-in Foundation 2 candidate.
+//! Bounded, public inspection reports for the opt-in qlm-lexical candidate.
 use crate::foundation2::{Cancel, Model, Result};
 use serde_json::{json, Value};
 

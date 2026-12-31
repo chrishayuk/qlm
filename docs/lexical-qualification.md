@@ -18,6 +18,47 @@ For an exploratory follow-up we fixed the key `a`. Wherever retained, we withdre
 
 Many candidates compete on a small check set. The four-occurrence minimum, two-check minimum, one-bit threshold, 16-byte span limit, 128-byte lookup bound, equal blend and 1e-8 floor are supplied choices. Neither the repeating [teaching fixture](../examples/data/vocabulary.txt) nor these controls justify their values. A replacement rule needs independent calibration, a matched simpler predictor and a new confirmation population.
 
+## Which part of the predictor helps?
+
+The short answer is that historical byte spans help. We have little evidence that the one-bit filter chooses a better set of them than using every recorded span on ordinary text.
+
+All arms start from the same pinned graph within a fit. Every score includes whitespace and one story stop per original string. Lower bits per UTF-8 byte is better. The [first panel](../scripts/qualify/lexical/ladder.json) contains 100 rehearsal stories. The [replication](../scripts/qualify/lexical/replication.jsonl) pools 304,999 bytes from **four independently fitted models**, each trained on 1,000 stories and tested on another 100. The [protocol](../scripts/qualify/lexical/replication.md) was fixed before the follow-up run. Origins are distinct after collapsing whitespace and lowercasing within this study. All came from an existing training archive. These are development measurements, with no claim of a blind external result.
+
+| Scoring arm | First 100 | Follow-up 400 | Same 400 with shuffled word order |
+| --- | ---: | ---: | ---: |
+| Uniform over legal byte events and stop | 7.50042 | 7.49799 | 7.49799 |
+| Smoothed byte frequencies | 4.37783 | 4.42644 | 4.42644 |
+| Pruned interpolated byte four-gram | 1.96937 | 1.93278 | 2.17159 |
+| Spans disabled, half the mass stays with byte frequencies | 2.12471 | 2.12964 | 2.60648 |
+| Spans disabled, all mass to words and prompt | 1.47803 | 1.47376 | 2.06351 |
+| Shuffled span permissions | 1.45581 | 1.44350 | 2.03898 |
+| Candidate-count penalty | 1.51822 | 1.48548 | 1.99349 |
+| Every recorded span | **1.42218** | **1.39040** | 2.04017 |
+| Current one-bit filter | 1.43877 | 1.39105 | **1.96180** |
+
+The comparison uses the same UTF-8 constraints, floor and normalisation. The four-gram blends all recorded suffixes up to length three with the frequency background. All recorded spans have at least four fit occurrences. The half-mass control skips every span update while preserving the original equal interpolation. The words-and-prompt control removes that interpolation too. The shuffled arm permutes qualification flags within key length and binary fit-count buckets, using seed 17. This preserves the number of grants in each bucket. The count penalty requires over 1 + log2(number of recorded keys) bits and at least two checks. These are read-only scoring interventions. None changes the graph or the behaviour of normal prediction.
+
+For the shuffled-text column, shuffle words separately within each story before fitting and testing. Seeds 101 and 202 keep the two streams separate. This preserves each story's spelling histogram, whitespace order and byte count. Within-word structure survives, so this is a word-order control. The [first shuffled panel](../scripts/qualify/lexical/permuted.json) is available separately.
+
+| Follow-up training offset | Full | All recorded | Full wins / losses | Full wins after shuffling words |
+| ---: | ---: | ---: | ---: | ---: |
+| 20,000 | 1.29815 | 1.29550 | 51 / 49 | 100 |
+| 40,000 | 1.46139 | 1.46165 | 51 / 49 | 100 |
+| 60,000 | 1.41381 | 1.41336 | 46 / 54 | 100 |
+| 80,000 | 1.37707 | 1.37714 | 54 / 46 | 100 |
+
+The full learner beat fixed-share withdrawal on 400/400 stories and the words-and-prompt control on 390/400. Against all recorded spans it won 202 and lost 198, costing 197 extra bits overall. The first panel's 30 wins and 70 losses against all recorded spans did not repeat. On the shuffled text the full learner saved 23,902 bits against all recorded spans. These contrasts depend on the distribution of contexts and the treatment of displaced probability. The count penalty lost to the original rule on all 400 intact stories.
+
+In the first natural fit 20,662 of 294,837 recorded spans passed the original rule and 2,777 passed the count penalty. The nine-arm run including fit and open took 2.00 s with 201 MB peak resident memory on one Mac. Neither those retention counts nor an earlier count of 919,932 at 100k estimates how many relationships will independently reproduce.
+
+## False discoveries and sensitivity
+
+The [independent lexical study](../crates/qlm-lexical/STATISTICS.md) fixes a family of overlapping candidates per world, separate random streams for calibration, confirmation and future stories, and explicit populations with known dependencies. A false discovery is defined relative to the planted incremental relationship. Its mean proportion is calculated across entire worlds, counting a world with no admissions as zero. Frequency estimation, boundaries and smoothing can change coding cost even without a planted relationship.
+
+In the [canonical replication](../crates/qlm-lexical/evidence/canonical/statistics.json), all 64 independent uniform and all 64 harmonic worlds contained false admissions under the current rule. Mean false discovery proportions were 32.04% for order two, 86.75% for common plants and 88.62% for rare plants. The original rule recovered 463/512 rare plants. The count penalty showed no false admissions in those samples but found only 168/512 rare plants. The independently calibrated maximum recovered 369/512 and still made false admissions in 4/64 harmonic worlds. Both alternative screens recovered every order-two and common plant.
+
+The span checks share outcomes with their shorter suffixes. Qualification uses a separate slice from discovery, but the final predictor re-estimates counts on both. These dependencies prevent treating suffix hits as independent replications. Learn pairs the final scores by story. Choosing a policy on these results would require fresh evidence before deployment. No alternative is promoted.
+
 ## What was verified?
 
 | Measurement | Scope |
@@ -41,16 +82,20 @@ x=target/release/examples/lexical_qualification
 "$x" controls "$d/runs" 64 > "$d/results.jsonl"
 python3 -B "$s/verify.py" "$d/results.jsonl"
 python3 -B "$s/verify.py"
+"$x" public "$d/toy.db" > "$d/toy.json"
+cmp "$s/public.json" "$d/toy.json"
 cargo build --locked --release -p qlm-cli --features foundation2
 python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
 
+The [public combination fixture](../scripts/qualify/lexical/public.json) holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.82377 versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
+
 ## External inputs and limits
 
 The following observations used previously exposed inputs. Only aggregates, fingerprints and the procedure are included. The original stories, prompts and predicted rows remain private.
 
-* **Complete text.** A fit on the first 1,000 training stories scored 100 other rehearsal stories at **1.438766 bits per byte**. The [record](../scripts/qualify/lexical/natural.json) includes 71,982 bytes and 100 stops costing 389.55 of 103,565.28 bits. Story identities were distinct after folding case and whitespace. All 100 occur in the larger training stream. This is a held-out measurement for the 1,000-story fit only. There is no estimated gain over an alternative here.
+* **Complete text.** A fit on the first 1,000 training stories scored 100 other rehearsal stories at **1.438766 bits per byte**. The [record](../scripts/qualify/lexical/natural.json) includes 71,982 bytes and 100 stops costing 389.55 of 103,565.28 bits. Story identities were distinct after folding case and whitespace. All 100 occur in the larger training stream. This is a held-out measurement for the 1,000-story fit only.
 * **Scale and cold replay.** A separate direct fit on all 100,000 stories produced a new revision pin. A separate process reopened it. On 1,044 exposed prompts, the ordered proposals and all 257 probabilities per prompt agreed with the archived reference at `c865be85` after excluding the changed proposal pin. [Fingerprints](../scripts/qualify/lexical/replay.json) identify the inputs and result. One local direct build took 36.95 s and peaked at 5.61 GB. One reopen plus replay took 37.80 s and peaked at 4.83 GB. This tests reconstruction and cost. It measures neither predictive accuracy nor the quality of generated stories.
 
 To repeat these measurements with access to the matching inputs, use the same shell and set `TRAIN` to the ordered NUL-separated stream without a trailing separator, `HELD` to the JSON array of 100 stories and `INPUTS` to the JSON array of 1,044 prompts. Verify their SHA-256 values before comparing results.
@@ -59,6 +104,12 @@ To repeat these measurements with access to the matching inputs, use the same sh
 shasum -a 256 "$TRAIN" "$HELD" "$INPUTS"
 "$x" natural "$d/small.db" "$TRAIN" "$HELD" > "$d/natural.json"
 cmp "$s/natural.json" "$d/natural.json"
+for mode in ladder permuted; do
+  "$x" "$mode" "$d/$mode.db" "$TRAIN" "$HELD" > "$d/$mode.json"
+  cmp "$s/$mode.json" "$d/$mode.json"
+done
+python3 -B "$s/replicate.py" "$x" "$TRAIN" "$HELD" > "$d/replication.jsonl"
+cmp "$s/replication.jsonl" "$d/replication.jsonl"
 pin=$("$x" scale "$d/big.db" "$TRAIN")
 echo "$pin"
 for i in 1 2; do

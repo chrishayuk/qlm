@@ -11,7 +11,7 @@ pub const HELP: &str =
     "qlm tokenization demo NEW_DB --stories N --text TEXT --word WORD [--withdraw SPAN]
 qlm tokenization inspect DB --pin PIN --text TEXT --word WORD
 Add --view text for a readable tour. The default view is JSON.
-Foundation 2 lexical candidate. Demo cycles ten synthetic examples, 1 to 100000 stories.
+qlm-lexical candidate. Demo cycles ten synthetic examples, 1 to 100000 stories.
 Inspect reads a saved revision. Text up to 512 UTF-8 bytes. One invented form up to 96 bytes.
 Use --input - instead of text, word and withdrawal flags for a UTF-8 JSON object on stdin.
 Withdrawal and restoration run on a new demo only. Ctrl-C stops the job.";
@@ -115,7 +115,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
 
 fn show(r: &Value) -> Result<()> {
     let text = r["text"].as_str().ok_or("missing probe")?;
-    println!("Foundation 2 · {} stories · {}", r["stories"], r["pin"]);
+    println!("qlm-lexical · {} stories · {}", r["stories"], r["pin"]);
     println!(
         "Observation {:?}\n{} bytes · {:.4} bits including stop",
         text,

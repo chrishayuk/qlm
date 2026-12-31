@@ -73,7 +73,7 @@ struct TokenizationView: View {
                 Label("Choose Run demo to see how QLM reads your example.",systemImage:"play.circle")
             }
             Divider()
-            Text("Lexical candidate  ·  A temporary model learns from ten repeating lines. Your edits only test it. The chat model stays unchanged.")
+            Text("qlm-lexical candidate  ·  A temporary model learns from ten repeating lines. Your edits only test it. The chat model stays unchanged.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .onAppear { startIfReady() }

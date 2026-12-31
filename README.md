@@ -19,7 +19,7 @@ Both reopen a pinned Knotrail revision. Each experiment uses one repository. The
 
 Try a new spelling and withdraw a learned prefix. The [tokenization guide](docs/tokenization.md) explains the decisions and includes a six-step training tour. This example cycles ten synthetic stories, then checks all 257 probabilities at the prefix `un` after restoration.
 
-**Research status.** Even independent random letters pass the span filter. See the [null controls and replay results](docs/lexical-qualification.md) before interpreting the demo. The Cargo feature `foundation2` selects this experiment. The default engine remains `qlm-foundation/2`.
+**Research status.** The opt-in `qlm-lexical` spans improve complete-text scores over disabling them, but the current filter also retains chance patterns. On four independent fits, using every recorded span scored about as well. See the [null controls and replay results](docs/lexical-qualification.md) before interpreting the demo. The Cargo feature `foundation2` selects this experiment. The default engine remains `qlm-foundation/2`.
 
 ```bash
 cargo run --quiet --locked --release -p qlm-cli --features foundation2 -- \

@@ -1,6 +1,6 @@
 # Public Rust API
 
-The opt-in `foundation2` feature exposes `qlm_api::foundation2::Model`. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
+The opt-in `foundation2` feature exposes `qlm_api::foundation2::Model`. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. Use `score_ladder` with a fixed seed and a bounded panel to compare [read-only scoring controls](lexical-qualification.md). See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
 
 ## Default Foundation
 
