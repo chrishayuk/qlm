@@ -101,7 +101,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         if m.evidence(key.as_bytes()).is_some_and(|e| e.checks <= 64) {
             result["audit"] = json!(m.audit(key.as_bytes(), 64, stop)?);
         }
-        result["intervention"] = intervention(path, &m, &key)?;
+        result["intervention"] = m.probe_span(path, &key, stop)?;
     }
     if view == "text" {
         return show(&result);
@@ -111,25 +111,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         json!({"schema":"qlm.tokenization.v1","result":result})
     );
     Ok(())
-}
-
-fn intervention(path: &Path, m: &Model, key: &str) -> Result<Value> {
-    let stop = &interrupt::requested;
-    let before = m.predict(key.as_bytes())?;
-    if !m.evidence(key.as_bytes()).is_some_and(|e| e.enabled) {
-        return Ok(json!({"key":key,"status":"unavailable"}));
-    }
-    let off = Model::set_span(path, m.pin(), key.as_bytes(), false, stop)?;
-    let mid = Model::open(path, &off, stop)?.predict(key.as_bytes())?;
-    let on = Model::set_span(path, &off, key.as_bytes(), true, stop)?;
-    let restored = Model::open(path, &on, stop)?.predict(key.as_bytes())?;
-    if before != restored {
-        return Err("restoration mismatch".into());
-    }
-    Ok(
-        json!({"key":key,"status":"restored","withdrawn_pin":off,"restored_pin":on,
-        "before":before.as_slice(),"withdrawn":mid.as_slice(),"restored":restored.as_slice()}),
-    )
 }
 
 fn show(r: &Value) -> Result<()> {

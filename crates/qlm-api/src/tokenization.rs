@@ -9,8 +9,9 @@ pub fn invent(m: &Model, word: &str, cancel: Cancel) -> Result<Value> {
     {
         return Err("supply one visible form of 1–96 UTF-8 bytes".into());
     }
-    let prompt =
-        format!("A {word} is a small furry animal. The {word} lives in a tree. Yesterday I saw a");
+    let prompt = include_str!("../../../examples/data/invent.txt")
+        .trim_end()
+        .replace("{word}", word);
     let proposals = m.proposals(&prompt, cancel)?;
     let generation = m.generate(&format!("{prompt} "), 128, None, cancel)?;
     let proposed = proposals.iter().any(|p| p.form == word);
@@ -80,6 +81,12 @@ mod tests {
         let audit = m.audit(b"un", 10, stop)?;
         assert_eq!(audit.witnesses.len(), 10);
         assert!(m.audit(b"un", 9, stop).is_err());
+        assert!(m.probe_span(path, "un", &|| true).is_err());
+        assert!(m.probe_span(path, "", stop).is_err());
+        assert_eq!(
+            m.probe_span(path, "unhappiness", stop)?["status"],
+            "unavailable"
+        );
         let off = Model::set_span(path, &pin, b"un", false, stop)?;
         let mid = Model::open(path, &off, stop)?;
         assert_eq!(mid.withdrawn(), Some(b"un".as_slice()));
@@ -97,7 +104,23 @@ mod tests {
         assert_eq!(restored.predict(b"un")?, m.predict(b"un")?);
         assert!(m.compare(&mid, &[], stop).is_err());
         assert!(m.compare(&mid, &held, &|| true).is_err());
-        let pin3 = Model::append(path, &pin2, &held, stop)?;
+        let mut affected = 0;
+        for story in docs[..10].iter().chain(&held) {
+            for end in 0..=story.len() {
+                let prefix = &story.as_bytes()[..end];
+                let row = m.predict(prefix)?.map(f64::to_bits);
+                assert_eq!(row, restored.predict(prefix)?.map(f64::to_bits));
+                if row != mid.predict(prefix)?.map(f64::to_bits) {
+                    affected += 1;
+                    assert!(prefix.ends_with(b"un"));
+                }
+            }
+        }
+        assert!(affected > 0);
+        let report = restored.probe_span(path, "un", stop)?;
+        assert_eq!(report["status"], "restored");
+        assert_eq!(report["before"], report["restored"]);
+        let pin3 = Model::append(path, report["restored_pin"].as_str().unwrap(), &held, stop)?;
         let after = Model::open(path, &pin3, stop)?;
         assert_eq!(after.stories()[100], text);
         assert_eq!(after.words(100)?[0].identity, view["words"][0]["identity"]);

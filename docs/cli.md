@@ -6,7 +6,7 @@ Build with `cargo build --release --locked -p qlm-cli --features foundation2`, t
 
 Pass `--input -` to supply a JSON object with string fields `text`, `word` and optionally `withdraw` on stdin, up to 8 KiB. This preserves exact bytes if a launcher normalises arguments. A withdrawal creates new revisions in a new demo only. An unavailable key returns `unavailable`. Cancellation can leave a published intermediate revision. Use a new destination to repeat the demo.
 
-## Foundation 1 commands
+## Default Foundation commands
 
 Build with `cargo build --release --locked -p qlm-cli`. Every model command takes all four budgets. Maximum values are 10,000 total stories, 3,000,000 tokens, 1,024 draws and 4,096 returned witnesses. The token budget also covers reopening the model. Each generation request is additionally bounded to 65,536 input bytes and 4,096 prompt tokens plus draws combined.
 

@@ -21,11 +21,11 @@ Knotrail Learn 0.1.0 reopens an exact revision and measures paired observations.
 
 QLM still chooses the language-specific scoring rules, full top-one credit, discovery budgets, thresholds and promotion policy. A score comparison does not establish training lineage. Learn's controlled omission experiment requires a discovery source that can be withheld while preserving execution. Production Foundation does not offer that intervention. Joint execution withdrawal is a different experiment.
 
-## Foundation 1
+## Default Foundation
 
 Foundation owns observation encoding, address discovery, allocation, qualification, derived numerical computation, generation and scoring. A pinned graph read constructs an executable plan and a disposable prepared view. Ordered observation blocks remain authoritative. Reopening validates the [execution plan](model.md), resolves qualification, promotion and standing, and reconstructs each program and its allocation from graph records. The prepared view may be discarded. Inspection reports are outputs and cannot select computations at reopen. The compute session partition experiments remain research.
 
-## Foundation 2 lexical candidate
+## Lexical candidate
 
 The Lexical Acquisition programme owns `qlm-lexical`. Foundation selects its pinned lifecycle and compares complete stories. Lexical owns the lossless observation representation, span lookup, evidence, open spelling, proposals and their probabilities. It uses Core for ordered revisions and Learn for exact reopening and independent remeasurement of a chosen span. The current Learn release provides measurements. QLM still supplies the selection rule and its execution semantics.
 

@@ -1,6 +1,6 @@
 # Capability register
 
-This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the opt-in lexical candidate, its separate graph schema and limits.
 
 The [runtime audit](archive/runtime-parity.md) groups the historical workflows into 51 areas. The [Workbench acceptance register](workbench-acceptance.md) tracks 72 UI capabilities. The [catalogue](workbench-readiness.md) tracks 131 protocol definitions. These inventories overlap. Use the table below to locate the applicable evidence and owner.
 

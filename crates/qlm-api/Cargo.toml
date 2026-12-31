@@ -19,3 +19,7 @@ qlm-foundation = {path="../qlm-foundation"}
 
 [lints]
 workspace = true
+
+[[example]]
+name = "lexical_qualification"
+required-features = ["foundation2"]

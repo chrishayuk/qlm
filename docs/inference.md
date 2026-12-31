@@ -1,6 +1,6 @@
 # Inference
 
-This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the opt-in lexical candidate, its separate graph schema and limits.
 
 Each step begins with the last observed form and any additional qualified addresses. Each distinct destination admitted by the allocation policy adds a vote for its outcome. A direct read can exclude local matches. Joint reads admit historical and local matches. Exact input identity can survive output pooling. A known form retains case and attached punctuation. All other target forms share index zero, `<UNK>`.
 

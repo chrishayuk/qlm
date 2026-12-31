@@ -6,6 +6,7 @@ pub use qlm_lexical::{
     MAX_STORY_BYTES,
 };
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::path::Path;
 
 pub struct Model(qlm_lexical::Model);
@@ -75,6 +76,31 @@ impl Model {
         cancel: Cancel,
     ) -> Result<Generation> {
         self.0.generate_with(prompt, max_bytes, seed, cancel)
+    }
+    /// Execute a reversible intervention on one prefix at the current head.
+    /// Each publication is separate. A cancellation may leave the withdrawn head.
+    pub fn probe_span(&self, path: &Path, key: &str, stop: Cancel) -> Result<Value> {
+        if key.is_empty() || key.len() > 16 {
+            return Err("invalid span length".into());
+        }
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let before = self.predict(key.as_bytes())?;
+        if !self.evidence(key.as_bytes()).is_some_and(|e| e.enabled) {
+            return Ok(json!({"key":key,"status":"unavailable"}));
+        }
+        let off = Self::set_span(path, self.pin(), key.as_bytes(), false, stop)?;
+        let mid = Self::open(path, &off, stop)?.predict(key.as_bytes())?;
+        let on = Self::set_span(path, &off, key.as_bytes(), true, stop)?;
+        let restored = Self::open(path, &on, stop)?.predict(key.as_bytes())?;
+        if before.map(f64::to_bits) != restored.map(f64::to_bits) {
+            return Err("restoration mismatch".into());
+        }
+        Ok(
+            json!({"key":key,"status":"restored","withdrawn_pin":off,"restored_pin":on,
+            "before":before.as_slice(),"withdrawn":mid.as_slice(),"restored":restored.as_slice()}),
+        )
     }
     /// Pair complete stories in a single traversal. Each story starts with an empty prefix.
     /// The caller provides the same raw inputs to both frozen predictors.

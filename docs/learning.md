@@ -1,6 +1,6 @@
 # Learning a relationship
 
-This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the opt-in lexical candidate, its separate graph schema and limits.
 
 An observation is an ordered token occurrence in a line of a story. For each occurrence, a window contains that form and up to three successors in the same line. The learner can address any two distinct slots of the window. There are twelve supplied directed choices. The operation code is four times the source slot plus the destination slot.
 

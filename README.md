@@ -6,18 +6,20 @@ The research question is whether learning a computational vocabulary can make fu
 
 ## Which learner should I try?
 
-| | Foundation 1 · default | Foundation 2 · opt-in candidate |
+| | Foundation · default (`qlm-foundation/2`) | Lexical candidate · opt-in |
 | --- | --- | --- |
 | Question | Which earlier word relationships predict the next word? | Which overlapping spellings help predict the next byte? |
 | Output | Pinned vocabulary and an unknown outcome | UTF-8 bytes and an explicit story stop |
 | Inspect | Address uses, allocation and dependencies | Byte ranges, shared identities, span evidence and proposal sources |
 | Try it | CLI, Python, RPC, HTTP and Workbench | Rust API, CLI demo and Workbench Tokenization lab |
 
-Both reopen a pinned Knotrail revision. Each experiment uses one repository. Foundation 2 is a separate lexical experiment with its own graph definition. Existing checkpoints and the default learner keep their original behaviour.
+Both reopen a pinned Knotrail revision. Each experiment uses one repository. The lexical candidate is a separate experiment with its own graph definition. Existing checkpoints and the default learner keep their original behaviour.
 
 ## Watch a vocabulary emerge
 
-Try a new spelling and withdraw a learned prefix. The [tokenization guide](docs/tokenization.md) explains the decisions and includes a six-step training tour. This example cycles ten synthetic stories, then restores all 257 probabilities after the intervention.
+Try a new spelling and withdraw a learned prefix. The [tokenization guide](docs/tokenization.md) explains the decisions and includes a six-step training tour. This example cycles ten synthetic stories, then checks all 257 probabilities at the prefix `un` after restoration.
+
+**Research status.** Even independent random letters pass the span filter. See the [null controls and replay results](docs/lexical-qualification.md) before interpreting the demo. The Cargo feature `foundation2` selects this experiment. The default engine remains `qlm-foundation/2`.
 
 ```bash
 cargo run --quiet --locked --release -p qlm-cli --features foundation2 -- \
@@ -29,7 +31,7 @@ cargo run --quiet --locked --release -p qlm-cli --features foundation2 -- \
 
 Applications go through `qlm-api`. Foundation owns the language model and calls the optional `qlm-lexical` crate for lossless observations, overlapping spans and open spelling. Knotrail Learn supplies pinned replay and paired measurements. Knotrail Core stores the authoritative graph and its revisions. See the [architecture and ownership boundaries](docs/architecture.md).
 
-## Try Foundation 1 locally
+## Try the default learner locally
 
 From a checkout with stable Rust, Python 3.11 or later and a native build toolchain, run this Bash example. The small synthetic lesson exercises the interfaces without a corpus download. Each command is a new process. The saved revision is the input to the next command.
 
@@ -75,7 +77,7 @@ Use [pinned positions and evidence](docs/runtime-wave2.md) to reopen an evaluati
 
 ## Results and limits
 
-With 10,000 training stories, Foundation 1 scored **13.2585** perplexity on 16,261 targets and **12.8184** on a second 14,026-target panel. These are fixed-vocabulary results. The model can distinguish unfamiliar input forms but emits only individually known forms and a pooled unknown. It stops generation on unknown. It cannot freely express numbers or resolve arbitrary dependencies. The [benchmark protocol](docs/benchmarks.md) explains the denominator and why these scores should not be ranked against open-vocabulary headline numbers.
+With 10,000 training stories, the default learner scored **13.2585** perplexity on 16,261 targets and **12.8184** on a second 14,026-target panel. These are fixed-vocabulary results. The model can distinguish unfamiliar input forms but emits only individually known forms and a pooled unknown. It stops generation on unknown. It cannot freely express numbers or resolve arbitrary dependencies. The [benchmark protocol](docs/benchmarks.md) explains the denominator and why these scores should not be ranked against open-vocabulary headline numbers.
 
 ## Explore
 

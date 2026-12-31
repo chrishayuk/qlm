@@ -8,10 +8,10 @@ A reader can point to *flibberwock*, copy it, or guess what comes after it. Each
 
 | View | What happens to flibberwock? | What sets the boundary? |
 | --- | --- | --- |
-| Foundation 1 | The learner can match the input spelling. A form outside the pinned output list shares an unknown outcome with other unfamiliar forms. | The [word protocol](learning.md) and the initial output vocabulary |
+| Default Foundation | The learner can match the input spelling. A form outside the pinned output list shares an unknown outcome with other unfamiliar forms. | The [word protocol](learning.md) and the initial output vocabulary |
 | Experimental subwords | A sequence of pieces can spell the unfamiliar word. Different segmentations take different amounts of context. | The selected tokenizer and its learned piece inventory |
 | UTF-8 | Eleven bytes spell this word. Spaces and punctuation also cost bytes. | The standard encoding of each character |
-| Foundation 2 candidate | Each occurrence has an address. Several overlapping byte sequences can supply evidence for a following byte. | Observed bytes, supplied search limits and measured predictive gain |
+| Lexical candidate | Each occurrence has an address. Several overlapping byte sequences can supply evidence for a following byte. | Observed bytes, supplied search limits and measured predictive gain |
 
 The lexical candidate uses the last two views together. It can score a spelling without first finding it in a vocabulary. It also has a word view for retrieval. A single partition of the sentence would force each possible reading to accept the same boundaries.
 
@@ -89,6 +89,8 @@ The [Rust example](../crates/qlm-api/examples/tokenization.rs) appends to one re
 
 The first 80% of stories, rounded down, supply candidate byte suffixes of length 1–16 with at least four occurrences. On the remaining stories the learner compares the probability of the actual next byte or stop against a shorter-suffix estimate. It sums the base-two logarithms of the probability ratios. The threshold is **at least two checks and more than one bit saved**. A common phrase can add almost nothing if its shorter ending already predicts the next byte well. Deployment uses counts from the whole lesson. Repeated checks from the same story need not be independent.
 
+**How strong is this test?** All 64 uniform and all 64 frequency-skewed random corpora retained spans. Searching many candidates gives chance fluctuations many opportunities to pass. “Kept” here describes a local decision. See the [control results and reproduction commands](lexical-qualification.md) for the limits of that evidence.
+
 The pinned graph contains ordered raw observations, the definition, evidence and permission. The lookup structures are disposable. A cold open recomputes qualification and requires exact agreement with the saved evidence. A byte key may cross word boundaries or cover part of a Unicode scalar. The demo shows matches only at complete scalar boundaries. Word hints use ASCII whitespace, with the partial word and up to three preceding words within a line. The historical lookup limit is 128 bytes. These bounds and the equal blend of word and span evidence are supplied.
 
 Each prediction normalises legal UTF-8 continuations with a small positive floor. Outcomes 0–255 denote bytes. Outcome 256 ends a story and is unavailable inside an incomplete scalar. Full-text cost counts every byte, including spaces, plus one stop. The denominator is the original byte count. An empty story has a stop cost and no bits-per-byte value. Reaching a byte budget drops an incomplete final scalar and returns `ByteLimit`.
@@ -97,4 +99,4 @@ Proposals carry their sources, identity, prompt matches and pin. Their masses co
 
 ## What stays separate
 
-[Foundation 1](model.md) remains the default model. The [lexical candidate](../crates/qlm-lexical/README.md) exercises the representation separately through [qlm-api](api.md). It has no learned candidate ranker, relational transfer, autonomous segmentation, morphology rules or neural features. It does not combine the Foundation 1 address programme with the byte predictor. See the [Workbench walkthrough](workbench.md#tokenization-lab) for the same experiment in SwiftUI.
+[Foundation](model.md) remains the default model. The [lexical candidate](../crates/qlm-lexical/README.md) exercises the representation separately through [qlm-api](api.md). It has no learned candidate ranker, relational transfer, autonomous segmentation, morphology rules or neural features. It does not combine the default address programme with the byte predictor. See the [Workbench walkthrough](workbench.md#tokenization-lab) for the same experiment in SwiftUI.

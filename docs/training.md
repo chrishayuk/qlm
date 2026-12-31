@@ -1,6 +1,6 @@
 # Training
 
-This page covers the default Foundation 1 learner. See [tokenization](tokenization.md) for the opt-in Foundation 2 lexical candidate, its separate graph schema and limits.
+This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the opt-in lexical candidate, its separate graph schema and limits.
 
 One story is one UTF-8 line by default. Use `--format nul` for stories containing newlines. Keep line boundaries, spelling, case and punctuation. A path for a new model must be unused. Pin a writer to its current parent before appending. A stale writer is refused. The model retains old revisions and learns again on the expanded observations.
 
