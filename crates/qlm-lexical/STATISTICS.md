@@ -42,3 +42,14 @@ Reproduce from the root at the recorded revision with `cargo run --release --loc
 ## Independent canonical layout replication
 
 At the canonical revision based on 804662ba, rerun the identical protocol with worlds 10000–10063 for both calibration and confirmation and fresh future origins. All three partition names remain in seed derivation. The candidate-count diagnostic now uses the same pinned software logarithm as the model. Refuse if enumeration from raw positions disagrees with the learner's full inventory. Keep both runs independently, use no previous calibration threshold and report any loss of selectivity or sensitivity. The output directory argument at this checkout selects this replication only.
+
+The [replication results](evidence/canonical/statistics.json) at `07ffac22` give a fresh cutoff of 5.905544664357672 bits. The original rule again made false admissions in all 64 worlds of each family. The count charge made none in these runs. This does not make the charge a guarantee. The maximum screen made false admissions in 0 uniform, 4 harmonic, 4 permutation, 7 order-two, 1 common and 0 rare worlds. The last result illustrates why complete-null calibration cannot justify error control in a mixture.
+
+| Canonical confirmation | Original | Count charge | Maximum screen |
+|---|---:|---:|---:|
+| Order two recovered | 4096/4096 | 4096/4096 | 4096/4096 |
+| Common recovered | 512/512 | 512/512 | 512/512 |
+| Rare recovered | 463/512 | 168/512 | 369/512 |
+| Rare mean false discovery proportion | 88.62% | 0% observed | 0% observed |
+
+The highest-gain original key cost 26.68, 19.96 and 54.24 aggregate bits across the three null follow-ups and saved 1335.95, 4096.41 and 609.14 across the positive families. Each `evidence` directory contains compressed per-world and per-origin JSONL receipts, including ties. Learn independently reconciled the 240 origin deltas in the first two original worlds per independent-letter or planted family. A story with zero net effect stays in the denominator. Sparse non-tied signs can coexist with substantial gains on a few stories. No threshold was promoted.
