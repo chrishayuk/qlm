@@ -23,7 +23,7 @@ QLM still chooses the language-specific scoring rules, full top-one credit, disc
 
 ## Default Foundation
 
-Foundation owns observation encoding, address discovery, allocation, qualification, derived numerical computation, generation and scoring. A pinned graph read constructs an executable plan and a disposable prepared view. Ordered observation blocks remain authoritative. Reopening validates the [execution plan](model.md), resolves qualification, promotion and standing, and reconstructs each program and its allocation from graph records. The prepared view may be discarded. Inspection reports are outputs and cannot select computations at reopen. The compute session partition experiments remain research.
+Foundation owns observation encoding, address discovery, allocation, qualification, derived numerical computation, generation and scoring. A pinned graph read constructs an executable plan and a disposable prepared view. Each story has its own ordered graph address. Native typed properties preserve program fields, evidence, weights and decisions. Reopening validates the [execution plan](model.md), resolves qualification, promotion and standing, and reconstructs each program and its allocation from graph records. The prepared view may be discarded. Inspection reports are outputs and cannot select computations at reopen. The compute session partition experiments remain research.
 
 ## Lexical candidate
 

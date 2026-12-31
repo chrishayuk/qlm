@@ -52,7 +52,7 @@ pub(super) fn suspended(g: &Graph) -> Result<Vec<Id>> {
     if inputs == [1, 6, 7, 8] {
         return Ok(vec![]);
     }
-    if inputs != [1, 6, 7, 8, SUSPENSIONS] || body(g, SUSPENSIONS, "Suspended")? != b"definition" {
+    if inputs != [1, 6, 7, 8, SUSPENSIONS] || text(g, SUSPENSIONS, "Suspended")? != "definition" {
         return Err("bad standing references".into());
     }
     let ids = dependencies(g, SUSPENSIONS)?;
@@ -103,7 +103,7 @@ pub(super) fn carry(
     e: &mut Vec<Edit>,
     old: Prior,
     used: &mut BTreeSet<Id>,
-    rule: &[u8],
+    rule: &str,
     start: usize,
 ) -> Result<()> {
     let mut deps = vec![1, 6, 7, 8];
@@ -118,13 +118,19 @@ pub(super) fn carry(
         return Err("suspension budget exceeded".into());
     }
     if !dormant.is_empty() {
-        put(e, SUSPENSIONS, "Suspended", b"definition", &dormant)?;
+        put(
+            e,
+            SUSPENSIONS,
+            "Suspended",
+            Field::Text("definition"),
+            &dormant,
+        )?;
         deps.push(SUSPENSIONS);
         used.insert(SUSPENSIONS);
     }
     if deps.len() > 4 {
         let mut update = vec![];
-        put(&mut update, 5, "TrainingRule", rule, &deps)?;
+        put(&mut update, 5, "TrainingRule", Field::Text(rule), &deps)?;
         e.splice(start..start + 2, update);
     }
     used.insert(5);
@@ -175,22 +181,32 @@ mod tests {
             match broken {
                 "cut" => {
                     deps.pop();
-                    put(&mut edits, op, "Execute", b"and", &deps).unwrap();
+                    put(&mut edits, op, "Execute", Field::Text("and"), &deps).unwrap();
                 }
                 "duplicate" => {
                     plan[1] = plan[0];
-                    put(&mut edits, PLAN, "Plan", b"address-v1", &plan).unwrap();
+                    put(&mut edits, PLAN, "Plan", Field::Text("address-v1"), &plan).unwrap();
                 }
-                "permission" => put(&mut edits, deps[3], "Standing", &[2], &deps[..1]).unwrap(),
-                "nan" => put(
-                    &mut edits,
-                    deps[4],
-                    "Interpolation",
-                    &f64::NAN.to_le_bytes(),
-                    &[deps[0] + 1],
-                )
-                .unwrap(),
-                _ => put(&mut edits, deps[1], "Qualified", &[1], &[]).unwrap(),
+                "permission" => {
+                    put(&mut edits, deps[3], "Standing", Field::Uint(2), &deps[..1]).unwrap()
+                }
+                "nan" => {
+                    assert!(Body::new(
+                        "Interpolation",
+                        deps[4],
+                        &[("value", Field::Float(f64::NAN))]
+                    )
+                    .is_err());
+                    put(
+                        &mut edits,
+                        deps[4],
+                        "Interpolation",
+                        Field::Text("NaN"),
+                        &[deps[0] + 1],
+                    )
+                    .unwrap()
+                }
+                _ => put(&mut edits, deps[1], "Qualified", Field::Bool(true), &[]).unwrap(),
             }
             let c = commit(&store, &[tip], &edits).unwrap();
             let invalid = repo.publish(BRANCH, &c, &[]).unwrap();

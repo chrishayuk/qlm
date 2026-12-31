@@ -3,9 +3,9 @@ use super::*;
 use crate::learner::{Allocation, Choice, Policy, Rule, Use};
 use std::collections::BTreeSet;
 pub(super) const PLAN: Id = 4;
-const RULE: &[u8] = FIRST_ADDRESS_RULE.as_bytes();
-const SCHEMA: &[u8] = b"address-v1";
-const VERSION: &[u8] = env!("CARGO_PKG_VERSION").as_bytes();
+const RULE: &str = FIRST_ADDRESS_RULE;
+const SCHEMA: &str = "address-v1";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Base 64 encodes the ordered operand prefix, with 128 role slots per definition.
 pub(super) fn key(parent: Id, u: Use) -> Id {
     let p = if parent == 0 { 64 } else { parent / 128 };
@@ -17,52 +17,79 @@ pub(super) fn exact(g: &Graph, id: Id, expected: &[Id]) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn fields<const N: usize>(g: &Graph, id: Id, label: &str) -> Result<[u8; N]> {
-    body(g, id, label)?
-        .try_into()
-        .map_err(|_| format!("bad {label}"))
+fn operands(lag: usize, op: u8) -> [(&'static str, Field<'static>); 2] {
+    [
+        ("lag", Field::Uint(lag as u64)),
+        ("operation", Field::Uint(op.into())),
+    ]
+}
+pub(super) fn fields(g: &Graph, id: Id, label: &str) -> Result<[u8; 2]> {
+    let r = g.get(id).map_err(err)?.record;
+    let operand = |name| match r.get(name) {
+        Some(Field::Uint(v)) => u8::try_from(v).map_err(err),
+        _ => Err(format!("invalid {label} operand")),
+    };
+    let (lag, op) = (operand("lag")?, operand("operation")?);
+    exact_body(g, id, label, &operands(lag.into(), op))?;
+    Ok([lag, op])
 }
 pub(super) fn flag(g: &Graph, id: Id, label: &str) -> Result<bool> {
-    match fields(g, id, label)? {
-        [1] => Ok(true),
-        [0] => Ok(false),
+    match value(g, id, label)? {
+        Field::Bool(v) => Ok(v),
         _ => Err("invalid permission".into()),
     }
 }
-pub(super) fn scalar(g: &Graph, id: Id, label: &str) -> Result<f64> {
-    let v = f64::from_le_bytes(fields(g, id, label)?);
-    if !v.is_finite() {
-        return Err("nonfinite".into());
+fn scalar(g: &Graph, id: Id, label: &str) -> Result<f64> {
+    match value(g, id, label)? {
+        Field::Float(v) => Ok(v),
+        _ => Err("invalid scalar".into()),
     }
-    Ok(v)
 }
-pub(super) fn count(g: &Graph, id: Id, label: &str) -> Result<usize> {
-    u64::from_le_bytes(fields(g, id, label)?)
-        .try_into()
-        .map_err(err)
+fn count(g: &Graph, id: Id, label: &str) -> Result<usize> {
+    match value(g, id, label)? {
+        Field::Uint(v) => v.try_into().map_err(err),
+        _ => Err("invalid count".into()),
+    }
+}
+fn partition(
+    start: usize,
+    fit_end: usize,
+    check_end: usize,
+    end: usize,
+) -> [(&'static str, Field<'static>); 4] {
+    [
+        ("start", Field::Uint(start as u64)),
+        ("first_end", Field::Uint(fit_end as u64)),
+        ("second_end", Field::Uint(check_end as u64)),
+        ("end", Field::Uint(end as u64)),
+    ]
+}
+fn extension(n: usize) -> [(&'static str, Field<'static>); 4] {
+    let split = learner::partition(n);
+    partition(0, split, split + (n - split) * 3 / 5, n)
 }
 fn allocation(edits: &mut Vec<Edit>, id: Id, a: Allocation, proof: Id) -> Result<()> {
     put(
         edits,
         id,
         "Allocation",
-        b"frequency-mix",
+        Field::Text("frequency-mix"),
         &[id + 1, id + 2, id + 3, id + 4],
     )?;
-    put(edits, id + 1, "Background", &a.bg.to_le_bytes(), &[proof])?;
-    put(edits, id + 2, "Pooling", &[a.pool as u8], &[proof])?;
-    put(edits, id + 3, "Local", &[a.local as u8], &[proof])?;
+    put(edits, id + 1, "Background", Field::Float(a.bg), &[proof])?;
+    put(edits, id + 2, "Pooling", Field::Bool(a.pool), &[proof])?;
+    put(edits, id + 3, "Local", Field::Bool(a.local), &[proof])?;
     put(
         edits,
         id + 4,
         "Interpolation",
-        &a.weight.to_le_bytes(),
+        Field::Float(a.weight),
         &[proof],
     )
 }
 fn read_alloc(g: &Graph, id: Id, proof: Id) -> Result<Allocation> {
     exact(g, id, &[id + 1, id + 2, id + 3, id + 4])?;
-    if body(g, id, "Allocation")? != b"frequency-mix" {
+    if text(g, id, "Allocation")? != "frequency-mix" {
         return Err("bad allocation".into());
     }
     for i in 1..=4 {
@@ -77,13 +104,13 @@ fn read_alloc(g: &Graph, id: Id, proof: Id) -> Result<Allocation> {
 }
 fn stats(e: &mut Vec<Edit>, id: Id, labels: &[(&str, f64)]) -> Result<()> {
     for (i, (l, value)) in labels.iter().enumerate() {
-        put(e, id + i as u64, l, &value.to_le_bytes(), &[])?;
+        put(e, id + i as u64, l, Field::Float(*value), &[])?;
     }
     Ok(())
 }
 fn counts(e: &mut Vec<Edit>, id: Id, labels: &[(&str, u64)]) -> Result<()> {
     for (i, (l, value)) in labels.iter().enumerate() {
-        put(e, id + i as u64, l, &value.to_le_bytes(), &[])?;
+        put(e, id + i as u64, l, Field::Uint(*value), &[])?;
     }
     Ok(())
 }
@@ -104,17 +131,10 @@ pub(super) fn write_plan(
     let mut used = BTreeSet::new();
     let start = e.len();
 
-    put(e, 5, "TrainingRule", RULE, &[1, 6, 7, 8])?;
-    put(e, 6, "Trainer", VERSION, &[])?;
-    put(e, 7, "DirectionSplit", b"0:60:72:80", &[1])?;
-    let split = learner::partition(n);
-    put(
-        e,
-        8,
-        "ExtensionSplit",
-        format!("{split}:{}:{n}", split + (n - split) * 3 / 5).as_bytes(),
-        &[1],
-    )?;
+    put(e, 5, "TrainingRule", Field::Text(RULE), &[1, 6, 7, 8])?;
+    put(e, 6, "Trainer", Field::Text(VERSION), &[])?;
+    put_fields(e, 7, "DirectionSplit", &partition(0, 60, 72, 80), &[1])?;
+    put_fields(e, 8, "ExtensionSplit", &extension(n), &[1])?;
     for i in 0..=f.rules.len() {
         let u = if i == 0 {
             f.first
@@ -122,11 +142,11 @@ pub(super) fn write_plan(
             f.rules[i - 1].prog[i]
         };
         let k = key(prev, u);
-        put(
+        put_fields(
             e,
             k,
             "Definition",
-            &[u.lag as u8, u.op],
+            &operands(u.lag, u.op),
             if prev == 0 {
                 &[]
             } else {
@@ -169,11 +189,11 @@ pub(super) fn write_plan(
                     ("AllocationCheckN", f.cases[1] as u64),
                 ],
             )?;
-            put(
+            put_fields(
                 e,
                 k + 22,
                 "AllocationEvidence",
-                b"",
+                &[],
                 &[k, 8, k + 18, k + 19, k + 20, k + 21],
             )?;
             allocation(e, k + 24, f.proposed, k + 22)?;
@@ -181,7 +201,7 @@ pub(super) fn write_plan(
                 e,
                 k + 23,
                 "AllocationAccepted",
-                &[f.accepted as u8],
+                Field::Bool(f.accepted),
                 &[k + 22, k + 24],
             )?;
             allocation(e, k + 5, learner::RAW, k + 22)?;
@@ -189,7 +209,7 @@ pub(super) fn write_plan(
                 e,
                 k + 29,
                 "SelectAllocation",
-                b"if",
+                Field::Text("if"),
                 &[k + 23, k + 24, k + 5],
             )?;
             a.approved
@@ -208,38 +228,38 @@ pub(super) fn write_plan(
             why.extend([k + 12, k + 13, prev + 4]);
             for (j, (v, d, c)) in r.offers.iter().enumerate() {
                 let slot = k + 32 + 3 * j as u64;
-                put(
+                put_fields(
                     e,
                     slot,
                     "Offer",
-                    &[v.lag as u8, v.op],
+                    &operands(v.lag, v.op),
                     &[prev, slot + 1, slot + 2],
                 )?;
                 stats(e, slot + 1, &[("SearchGain", *d), ("CheckGain", *c)])?;
                 why.push(slot);
             }
-            put(e, k + 5, "Interpolation", &r.weight.to_le_bytes(), &[k + 1])?;
+            put(e, k + 5, "Interpolation", Field::Float(r.weight), &[k + 1])?;
             r.active
         };
-        put(e, k + 1, "Evidence", b"", &why)?;
-        put(e, k + 2, "Qualified", &[approved as u8], &[k + 1])?;
-        put(e, k + 3, "Promoted", &[approved as u8], &[k, k + 2])?;
+        put_fields(e, k + 1, "Evidence", &[], &why)?;
+        put(e, k + 2, "Qualified", Field::Bool(approved), &[k + 1])?;
+        put(e, k + 3, "Promoted", Field::Bool(approved), &[k, k + 2])?;
         put(
             e,
             k + 30,
             "Standing",
-            &[(!old.blocked.contains_key(&(k + 30))) as u8],
+            Field::Bool(!old.blocked.contains_key(&(k + 30))),
             &[k],
         )?;
         let mut inputs = vec![k, k + 2, k + 3, k + 30, if i == 0 { k + 29 } else { k + 5 }];
         if prev != 0 {
             inputs.push(prev + 4)
         }
-        put(e, k + 4, "Execute", b"and", &inputs)?;
+        put(e, k + 4, "Execute", Field::Text("and"), &inputs)?;
         plan.push(k + 4);
         prev = k;
     }
-    put(e, PLAN, "Plan", SCHEMA, &plan)?;
+    put(e, PLAN, "Plan", Field::Text(SCHEMA), &plan)?;
     for edit in &e[start..] {
         if let Edit::PutNode(k, _) = edit {
             if !used.insert(*k) {
@@ -251,30 +271,23 @@ pub(super) fn write_plan(
 }
 pub(super) fn resolve(g: &Graph) -> Result<(Policy, bool)> {
     let list = dependencies(g, PLAN)?;
-    if body(g, PLAN, "Plan")? != SCHEMA
+    if text(g, PLAN, "Plan")? != SCHEMA
         || !(2..=3).contains(&list.len())
-        || body(g, 5, "TrainingRule")? != RULE
+        || text(g, 5, "TrainingRule")? != RULE
     {
         return Err("wrong schema or plan".into());
     }
     retention::suspended(g)?;
     exact(g, 6, &[])?;
-    if body(g, 6, "Trainer")?.is_empty() {
+    if text(g, 6, "Trainer")?.is_empty() {
         return Err("missing trainer version".into());
     }
-    if body(g, 7, "DirectionSplit")? != b"0:60:72:80" {
-        return Err("direction split".into());
-    }
-    let n = dependencies(g, 1)?.len() * 20;
+    exact_body(g, 7, "DirectionSplit", &partition(0, 60, 72, 80))?;
+    let n = dependencies(g, 1)?.len();
     if n < 100 {
         return Err("short training".into());
     }
-    let split = learner::partition(n);
-    if body(g, 8, "ExtensionSplit")?
-        != format!("{split}:{}:{n}", split + (n - split) * 3 / 5).as_bytes()
-    {
-        return Err("split".into());
-    }
+    exact_body(g, 8, "ExtensionSplit", &extension(n))?;
     exact(g, 7, &[1])?;
     exact(g, 8, &[1])?;
     let mut prev = 0;
@@ -296,7 +309,7 @@ pub(super) fn resolve(g: &Graph) -> Result<(Policy, bool)> {
         if k != key(prev, u)
             || *x != k + 4
             || [*q, *p, *s, *w] != [k + 2, k + 3, k + 30, if i == 0 { k + 29 } else { k + 5 }]
-            || body(g, *x, "Execute")? != b"and"
+            || text(g, *x, "Execute")? != "and"
             || if prev == 0 {
                 !prior.is_empty()
             } else {
@@ -327,7 +340,7 @@ pub(super) fn resolve(g: &Graph) -> Result<(Policy, bool)> {
         if active {
             allowed.insert(*x);
         }
-        let _ = body(g, k + 1, "Evidence")?;
+        exact_body(g, k + 1, "Evidence", &[])?;
         let why = dependencies(g, k + 1)?;
         prog.push(u);
         if prev == 0 {
@@ -363,7 +376,7 @@ pub(super) fn resolve(g: &Graph) -> Result<(Policy, bool)> {
             {
                 count(g, k + 13 + i as u64, label)?;
             }
-            body(g, k + 22, "AllocationEvidence")?;
+            exact_body(g, k + 22, "AllocationEvidence", &[])?;
             exact(g, k + 22, &[k, 8, k + 18, k + 19, k + 20, k + 21])?;
             exact(g, k + 23, &[k + 22, k + 24])?;
             flag(g, k + 23, "AllocationAccepted")?;
@@ -416,7 +429,7 @@ pub(super) fn resolve(g: &Graph) -> Result<(Policy, bool)> {
     let [gate, yes, no]: [Id; 3] = dependencies(g, k + 29)?
         .try_into()
         .map_err(|_| "allocation switch")?;
-    if [gate, yes, no] != [k + 23, k + 24, k + 5] || body(g, k + 29, "SelectAllocation")? != b"if" {
+    if [gate, yes, no] != [k + 23, k + 24, k + 5] || text(g, k + 29, "SelectAllocation")? != "if" {
         return Err("missing allocation dependency".into());
     }
     let proposed = read_alloc(g, yes, k + 22)?;
