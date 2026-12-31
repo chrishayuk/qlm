@@ -1,2 +1,6 @@
 benchmarks/**/*.json text eol=lf
 crates/qlm-api/src/*.json text eol=lf
+crates/qlm-lexical/fixtures/*.txt text eol=lf
+crates/qlm-lexical/fixtures/*.json text eol=lf
+crates/qlm-lexical/fixtures/*.bin binary
+examples/data/vocabulary.txt text eol=lf

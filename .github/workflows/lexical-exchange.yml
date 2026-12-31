@@ -24,6 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check standalone and integrated lifecycles
+        run: |
+          cargo test --release --locked -p qlm-lexical
+          cargo test --release --locked -p qlm-api --features foundation2 --lib controlled_lifecycle
       - name: Fit and reopen on the producer
         run: |
           mkdir fixture

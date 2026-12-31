@@ -2,6 +2,21 @@
 
 **Experimental only.** The graph replay checks pass locally on Apple silicon. The current rule admits spans on every independent-letter corpus tested. Retention alone cannot establish that the learner discovered a useful dependency.
 
+## What does a retained span authorise?
+
+This review covers the opt-in implementation. The default learner stays unchanged. The current rule remains available for measurement, with no independent scientific promotion.
+
+| Question | Current behaviour |
+| --- | --- |
+| What was observed? | The pinned pages preserve the original story bytes and occurrence ranges. |
+| What is retained? | The index reconstructs all suffix keys with at least four fit occurrences, including rejected keys. |
+| What can contribute? | The joint byte predictor includes keys that pass the local filter and remain enabled. The frequency proposer can also consult recorded keys that failed the filter. |
+| What does `Evidence.qualified` mean? | At least two checks and more than one bit saved locally. This field records a screening result. Independent confirmation of a relationship remains open. |
+| What may execute? | The supplied predictors run within the lexical candidate. Withdrawal disables a selected key while retaining its evidence. No span becomes a standalone executable program. |
+| What may guide later discovery? | There is no grant to use these keys as verified computations in subsequent search. |
+
+A stronger claim would need a separate decision bound to the producer, consumer, allocation, scoring objective and continuation. Group by independent story origin and exclude every ancestor of the label producer, including any selection, screening and calibration fits. Count all tested candidates, including rejections. Grouped tests of directional wins and total bits saved answer different questions. Any change to the deployed mixture or downstream policy needs its own confirmation.
+
 ## How selective is the rule?
 
 The [Rust diagnostic](../crates/qlm-api/examples/lexical_qualification.rs) fits 100 stories of 128 ASCII bytes for each seed from 1 through 64. The two null generators draw letters a–h independently with uniform or inverse-rank frequencies. The positive control follows an eight-letter cycle with random starting points. Stories have fixed lengths and an explicit stop, so boundary effects and frequency estimation can still matter.
@@ -50,6 +65,14 @@ For the shuffled-text column, shuffle words separately within each story before 
 The full learner beat fixed-share withdrawal on 400/400 stories and the words-and-prompt control on 390/400. Against all recorded spans it won 202 and lost 198, costing 197 extra bits overall. The first panel's 30 wins and 70 losses against all recorded spans did not repeat. On the shuffled text the full learner saved 23,902 bits against all recorded spans. These contrasts depend on the distribution of contexts and the treatment of displaced probability. The count penalty lost to the original rule on all 400 intact stories.
 
 In the first natural fit 20,662 of 294,837 recorded spans passed the original rule and 2,777 passed the count penalty. The nine-arm run including fit and open took 2.00 s with 201 MB peak resident memory on one Mac. Neither those retention counts nor an earlier count of 919,932 at 100k estimates how many relationships will independently reproduce.
+
+## Why does the uniform reference cost less than eight bits?
+
+An unconstrained code over 256 bytes costs **8 bits per byte** when the decoder already knows the length. Adding an equally likely 257th stop symbol and paying for 400 stops over 304,999 bytes would cost **8.01612** bits per byte.
+
+The table measures a different reference. It knows the input is valid UTF-8. At a character boundary the decoder can accept 128 ASCII bytes, 51 possible lead bytes and one stop. Inside a character it permits only valid continuation bytes and forbids stopping. Ordinary continuations have 64 choices. After E0, ED, F0 or F4 the first continuation has 32, 32, 48 or 16 choices respectively. The same floor on every legal outcome preserves uniformity.
+
+The [independent recount](../scripts/qualify/lexical/uniform.json) found 304,644 events with 180 choices (including 400 stops) and 755 with 64 choices. No restricted first continuations occurred. The resulting cost is `(304644 × log2(180) + 755 × log2(64)) / 304999 = 7.49798555`. This saving comes from the encoding constraint. It requires no learned language knowledge.
 
 ## False discoveries and sensitivity
 
@@ -110,6 +133,7 @@ for mode in ladder permuted; do
 done
 python3 -B "$s/replicate.py" "$x" "$TRAIN" "$HELD" > "$d/replication.jsonl"
 cmp "$s/replication.jsonl" "$d/replication.jsonl"
+python3 -B "$s/uniform.py" "$TRAIN" "$HELD"
 pin=$("$x" scale "$d/big.db" "$TRAIN")
 echo "$pin"
 for i in 1 2; do

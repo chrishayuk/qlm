@@ -471,3 +471,30 @@ impl Model {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_support_tracks_utf8_and_stop() {
+        for (prefix, count) in [
+            (&[][..], 180),
+            (b"A", 180),
+            ("茶".as_bytes(), 180),
+            (&[0xc2], 64),
+            (&[0xe0], 32),
+            (&[0xed], 32),
+            (&[0xf0], 48),
+            (&[0xf4], 16),
+            (&[0xf4, 0x80], 64),
+        ] {
+            let mut row = [1. / 257.; 257];
+            project(prefix, &mut row);
+            assert_eq!(row[EOS] > 0., count == 180);
+            let support: Vec<_> = row.iter().filter(|&&p| p > 0.).collect();
+            assert_eq!(support.len(), count);
+            assert!(support.iter().all(|p| *p == support[0]));
+        }
+    }
+}

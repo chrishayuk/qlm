@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-def replicate(worker, train, held):
+def panels(train, held):
     manifest = json.loads(Path(__file__).with_name("natural.json").read_text())
     data = Path(train).read_bytes()
     history = Path(held).read_bytes()
@@ -37,6 +37,11 @@ def replicate(worker, train, held):
                 break
         if len(group) != 1100:
             raise ValueError("insufficient distinct origins")
+        yield start, i + 1 - start, group
+
+
+def replicate(worker, train, held):
+    for start, consumed, group in panels(train, held):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fit, panel = root / "fit", root / "panel"
@@ -46,7 +51,7 @@ def replicate(worker, train, held):
                 output = subprocess.check_output(
                     [worker, mode, root / (mode + ".db"), fit, panel], timeout=120)
                 row = json.loads(output)
-                row.update(start=start, consumed=i + 1 - start)
+                row.update(start=start, consumed=consumed)
                 print(json.dumps(row, sort_keys=True), flush=True)
 
 
