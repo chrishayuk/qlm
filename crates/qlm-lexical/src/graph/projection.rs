@@ -20,6 +20,33 @@ fn histogram(
     props.extend(named.iter().map(|(name, v)| (name.as_str(), *v)));
     node(id, label, &props)
 }
+/// The empty word context: what followed every word start.
+pub(super) fn word_starts(cells: &[(u16, u32)]) -> Result<Body> {
+    histogram(
+        WORDS,
+        "WordStarts",
+        &[],
+        cells.iter().map(|&(y, n)| (y as usize, n)),
+    )
+}
+/// A word context states its last byte and what followed it.
+pub(super) fn context(id: Id, byte: u8, cells: &[(u16, u32)]) -> Result<Body> {
+    histogram(
+        id,
+        "WordContext",
+        &[("byte", Value::Uint(byte.into()))],
+        cells.iter().map(|&(y, n)| (y as usize, n)),
+    )
+}
+/// What a context extends: the context one byte shorter, or the empty one.
+pub(super) fn extends(id: Id, parent: u32) -> Result<Vec<EdgeDecl>> {
+    let target = if parent == crate::words::ROOT {
+        WORDS
+    } else {
+        context_id(parent as usize)
+    };
+    Ok(vec![dependency(id, 0, target, "Extends")?])
+}
 pub(super) fn base(counts: &Counts) -> Result<Body> {
     histogram(BASE, "Marginal", &[], counts.cells.iter().copied())
 }
@@ -228,24 +255,41 @@ fn evidence(r: Record<'_>, rule: &Rule, out: &mut Part, at: usize) -> Result<()>
 /// answer is that of the first range that was refused, as if one reader had
 /// gone through all. Only this thread asks the caller about cancellation.
 /// Then every key is read off its parent's, in identity order.
-fn spans(g: &Graph, count: usize, rule: &Rule, cancel: Cancel) -> Result<Vec<Part>> {
+/// Visit adjoining ranges of identities, one to a thread, and give each part
+/// with the first slot of every range. The ranges leave no gap, so a stray
+/// declaration lies in one of them, and the answer is that of the first range
+/// that was refused, as if one reader had gone through all. Only this thread
+/// asks the caller about cancellation.
+fn in_ranges<P: Send>(
+    count: usize,
+    id_of: fn(usize) -> Id,
+    last: Id,
+    cancel: Cancel,
+    read: impl Fn(
+            std::ops::Range<usize>,
+            std::ops::RangeInclusive<Id>,
+            &dyn Fn() -> Result<()>,
+        ) -> Result<P>
+        + Sync,
+) -> Result<(Vec<P>, Vec<usize>)> {
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
     let readers = processors.min(READERS).min(count / SHARE).max(1);
     let stopped = std::sync::atomic::AtomicBool::new(false);
-    let bound = |i: usize| i * count / readers;
-    let mut parts: Vec<Part> = std::thread::scope(|scope| {
+    let bounds: Vec<usize> = (0..=readers).map(|i| i * count / readers).collect();
+    let parts = std::thread::scope(|scope| {
         let (ask, asked) = std::sync::mpsc::channel();
         let parts: Vec<_> = (0..readers)
             .map(|i| {
-                let from = if i == 0 { SPANS } else { span_id(bound(i)) };
+                let from = id_of(bounds[i]);
                 let to = if i + 1 == readers {
-                    Id::MAX
+                    last
                 } else {
-                    span_id(bound(i + 1)) - 1
+                    id_of(bounds[i + 1]) - 1
                 };
-                let (ask, stopped) = (ask.clone(), &stopped);
+                let (ask, stopped, read, slots) =
+                    (ask.clone(), &stopped, &read, bounds[i]..bounds[i + 1]);
                 scope.spawn(move || {
-                    visit(g, bound(i)..bound(i + 1), from..=to, rule, || {
+                    read(slots, from..=to, &|| {
                         if stopped.load(std::sync::atomic::Ordering::Relaxed)
                             || ask.send(()).is_err()
                         {
@@ -266,8 +310,18 @@ fn spans(g: &Graph, count: usize, rule: &Rule, cancel: Cancel) -> Result<Vec<Par
         parts
             .into_iter()
             .map(|part| part.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect::<Result<_>>()
+            .collect::<Result<Vec<P>>>()
     })?;
+    Ok((parts, bounds))
+}
+/// Read the spans in adjoining ranges of identities, one to a thread.
+/// Then every key is read off its parent's, in identity order.
+fn spans(g: &Graph, count: usize, rule: &Rule, cancel: Cancel) -> Result<Vec<Part>> {
+    let (mut parts, bounds) = in_ranges(count, span_id, Id::MAX, cancel, |slots, range, poll| {
+        visit(g, slots, range, rule, poll)
+    })?;
+    let readers = parts.len();
+    let bound = |i: usize| bounds[i];
     // A parent always has the lower slot, so one pass in slot order reaches it first.
     let place = |slot: usize| {
         let part = (0..readers).rfind(|&i| bound(i) <= slot).unwrap_or(0);
@@ -307,6 +361,138 @@ fn members(g: &Graph) -> Result<usize> {
     })
     .map_err(|ended| ended.0)?;
     Ok(slot)
+}
+// The empty context names every stored context once, in slot order.
+fn word_members(g: &Graph) -> Result<usize> {
+    let mut slot = 0;
+    g.visit(WORDS..=WORDS, |item| {
+        if let Visited::Use(e) = item {
+            if slot >= crate::words::MAX_CONTEXTS
+                || e.slot != slot
+                || dependency(WORDS, 0, context_id(slot), "Records")
+                    .is_ok_and(|want| e.declaration() != want)
+            {
+                return Err(Ended(rejected("invalid word context member")));
+            }
+            slot += 1;
+        }
+        Ok(())
+    })
+    .map_err(|ended| ended.0)?;
+    Ok(slot)
+}
+/// The contexts one reader met, in slot order, with their counts beside them.
+#[derive(Default)]
+struct Contexts {
+    rows: Vec<(u8, u32, usize, usize)>,
+    cells: Vec<(u16, u32)>,
+}
+// Each context is a node with its byte and counts, then its one use. One
+// ordered visit meets both declarations of each context in turn, and nothing
+// else may lie in the range.
+fn contexts(
+    g: &Graph,
+    slots: std::ops::Range<usize>,
+    range: std::ops::RangeInclusive<Id>,
+    poll: impl Fn() -> Result<()>,
+) -> Result<Contexts> {
+    let mut out = Contexts::default();
+    out.rows.reserve_exact(slots.len());
+    let (mut met, mut use_next) = (0usize, false);
+    g.visit(range, |item| -> std::result::Result<(), Ended> {
+        if met % POLL == 0 {
+            poll()?;
+        }
+        met += 1;
+        let slot = slots.start + out.rows.len() - usize::from(use_next);
+        if slot >= slots.end {
+            return Err(rejected("unexpected word context declaration").into());
+        }
+        let id = context_id(slot);
+        match (use_next, item) {
+            (false, Visited::Node(node)) if node.id == id => {
+                let r = node.record;
+                let byte = match r.get("byte") {
+                    Some(Value::Uint(b)) if b < u8::MAX.into() => b as u8,
+                    _ => return Err(rejected("missing byte").into()),
+                };
+                let from = out.cells.len();
+                read_counts(r, &mut out.cells)?;
+                if r.label != "WordContext"
+                    || r.origin != id
+                    || r.properties().count() != 1 + out.cells.len() - from
+                {
+                    return Err(rejected("invalid word context").into());
+                }
+                out.rows.push((byte, 0, from, out.cells.len() - from));
+            }
+            (true, Visited::Use(e)) => {
+                let parent = if e.target == WORDS {
+                    crate::words::ROOT
+                } else {
+                    match e.target.checked_sub(CONTEXTS) {
+                        Some(p) if (p as usize) < slot => p as u32,
+                        _ => return Err(rejected("invalid word context parent").into()),
+                    }
+                };
+                depends(&e, id, 0, e.target, "Extends")?;
+                let at = out.rows.len() - 1;
+                out.rows[at].1 = parent;
+            }
+            _ => return Err(rejected("unexpected word context declaration").into()),
+        }
+        use_next = !use_next;
+        Ok(())
+    })
+    .map_err(|ended| ended.0)?;
+    if use_next || out.rows.len() != slots.len() {
+        return Err(rejected("missing word context"));
+    }
+    Ok(out)
+}
+/// The word half's only source: the stated contexts, read in one ordered
+/// visit of their identities. No story text is read.
+pub(super) fn load_words(g: &Graph, rule: &Rule, cancel: Cancel) -> Result<crate::words::Words> {
+    let count = word_members(g)?;
+    let starts = g.get(WORDS).map_err(storage)?.record;
+    if starts.label != "WordStarts" || starts.origin != WORDS {
+        return Err(rejected("invalid word starts"));
+    }
+    let mut root = vec![];
+    read_counts(starts, &mut root)?;
+    if starts.properties().count() != root.len() {
+        return Err(rejected("invalid word starts"));
+    }
+    let (parts, _) = in_ranges(
+        count.max(1),
+        context_id,
+        SPANS - 1,
+        cancel,
+        |slots, range, poll| contexts(g, if count == 0 { 0..0 } else { slots }, range, poll),
+    )?;
+    let mut cells: Vec<(u16, u32)> = vec![];
+    let mut rows: Vec<(u8, u32, usize, usize)> = Vec::with_capacity(count);
+    for part in parts {
+        let shift = cells.len();
+        cells.extend_from_slice(&part.cells);
+        rows.extend(
+            part.rows
+                .into_iter()
+                .map(|(b, p, f, l)| (b, p, f + shift, l)),
+        );
+    }
+    if rows.len() != count {
+        return Err(rejected("missing word context"));
+    }
+    let stated: Vec<_> = rows
+        .iter()
+        .map(|&(byte, parent, from, len)| crate::words::Stated {
+            byte,
+            parent,
+            cells: &cells[from..from + len],
+        })
+        .collect();
+    crate::words::Words::from_graph(root, &stated, rule)
 }
 /// Every key as the graph states it, in inventory order.
 pub(super) fn keys(g: &Graph, rule: &Rule, cancel: Cancel) -> Result<Vec<Vec<u8>>> {
@@ -392,10 +578,14 @@ pub(super) fn load(
     cancel: Cancel,
 ) -> Result<(Span, Vec<Vec<u8>>)> {
     let k = members(g)? as Id;
+    let c = word_members(g)? as Id;
     let s = rule.word_contexts as Id + 1;
     if k >= super::super::MAX_TRIE_NODES as Id
         || g.counts().map_err(storage)?
-            != (6 + n as Id + 2 * k + 2 * s, 5 + n as Id + 5 * k + 6 * s)
+            != (
+                7 + n as Id + 2 * k + 2 * s + c,
+                6 + n as Id + 5 * k + 6 * s + 2 * c,
+            )
     {
         return Err(rejected("unreachable or unexpected graph declarations"));
     }
@@ -508,6 +698,21 @@ pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) ->
         let named = |what: &str| differs(&format!("{what} of key {}", hex_key(key)));
         exact(g, id + 1, measurement(id, &e, trie.counts(key)?)?).map_err(|_| named("evidence"))?;
     }
+    let words = &rebuilt.words;
+    exact(g, WORDS, word_starts(words.words.root())?).map_err(|_| differs("word starts"))?;
+    if word_members(g)? != words.order.len() {
+        return Err(differs("word contexts"));
+    }
+    for (slot, &node) in words.order.iter().enumerate() {
+        if slot % 65536 == 0 {
+            check(cancel)?;
+        }
+        let id = context_id(slot);
+        let (byte, cells) = words.words.node(node);
+        let named = || differs(&format!("word context {slot}"));
+        exact(g, id, context(id, byte, cells)?).map_err(|_| named())?;
+        row(g, id, &extends(id, words.parent_slot[node as usize])?).map_err(|_| named())?;
+    }
     for (index, e) in rebuilt.sources.iter().enumerate() {
         let id = source_id(index);
         let named = |what: &str| differs(&format!("{what} of source {}", e.name));
@@ -523,6 +728,214 @@ fn hex_key(key: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::Model;
+    // The stated contexts are the word half's only source. An edit to one
+    // moves the prediction at its context, an edited story moves nothing until
+    // verify, and a stated minimum above a context's count stops its vote.
+    #[test]
+    fn stated_word_contexts_cause_the_word_half_and_story_text_does_not() -> Result<()> {
+        let run = &|| false;
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("words");
+        let pin = Model::build(&path, &docs)?;
+        let original = Model::open(&path, &pin)?;
+        let prompts: Vec<Vec<u8>> = docs[..4]
+            .iter()
+            .flat_map(|t| {
+                let t = t.as_bytes();
+                (0..t.len().min(40)).map(move |i| t[..i].to_vec())
+            })
+            .collect();
+        let store = Repository::open(&path, Durability::Device)
+            .map_err(storage)?
+            .load(Verify::Now)
+            .map_err(storage)?;
+        let g = knotrail_learn::replay::reopen(&store, &pin).map_err(storage)?;
+        // A stored context with a continuation that no stored context extends,
+        // so one observation can move there and every total still agrees.
+        let byte_of = |o: Id| match g.get(o).ok()?.record.get("byte") {
+            Some(Value::Uint(b)) => Some(b as u16),
+            _ => None,
+        };
+        let mut found = None;
+        for slot in 0..g.row(WORDS).map_err(storage)?.uses().len() {
+            let id = context_id(slot);
+            let mut cells = vec![];
+            read_counts(g.get(id).map_err(storage)?.record, &mut cells)?;
+            let extended: Vec<u16> = g
+                .incoming(id)
+                .map_err(storage)?
+                .into_iter()
+                .filter_map(|u| byte_of(u.owner))
+                .collect();
+            if let Some(from) = cells.iter().position(|c| !extended.contains(&c.0)) {
+                let to = (0..=crate::EOS as u16)
+                    .find(|y| !cells.iter().any(|c| c.0 == *y) && !extended.contains(y))
+                    .unwrap();
+                found = Some((id, cells, from, to));
+                break;
+            }
+        }
+        let (id, cells, from, to) = found.expect("a context with an unextended continuation");
+        // Its spelling, read forwards by Extends, is a prompt that reaches it.
+        let mut key = vec![];
+        let mut at = id;
+        while at != WORDS {
+            key.push(byte_of(at).unwrap() as u8);
+            at = g.row(at).map_err(storage)?.uses()[0].target;
+        }
+        key.reverse();
+        let mut prompts = prompts;
+        prompts.push(key.clone());
+        let answers = |m: &Model| -> Result<Vec<Vec<u64>>> {
+            prompts
+                .iter()
+                .map(|p| Ok(m.predict(p)?.map(f64::to_bits).to_vec()))
+                .collect()
+        };
+        let before = answers(&original)?;
+        let stated = g.get(id).map_err(storage)?.record;
+        let mut moved = cells.clone();
+        moved[from].1 -= 1;
+        if moved[from].1 == 0 {
+            moved.remove(from);
+        }
+        moved.push((to, 1));
+        let byte = match stated.get("byte") {
+            Some(Value::Uint(b)) => b as u8,
+            _ => unreachable!(),
+        };
+        drop(store);
+        let publish = |parent: &str, edit: Edit| -> Result<String> {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let head = r.head(LEX).map_err(storage)?.unwrap();
+            assert_eq!(hex(head), parent);
+            let c = commit(&store, &[head], &[edit]).map_err(storage)?;
+            Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+        };
+        let edited = publish(&pin, Edit::PutNode(id, context(id, byte, &moved)?))?;
+        let m = Model::open(&path, &edited)?;
+        assert_ne!(answers(&m)?, before);
+        assert!(matches!(
+            Model::verify(&path, &edited, run),
+            Err(Error::Rejected(_))
+        ));
+        let restored = publish(&edited, Edit::PutNode(id, context(id, byte, &cells)?))?;
+        assert_eq!(answers(&Model::open(&path, &restored)?)?, before);
+        Model::verify(&path, &restored, run)?;
+        // A count that no longer equals what its parent saw is refused.
+        let mut more = cells.clone();
+        more[0].1 += 1;
+        let broken = publish(&restored, Edit::PutNode(id, context(id, byte, &more)?))?;
+        assert_eq!(
+            Model::open(&path, &broken).err(),
+            Some(rejected("invalid word context"))
+        );
+        let restored = publish(&broken, Edit::PutNode(id, context(id, byte, &cells)?))?;
+        // An edited story changes no answer: open reads no story text to predict.
+        let text = format!("{} The girl sat. The girl sat.", docs[0]);
+        let story_edit = publish(&restored, Edit::PutNode(STORY, story(STORY, &text)?))?;
+        assert_eq!(answers(&Model::open(&path, &story_edit)?)?, before);
+        assert!(matches!(
+            Model::verify(&path, &story_edit, run),
+            Err(Error::Rejected(_))
+        ));
+        let restored = publish(&story_edit, Edit::PutNode(STORY, story(STORY, &docs[0])?))?;
+        // The stated minimum decides which stored contexts vote.
+        let mut rule = *original.rule();
+        rule.minimum_word_count = u32::MAX;
+        let strict = publish(&restored, Edit::PutNode(RULE, predictor(&rule, VERSION)?))?;
+        assert_ne!(answers(&Model::open(&path, &strict)?)?, before);
+        let back = publish(
+            &strict,
+            Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
+        )?;
+        assert_eq!(answers(&Model::open(&path, &back)?)?, before);
+        Model::verify(&path, &back, run)
+    }
+    // A context that extends a later one, states the stop byte, is missing
+    // from the membership or repeats a sibling's byte fails closed.
+    #[test]
+    fn malformed_word_contexts_fail_closed() -> Result<()> {
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let probe = tempfile::tempdir().map_err(storage)?;
+        let pin = Model::build(&probe.path().join("db"), &docs)?;
+        let store = Repository::open(&probe.path().join("db"), Durability::Device)
+            .map_err(storage)?
+            .load(Verify::Now)
+            .map_err(storage)?;
+        let g = knotrail_learn::replay::reopen(&store, &pin).map_err(storage)?;
+        let count = g.row(WORDS).map_err(storage)?.uses().len();
+        let (a, b) = (context_id(0), context_id(1));
+        let record = |id: Id| -> Result<(u8, Vec<(u16, u32)>)> {
+            let r = g.get(id).map_err(storage)?.record;
+            let mut cells = vec![];
+            read_counts(r, &mut cells)?;
+            match r.get("byte") {
+                Some(Value::Uint(x)) => Ok((x as u8, cells)),
+                _ => Err(rejected("missing byte")),
+            }
+        };
+        let (byte_b, cells_b) = record(b)?;
+        let (byte_a, _) = record(a)?;
+        let mut members: Vec<_> = g
+            .row(WORDS)
+            .map_err(storage)?
+            .uses()
+            .iter()
+            .map(|u| u.declaration())
+            .collect();
+        members.pop();
+        let cases = [
+            (
+                Edit::SetRow(a, vec![dependency(a, 0, context_id(count - 1), "Extends")?]),
+                "invalid word context parent",
+            ),
+            (
+                Edit::PutNode(b, context(b, u8::MAX, &cells_b)?),
+                "missing byte",
+            ),
+            (
+                Edit::SetRow(WORDS, members),
+                "unreachable or unexpected graph declarations",
+            ),
+            (
+                Edit::PutNode(b, context(b, byte_a, &cells_b)?),
+                "invalid word context",
+            ),
+        ];
+        assert_ne!(byte_a, byte_b);
+        drop(store);
+        for (edit, refusal) in cases {
+            let d = tempfile::tempdir().map_err(storage)?;
+            let path = d.path().join("db");
+            let good = Model::build(&path, &docs)?;
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let c = commit(&store, &[r.head(LEX).map_err(storage)?.unwrap()], &[edit])
+                .map_err(storage)?;
+            let bad = hex(r.publish(LEX, &c, &[]).map_err(storage)?);
+            drop(r);
+            assert_eq!(
+                Model::open(&path, &bad).err(),
+                Some(rejected(refusal)),
+                "{refusal}"
+            );
+            Model::open(&path, &good)?;
+        }
+        Ok(())
+    }
     // The backward lookup and the full ordered read name the same span for every key.
     #[test]
     fn lookup_by_incoming_links_agrees_with_the_full_read() -> Result<()> {

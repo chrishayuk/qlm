@@ -2,10 +2,7 @@
 //! The byte trie, word index and prompt counts are disposable projections of it.
 #![forbid(unsafe_code)]
 use serde::Serialize;
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
-};
+use std::{collections::BTreeMap, path::Path};
 mod audit;
 pub use audit::{Audit, Witness};
 mod compact;
@@ -13,6 +10,7 @@ mod error;
 mod graph;
 mod probability;
 mod rule;
+mod words;
 pub use error::Error;
 use error::{rejected, storage};
 use probability::Counts;
@@ -104,7 +102,7 @@ pub struct Model {
     pin: String,
     corpus: compact::Corpus,
     span: Span,
-    words: compact::Starts,
+    words: words::Words,
     disabled: Vec<Vec<u8>>,
     sources: Vec<SourceEvidence>,
     active_sources: Vec<bool>,
@@ -179,8 +177,8 @@ impl Model {
             disabled,
             sources,
             rule,
+            words,
         } = graph::open(path, pin, cancel)?;
-        let words = compact::Starts::new(&corpus, cancel)?;
         Ok(Self {
             pin: pin.to_owned(),
             corpus,

@@ -31,6 +31,14 @@ pub(super) fn initial(
     check(cancel)?;
     headers.push((INVENTORY, node(INVENTORY, "Inventory", &[])?, members));
     headers.push((BASE, projection::base(&span.marginal)?, vec![]));
+    let words = &fit.words;
+    headers.push((
+        WORDS,
+        projection::word_starts(words.words.root())?,
+        (0..words.order.len())
+            .map(|slot| dependency(WORDS, 0, context_id(slot), "Records"))
+            .collect::<Result<_>>()?,
+    ));
     headers.extend(source_rows(rule, &fit.sources)?);
     headers.sort_unstable_by_key(|r| r.0);
     let stories = corpus.stories().enumerate().map(|(i, text)| {
@@ -63,7 +71,22 @@ pub(super) fn initial(
         .into_iter()
         .flatten()
     });
-    let rows = headers.into_iter().map(Ok).chain(stories).chain(spans);
+    let contexts = words.order.iter().enumerate().map(|(slot, &node)| {
+        check(cancel)?;
+        let id = context_id(slot);
+        let (byte, cells) = words.words.node(node);
+        Ok((
+            id,
+            projection::context(id, byte, cells)?,
+            projection::extends(id, words.parent_slot[node as usize])?,
+        ))
+    });
+    let rows = headers
+        .into_iter()
+        .map(Ok)
+        .chain(stories)
+        .chain(contexts)
+        .chain(spans);
     let mut error = None;
     let imported = load(
         store,

@@ -17,6 +17,44 @@ pub(super) fn changes(
         }
     }
     edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
+    // Word contexts keep their slots. Only their counts change, and new ones
+    // join at the end.
+    let words = &fit.words;
+    let starts = projection::word_starts(words.words.root())?;
+    if Body::from(g.get(WORDS).map_err(storage)?.record) != starts {
+        edits.push(Edit::PutNode(WORDS, starts));
+    }
+    let kept = g.row(WORDS).map_err(storage)?.uses().len();
+    if words.order.len() < kept {
+        return Err(rejected("append lost a word context"));
+    }
+    for (slot, &node) in words.order.iter().enumerate() {
+        check(cancel)?;
+        let id = context_id(slot);
+        let (byte, cells) = words.words.node(node);
+        let body = projection::context(id, byte, cells)?;
+        let link = projection::extends(id, words.parent_slot[node as usize])?;
+        if slot < kept {
+            let old = g.get(id).map_err(storage)?.record;
+            let row = g.row(id).map_err(storage)?;
+            if old.get("byte") != Some(Value::Uint(byte.into()))
+                || row.uses().first().map(|u| u.declaration()) != link.first().cloned()
+            {
+                return Err(rejected("append moved a word context"));
+            }
+            if Body::from(old) != body {
+                edits.push(Edit::PutNode(id, body));
+            }
+            continue;
+        }
+        edits.push(Edit::InsertEdge(
+            WORDS,
+            slot,
+            dependency(WORDS, 0, id, "Records")?,
+        ));
+        edits.push(Edit::PutNode(id, body));
+        edits.push(Edit::SetRow(id, link));
+    }
     // A source's definition, comparator and standing are stable. Its
     // measurement comes from the refit.
     for (index, e) in fit.sources.iter().enumerate() {
@@ -112,6 +150,8 @@ mod tests {
             let mut puts = BTreeSet::new();
             let mut added = 0;
             let prior_len = graph.row(INVENTORY).map_err(storage)?.uses().len();
+            let prior_words = graph.row(WORDS).map_err(storage)?.uses().len();
+            let mut words_added = 0;
             for edit in &edits {
                 match edit {
                     Edit::PutNode(id, body) => {
@@ -129,6 +169,13 @@ mod tests {
                         assert!(graph.occurrence(e.target).map_err(storage)?.is_none());
                         added += 1;
                     }
+                    Edit::InsertEdge(WORDS, slot, e) => {
+                        // A context joins at the end and keeps that slot.
+                        assert_eq!(*slot, prior_words + words_added);
+                        assert_eq!(e.target, context_id(*slot));
+                        assert!(graph.occurrence(e.target).map_err(storage)?.is_none());
+                        words_added += 1;
+                    }
                     Edit::InsertEdge(owner, slot, e) => {
                         assert_eq!(*owner, FACTS);
                         assert_eq!(e.target, STORY + *slot as Id);
@@ -142,6 +189,7 @@ mod tests {
             }
             assert_eq!(added > 0, step == 1);
             assert_eq!(prior_len + added, span.keys.len());
+            assert_eq!(prior_words + words_added, span.words.order.len());
             assert_eq!(puts.contains(&RULE), step == 1);
             if step == 0 {
                 assert!(puts.len() < span.keys.len());

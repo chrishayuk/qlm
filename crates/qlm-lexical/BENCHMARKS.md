@@ -1,6 +1,6 @@
 # Qualifying qlm-lexical independently
 
-The ladder table below was recorded for `lexical-native-v4`. [The v5 ladder](evidence/v5/ladder.json) has the same predictions, counts and offers, and different pins and storage. v4's predictions and counts equal v3; the other v3 records stand. The tables marked earlier describe the packed implementation and are kept as its record. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the v2 storage costs.
+The ladder table below was recorded for `lexical-native-v4`. [The v5 ladder](evidence/v5/ladder.json) has the same predictions, counts and offers, and different pins and storage. [The v6 ladder](evidence/v6/ladder.json), the one replay now compares, stores the word contexts. Its full arm scores 1.7994 bits per byte at 100 stories against 1.8012 under v5 and is unchanged at 1,000, 10,000 and 100,000, with the same coverage and hits. The word contexts raise storage from 2.4 to 2.8 MB at 100 stories and from 24.0 to 24.7 MB at 100,000. v4's predictions and counts equal v3; the other v3 records stand. The tables marked earlier describe the packed implementation and are kept as its record. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the v2 storage costs.
 
 Run from the workspace root. Cargo needs the locked public Rust dependencies. The default suite uses only the [public fixtures](fixtures/README.md) and deterministic generators.
 
