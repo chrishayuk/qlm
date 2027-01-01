@@ -75,6 +75,21 @@ The [v4 record](../crates/qlm-lexical/evidence/v4/sources.jsonl) uses the same f
 
 Every source helps the joint prediction. `history-3` has a negative stated gain in all four fits and still costs 1,586 bits when withdrawn, with 319 of 400 stories worse. The word estimate alone is therefore the wrong place to decide whether a source votes, and v4 does not use it to decide. On the two small repeated fixtures the `prompt` source has a negative stated gain (−1.0 and −18.1 bits); its effect on the joint prediction there was not measured. Reproduce with `cargo run --release --locked -p qlm-lexical --example sources -- "$TRAIN" NEW_DIRECTORY`.
 
+### v4: the default learner's plan names the same word contexts
+
+The owner's chosen way to combine the two learners is for Foundation's learned address plan to decide which earlier positions count, and for the lexical model to count and spell the bytes that followed. As a first measurement the default learner was fitted on the same four 1,000-story groups. The [record](../crates/qlm-lexical/evidence/v4/foundation-plan.jsonl) holds each plan with its search and check gains. No story text is recorded.
+
+| Fit | First program, search / check bits | Second, search / check bits | Third, search / check bits | Uses the current story |
+| --- | --- | --- | --- | --- |
+| 20,000 | previous word, 7,767 / 4,638 | previous two words, 2,113 / 1,275 | previous three words, 101 / 75 | yes |
+| 40,000 | previous word, 7,745 / 5,021 | previous two words, 1,832 / 1,278 | previous three words, 92 / 51 | yes |
+| 60,000 | previous word, 9,247 / 6,218 | previous two words, 1,859 / 1,170 | previous three words, 87 / 50 | yes |
+| 80,000 | previous word, 7,789 / 4,893 | previous two words, 2,114 / 1,311 | previous three words, 96 / 55 | yes |
+
+In all four fits the plan is the same three programs: the word one back, then jointly the words one and two back, then one, two and three back, each matched at its own distance. The learner chose each from the twelve window operations on offer, and each extension from 24 candidates, and all passed its check. It also chose to count earlier rows of the current story. These are the contexts the lexical model is supplied as `history-1`, `history-2`, `history-3` and `prompt`. `history-0`, the partial word alone, has no counterpart: the default learner does not see inside a word.
+
+So on these stories the supplied history sources agree with what the default learner acquires and qualifies for itself, including the three-word context whose stated gain in the lexical word estimate is negative. The two differ in what they match. Foundation matches whole words from a vocabulary fixed after 60 stories, with one bucket for every other word. The lexical sources match spellings. This measurement does not show that a lexical model driven by the plan predicts the same bytes, because that model has not been built. It shows that on this data the step would change where the three sources come from and not which contexts they are. Reproduce with `qlm fit` and `qlm info` on each group, with `--format nul`.
+
 ### Earlier measurements
 
 All arms start from the same pinned graph within a fit. Every score includes whitespace and one story stop per original string. Lower bits per UTF-8 byte is better. The [first panel](../scripts/qualify/lexical/ladder.json) contains 100 rehearsal stories. The [replication](../scripts/qualify/lexical/replication.jsonl) pools 304,999 bytes from **four independently fitted models**, each trained on 1,000 stories and tested on another 100. The [protocol](../scripts/qualify/lexical/replication.md) was fixed before the follow-up run. Origins are distinct after collapsing whitespace and lowercasing within this study. All came from an existing training archive. These are development measurements, with no claim of a blind external result.
