@@ -157,6 +157,54 @@ struct Node {
 pub(super) struct Trie {
     nodes: Vec<Node>,
     cells: Vec<(u16, u32)>,
+    /// The suffix that was added last, and its node.
+    last: Option<(u128, usize)>,
+}
+/// One span as its declarations state it. Its counts lie beside it.
+pub(super) struct Stated {
+    // All but the first byte, from the last one on, and then how many there are.
+    suffix: u128,
+    byte: u8,
+    pub(super) passes_screen: bool,
+    pub(super) withheld: bool,
+    pub(super) bins: u16,
+    pub(super) offset: u32,
+    pub(super) train: u32,
+    pub(super) total: u32,
+    pub(super) gain: f64,
+}
+// A suffix takes 15 bytes of its word, and the last one has its length.
+const _: () = assert!(super::MAX_SPAN_BYTES == 16);
+impl Stated {
+    /// A key of 1 to 16 bytes, which the caller has checked.
+    pub(super) fn new(key: &[u8]) -> Self {
+        let mut word = [0; 16];
+        for (to, from) in word.iter_mut().zip(key[1..].iter().rev()) {
+            *to = *from;
+        }
+        word[15] = key.len() as u8 - 1;
+        Self {
+            suffix: u128::from_be_bytes(word),
+            byte: key[0],
+            passes_screen: false,
+            withheld: false,
+            bins: 0,
+            offset: 0,
+            train: 0,
+            total: 0,
+            gain: 0.,
+        }
+    }
+    pub(super) fn key(&self) -> Vec<u8> {
+        let word = self.suffix.to_be_bytes();
+        let rest = word[..word[15].into()].iter().rev();
+        std::iter::once(&self.byte).chain(rest).copied().collect()
+    }
+    /// Siblings together and in order of their byte, parents by their reversed bytes.
+    /// A suffix that begins another comes first.
+    pub(super) fn order(&self) -> (u128, u8) {
+        (self.suffix, self.byte)
+    }
 }
 impl Trie {
     fn blend(&self, node: &Node, d: &mut Distribution, smoothing: f64) {
@@ -462,44 +510,48 @@ impl Trie {
 
     /// Rebuild the disposable suffix index from ordered, typed graph data only.
     /// Sibling byte labels are contiguous and sorted, as required by find().
-    pub(super) fn from_graph() -> Self {
+    pub(super) fn from_graph(spans: usize, cells: usize) -> Self {
+        let mut nodes = Vec::with_capacity(spans + 1);
+        nodes.push(Node::default());
         Self {
-            nodes: vec![Node::default()],
-            cells: vec![],
+            nodes,
+            cells: Vec::with_capacity(cells),
+            last: None,
         }
     }
-    pub(super) fn add_record(
-        &mut self,
-        e: Evidence,
-        counts: Counts,
-        withdrawn: bool,
-    ) -> Result<()> {
-        let (&byte, suffix) = e.key.split_first().ok_or_else(|| rejected("empty key"))?;
-        let parent = self
-            .find(suffix)
-            .ok_or_else(|| rejected("absent shorter suffix"))?;
+    /// Spans come in the order of [`Stated::order`], with their counts in `cells`.
+    pub(super) fn add(&mut self, e: &Stated, cells: &[(u16, u32)]) -> Result<()> {
         let pos = self.nodes.len() as u32;
+        // Siblings follow each other, so only the first of them looks for the parent.
+        let parent = match self.last {
+            Some((suffix, parent)) if suffix == e.suffix => parent,
+            _ => self
+                .find(&e.key()[1..])
+                .ok_or_else(|| rejected("absent shorter suffix"))?,
+        };
+        self.last = Some((e.suffix, parent));
         let last = self.nodes.last().unwrap().byte;
         let n = &mut self.nodes[parent];
         if n.children == 0 {
             n.first = pos
-        } else if n.first + u32::from(n.children) != pos || byte <= last {
+        } else if n.first + u32::from(n.children) != pos || e.byte <= last {
             return Err(rejected("invalid suffix order"));
         }
         n.children += 1;
         self.nodes.push(Node {
-            byte,
+            byte: e.byte,
             train: e.train,
             gain: e.gain,
             active: e.passes_screen,
-            disabled: withdrawn,
-            total: counts.n,
-            bins: counts.cells.len() as u16,
+            disabled: e.withheld,
+            total: e.total,
+            bins: e.bins,
             offset: self.cells.len().try_into().map_err(storage)?,
             ..Node::default()
         });
+        let from = e.offset as usize;
         self.cells
-            .extend(counts.cells.into_iter().map(|(event, n)| (event as u16, n)));
+            .extend_from_slice(&cells[from..from + usize::from(e.bins)]);
         Ok(())
     }
     pub(super) fn evidence(&self, key: &[u8]) -> Option<Evidence> {
@@ -577,5 +629,42 @@ impl Trie {
             flags.push(n.total - n.train >= rule.minimum_checks && n.gain > threshold);
         }
         Ok(flags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Stated;
+    /// The packed order is that of the fit: reversed suffixes, a shorter one
+    /// before those it begins, then the first byte. Zero bytes must not tie.
+    #[test]
+    fn packed_spans_keep_their_key_and_order() {
+        let mut keys = vec![vec![]];
+        for byte in [0, 1, 97, 255] {
+            for at in 0..keys.len().min(341) {
+                let mut longer: Vec<u8> = keys[at].clone();
+                longer.push(byte);
+                keys.push(longer);
+            }
+        }
+        for n in 1..=16 {
+            for byte in [0, 7, 255] {
+                keys.push(vec![byte; n]);
+                keys.push((0..n).map(|i| if i == n / 2 { 9 } else { byte }).collect());
+            }
+        }
+        keys.retain(|key| !key.is_empty());
+        for a in &keys {
+            assert_eq!(Stated::new(a).key(), *a);
+            for b in &keys {
+                let plain = a[1..]
+                    .iter()
+                    .rev()
+                    .cmp(b[1..].iter().rev())
+                    .then(a[0].cmp(&b[0]));
+                let packed = Stated::new(a).order().cmp(&Stated::new(b).order());
+                assert_eq!(packed, plain, "{a:?} {b:?}");
+            }
+        }
     }
 }

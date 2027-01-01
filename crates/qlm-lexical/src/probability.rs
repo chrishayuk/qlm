@@ -327,7 +327,7 @@ pub(super) fn measure_sources(
     let head = corpus.prefix(fit);
     let words = compact::Starts::new(&head, cancel)?;
     let span = Span {
-        trie: compact::Trie::from_graph(),
+        trie: compact::Trie::from_graph(0, 0),
         base: *base,
         marginal: Counts::default(),
     };
