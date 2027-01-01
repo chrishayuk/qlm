@@ -4,10 +4,12 @@ use super::{
     Result, Rule, SourceEvidence, Span,
 };
 use compact::{Corpus, Fit};
+#[cfg(test)]
+use knotrail::ordered2::Store;
 use knotrail::{
     ordered2::{
-        commit, Body, Durability, EdgeDecl, Edit, Graph, Outgoing, Record, Repository, Store,
-        Value, Verify, Visited,
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Outgoing, Record, Repository, Value,
+        Verify, Visited,
     },
     Id,
 };
@@ -320,14 +322,41 @@ pub(super) fn create(
     cancel: Cancel,
 ) -> Result<String> {
     check(cancel)?;
-    let c = bulk::initial(&Store::new(), corpus, fit, rule, cancel)?;
-    // The repository appears only after the last cancellation check.
-    check(cancel)?;
     if path.exists() {
         return Err(Error::Request("destination exists"));
     }
     let mut repo = Repository::create(path, Durability::Device).map_err(storage)?;
-    publish(&mut repo, &c)
+    // The import writes as it goes. A failed or cancelled fit leaves nothing behind.
+    let pin = bulk::initial(&mut repo, corpus, fit, rule, cancel);
+    drop(repo);
+    if pin.is_err() {
+        discard(path);
+    }
+    pin
+}
+// Remove a repository this call created: its file, SQLite's two companions and its packs.
+fn discard(path: &Path) {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let _ = std::fs::remove_file(path);
+    for end in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(path.with_file_name(format!("{name}{end}")));
+    }
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
+    let Ok(entries) = std::fs::read_dir(dir.unwrap_or(Path::new("."))) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(file) = file.to_str() else { continue };
+        if file
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.starts_with('.') && rest.ends_with(".pack"))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 fn repository(path: &Path) -> Result<(Repository, knotrail::Pin)> {
     if !path.is_file() {

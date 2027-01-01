@@ -9,7 +9,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 knotrail-learn = { version = "=0.1.2", default-features = false }
-knotrail = { version = "=0.11.0", default-features = false, features = ["sqlite"] }
+knotrail = { version = "=0.11.0", default-features = false, features = ["sqlite", "dense"] }
 pyo3 = "0.29"
 
 [profile.release]
@@ -17,3 +17,7 @@ debug = 1
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+# Until the Knotrail release that carries import_dense_pieces with indexes.
+[patch.crates-io]
+knotrail = { git = "https://github.com/chrishayuk/knotrail", rev = "8a76bfc739a7cc7be7bf611b23bb050460ea6b8f" }

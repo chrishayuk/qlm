@@ -1,7 +1,7 @@
 //! Only the parentless fit uses a Core import. Include the exact learner
 //! version and every ordered story boundary, including empty and NUL text.
 use super::*;
-use knotrail::ordered2::{load, Commit, Declared};
+use knotrail::ordered2::{Declared, Derived, Piece};
 
 fn source<'a>(docs: impl Iterator<Item = &'a str>, cancel: Cancel) -> Result<knotrail::Pin> {
     let mut input = knotrail::pin(VERSION.as_bytes()).to_vec();
@@ -13,12 +13,12 @@ fn source<'a>(docs: impl Iterator<Item = &'a str>, cancel: Cancel) -> Result<kno
 }
 
 pub(super) fn initial(
-    store: &Store,
+    repo: &mut Repository,
     corpus: &Corpus,
     fit: &Fit,
     rule: &Rule,
     cancel: Cancel,
-) -> Result<Commit> {
+) -> Result<String> {
     let span = &fit.span;
     let digest = source(corpus.stories(), cancel)?;
     let mut headers = roots(rule)?;
@@ -88,17 +88,26 @@ pub(super) fn initial(
         .chain(contexts)
         .chain(spans);
     let mut error = None;
-    let imported = load(
-        store,
-        digest,
-        rows.map(|row| {
+    let pieces = rows
+        .map(|row| {
             row.map_err(|e| {
                 error = Some(e);
                 knotrail::Error::Invalid
             })
-        }),
-    );
-    imported.map_err(|e| error.unwrap_or_else(|| storage(e)))
+        })
+        .flat_map(|row: std::result::Result<Declared, knotrail::Error>| {
+            let (first, uses) = match row {
+                Ok((id, body, uses)) => (Ok(Piece::Node(id, body)), uses),
+                Err(e) => (Err(e), vec![]),
+            };
+            std::iter::once(first).chain(uses.into_iter().map(|u| Ok(Piece::Use(u))))
+        });
+    // Core writes the compact form as the rows arrive, with both of its indexes.
+    let imported = repo.import_dense_pieces(LEX, digest, pieces, &Derived::ALL, &[]);
+    match imported {
+        Ok(pin) => Ok(hex(pin)),
+        Err(e) => Err(error.unwrap_or_else(|| storage(e))),
+    }
 }
 
 #[cfg(test)]
