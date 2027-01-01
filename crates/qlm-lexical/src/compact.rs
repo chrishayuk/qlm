@@ -165,6 +165,8 @@ pub(super) struct Stated {
     // All but the first byte, from the last one on, and then how many there are.
     suffix: u128,
     byte: u8,
+    /// The inventory slot of the span this one extends, or [`ROOT`].
+    pub(super) parent: u32,
     pub(super) passes_screen: bool,
     pub(super) withheld: bool,
     pub(super) bins: u16,
@@ -173,6 +175,8 @@ pub(super) struct Stated {
     pub(super) total: u32,
     pub(super) gain: f64,
 }
+/// A span of one byte extends the marginal, and no span.
+pub(super) const ROOT: u32 = u32::MAX;
 // A suffix takes 15 bytes of its word, and the last one has its length.
 const _: () = assert!(super::MAX_SPAN_BYTES == 16);
 impl Stated {
@@ -186,6 +190,7 @@ impl Stated {
         Self {
             suffix: u128::from_be_bytes(word),
             byte: key[0],
+            parent: ROOT,
             passes_screen: false,
             withheld: false,
             bins: 0,
@@ -194,6 +199,26 @@ impl Stated {
             total: 0,
             gain: 0.,
         }
+    }
+    /// A span of one byte. [`Self::below`] extends it to its parent's key.
+    pub(super) fn of_byte(byte: u8) -> Self {
+        Self::new(&[byte])
+    }
+    /// The key of this span and its byte, without its counts.
+    pub(super) fn clone_key(&self) -> (u128, u8) {
+        (self.suffix, self.byte)
+    }
+    /// Put this span's byte before its parent's key. False if that is longer than allowed.
+    pub(super) fn below(&mut self, (suffix, byte): &(u128, u8), longest: usize) -> bool {
+        let mut word = suffix.to_be_bytes();
+        let len = usize::from(word[15]) + 1;
+        if len >= longest.min(super::MAX_SPAN_BYTES) {
+            return false;
+        }
+        word[len - 1] = *byte;
+        word[15] = len as u8;
+        self.suffix = u128::from_be_bytes(word);
+        true
     }
     pub(super) fn key(&self) -> Vec<u8> {
         let word = self.suffix.to_be_bytes();
@@ -664,6 +689,11 @@ mod tests {
                     .then(a[0].cmp(&b[0]));
                 let packed = Stated::new(a).order().cmp(&Stated::new(b).order());
                 assert_eq!(packed, plain, "{a:?} {b:?}");
+            }
+            if a.len() > 1 {
+                let mut child = Stated::of_byte(a[0]);
+                assert!(child.below(&Stated::new(&a[1..]).clone_key(), 16));
+                assert_eq!(child.order(), Stated::new(a).order(), "{a:?}");
             }
         }
     }

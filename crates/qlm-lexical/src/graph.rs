@@ -11,7 +11,7 @@ use knotrail::{
     },
     Id,
 };
-use std::{collections::BTreeSet, path::Path};
+use std::path::Path;
 
 const LEX: &str = "lexical";
 const STORY: Id = 1000;
@@ -25,6 +25,12 @@ const SOURCES: Id = 6;
 const SOURCE: Id = 100;
 // Every span identity has this bit set. No other identity reaches it.
 const SPANS: Id = 1 << 60;
+/// The identity of the span admitted at this inventory slot, and its evidence after it.
+/// It says nothing about the span's bytes. A parent is always admitted before its
+/// extensions, so its identity is lower.
+fn span_id(slot: usize) -> Id {
+    SPANS + 2 * slot as Id
+}
 mod bulk;
 mod projection;
 mod publication;
@@ -32,7 +38,7 @@ mod publication;
 // predictor node carries every supplied parameter, and each word and prompt
 // source is a definition with its own measured evidence and standing.
 // The version also participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v4/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v5/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -41,15 +47,6 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     hex(knotrail::pin(bytes))
 }
 
-// The full spelling is checked independently. Never alias keys on a collision.
-// Two adjacent IDs per key. Each node has space for four stable use identities.
-fn address(key: &[u8]) -> Id {
-    let pin = knotrail::pin(key);
-    let prefix = u64::from_be_bytes([
-        pin[0], pin[1], pin[2], pin[3], pin[4], pin[5], pin[6], pin[7],
-    ]);
-    SPANS | ((prefix >> 5) << 1)
-}
 fn node(id: Id, label: &str, properties: &[(&str, Value)]) -> Result<Body> {
     Body::new(label, id, properties).map_err(storage)
 }
@@ -205,7 +202,7 @@ fn source_rows(rule: &Rule, found: &[SourceEvidence]) -> Result<Vec<(Id, Body, V
     let mut rows = vec![];
     for (i, e) in found.iter().enumerate() {
         let id = source_id(i);
-        rows.push((id, source(i, rule)?, links(id, SUPPLIED, false)?));
+        rows.push((id, source(i, rule)?, source_links(id, false)?));
         rows.push((id + 1, source_measurement(i, e)?, source_provenance(i)?));
     }
     Ok(rows)
@@ -213,43 +210,64 @@ fn source_rows(rule: &Rule, found: &[SourceEvidence]) -> Result<Vec<(Id, Body, V
 fn story(id: Id, text: &str) -> Result<Body> {
     node(id, "Story", &[("text", Value::Text(text))])
 }
-fn identity(id: Id, key: &[u8]) -> Result<Body> {
-    // Keys can be fragments of a Unicode scalar. These are literal bytes only.
-    node(id, "Span", &[("key", Value::Bytes(key))])
+/// A span states one byte. The rest of its key is its parent's, reached by ComparedWith.
+fn identity(id: Id, byte: u8) -> Result<Body> {
+    node(id, "Span", &[("byte", Value::Uint(byte.into()))])
 }
-// The evidence that a key was compared with: its next shorter suffix, or the marginal.
-fn comparator(key: &[u8]) -> Id {
-    if key.len() == 1 {
-        BASE
-    } else {
-        address(&key[1..]) + 1
-    }
-}
-fn provenance(id: Id, key: &[u8]) -> Result<Vec<EdgeDecl>> {
-    let parent = comparator(key);
+/// The evidence it was measured on, and the evidence of the shorter key it was compared
+/// with: its parent's, or the marginal for a single byte.
+fn provenance(id: Id, parent: Id) -> Result<Vec<EdgeDecl>> {
     Ok(vec![
         dependency(id + 1, 0, FACTS, "MeasuredOn")?,
         dependency(id + 1, 1, parent, "ComparedWith")?,
     ])
 }
-fn links(id: Id, role: &str, withdrawn: bool) -> Result<Vec<EdgeDecl>> {
+/// A span's evidence and its standing. Whether it contributes follows from the evidence
+/// under the rule and is not declared apart from it.
+fn span_links(id: Id, withdrawn: bool) -> Result<Vec<EdgeDecl>> {
     Ok(vec![
         dependency(id, 0, id + 1, "Evidence")?,
-        dependency(id, 1, RULE, role)?,
-        dependency(
-            id,
-            2,
-            RULE,
-            if withdrawn { "Withdrawn" } else { "Permitted" },
-        )?,
+        dependency(id, 1, RULE, standing(withdrawn))?,
     ])
 }
-fn role(e: &Evidence) -> &'static str {
-    if e.passes_screen {
-        "Contributes"
+fn standing(withdrawn: bool) -> &'static str {
+    if withdrawn {
+        "Withdrawn"
     } else {
-        "FrequencyOnly"
+        "Permitted"
     }
+}
+/// A word source is supplied, not selected by evidence, and the link says so.
+fn source_links(id: Id, withdrawn: bool) -> Result<Vec<EdgeDecl>> {
+    Ok(vec![
+        dependency(id, 0, id + 1, "Evidence")?,
+        dependency(id, 1, RULE, SUPPLIED)?,
+        dependency(id, 2, RULE, standing(withdrawn))?,
+    ])
+}
+/// The evidence identity that each key was compared with, in inventory order.
+/// Every key's parent is admitted before it.
+fn parents(keys: &[Vec<u8>], cancel: Cancel) -> Result<Vec<Id>> {
+    let slots: std::collections::HashMap<&[u8], usize> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, k)| (k.as_slice(), i))
+        .collect();
+    keys.iter()
+        .enumerate()
+        .map(|(slot, key)| {
+            if slot % 65536 == 0 {
+                check(cancel)?;
+            }
+            if key.len() == 1 {
+                return Ok(BASE);
+            }
+            match slots.get(&key[1..]) {
+                Some(&p) if p < slot => Ok(span_id(p) + 1),
+                _ => Err(rejected("a span was admitted before its parent")),
+            }
+        })
+        .collect()
 }
 fn exact(g: &Graph, id: Id, body: Body) -> Result<()> {
     if Body::from(g.get(id).map_err(storage)?.record) != body {
@@ -271,18 +289,10 @@ fn row(g: &Graph, id: Id, expected: &[EdgeDecl]) -> Result<()> {
     }
     Ok(())
 }
-fn checked_keys(keys: &[Vec<u8>], cancel: Cancel) -> Result<Vec<EdgeDecl>> {
-    let mut seen = BTreeSet::new();
-    let mut membership = Vec::with_capacity(keys.len());
-    for key in keys {
-        check(cancel)?;
-        let id = address(key);
-        if !seen.insert(id) {
-            return Err(rejected("span address collision"));
-        }
-        membership.push(dependency(INVENTORY, 0, id, "Records")?);
-    }
-    Ok(membership)
+fn members(count: usize) -> Result<Vec<EdgeDecl>> {
+    (0..count)
+        .map(|slot| dependency(INVENTORY, 0, span_id(slot), "Records"))
+        .collect()
 }
 fn publish(repo: &mut Repository, c: &knotrail::ordered2::Commit) -> Result<String> {
     Ok(hex(repo.publish(LEX, c, &[]).map_err(storage)?))
@@ -345,6 +355,13 @@ fn observations(g: &Graph, cancel: Cancel) -> Result<(Corpus, Rule)> {
         return Err(rejected("story budget"));
     }
     rule.check(n)?;
+    // A fit measures at the boundary its proportion gives, and append moves it with
+    // the stories. A stated boundary that differs did not measure this evidence.
+    if rule.fit_stories as u128
+        != n as u128 * rule.fit_numerator as u128 / rule.fit_denominator as u128
+    {
+        return Err(rejected("fit boundary does not follow the rule"));
+    }
     for (id, body, edges) in roots(&rule)? {
         exact(g, id, body)?;
         row(g, id, &edges)?;
@@ -436,27 +453,19 @@ pub(super) fn switch(
     let (mut repo, tip) = live(path, pin)?;
     let store = repo.load(Verify::OnRead).map_err(storage)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
-    read_rule(&g)?;
+    let rule = read_rule(&g)?;
     let refused = Error::Request("invalid authority change");
+    let ids = projection::find(&g, &rule, changes.iter().map(|c| c.0), cancel)?;
     let mut edits = vec![];
-    for &(key, on) in changes {
+    for (&(_, on), id) in changes.iter().zip(ids) {
         check(cancel)?;
-        let id = address(key);
-        let known = g.occurrence(id).map_err(storage)?;
-        if known.is_none_or(|n| n.record.get("key") != Some(Value::Bytes(key))) {
-            return Err(refused);
-        }
-        let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
+        let id = id.ok_or(refused.clone())?;
+        let before = dependency(id, 1, RULE, standing(on))?;
         let current = g.edge(before.id).map_err(storage)?;
-        if current.owner != id || current.slot != 2 || current.declaration() != before {
+        if current.owner != id || current.slot != 1 || current.declaration() != before {
             return Err(refused);
         }
-        edits.push(Edit::ReplaceEdge(dependency(
-            id,
-            2,
-            RULE,
-            if on { "Permitted" } else { "Withdrawn" },
-        )?));
+        edits.push(Edit::ReplaceEdge(dependency(id, 1, RULE, standing(!on))?));
     }
     check(cancel)?;
     let c = commit(&store, &[tip], &edits).map_err(storage)?;
@@ -501,6 +510,17 @@ pub(super) fn switch_sources(
     publish(&mut repo, &c)
 }
 
+/// The identity of the span with this key in a revision, for tests that edit it.
+#[cfg(test)]
+pub(crate) fn span_of(path: &Path, pin: &str, key: &[u8]) -> Result<Id> {
+    let repo = Repository::open(path, Durability::Device).map_err(storage)?;
+    let store = repo.load(Verify::Now).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    let rule = read_rule(&g)?;
+    projection::find(&g, &rule, [key].into_iter(), &|| false)?[0]
+        .ok_or(Error::Request("unknown span"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,18 +546,35 @@ mod tests {
         for pin in [&a, &b, &c, &next] {
             let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
             let nodes = g.nodes().map_err(storage)?;
-            let find = |key: &[u8]| {
+            // A key is read natively: the span's byte, then its parent's, by ComparedWith.
+            let spelled = |id: Id| -> Result<Vec<u8>> {
+                let mut key = vec![];
+                let mut at = id;
+                while at != BASE {
+                    match g.get(at).map_err(storage)?.record.get("byte") {
+                        Some(Value::Uint(b)) => key.push(b as u8),
+                        _ => panic!("not a span"),
+                    }
+                    at = g.row(at + 1).map_err(storage)?.uses()[1].target;
+                    if at != BASE {
+                        at -= 1;
+                    }
+                }
+                Ok(key)
+            };
+            let find = |key: &[u8]| -> Id {
                 nodes
                     .iter()
-                    .find(|n| n.record.get("key") == Some(Value::Bytes(key)))
+                    .find(|n| n.record.label == "Span" && spelled(n.id).unwrap() == key)
                     .unwrap()
                     .id
             };
             let id = find(b"un");
             let edges = g.row(id).map_err(storage)?;
-            let [evidence, gate, standing] = edges.uses() else {
+            let [evidence, standing] = edges.uses() else {
                 panic!()
             };
+            let gate = standing;
             assert_eq!(
                 standing.record.label,
                 if pin == &b { "Withdrawn" } else { "Permitted" }
@@ -574,10 +611,11 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v4/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v5/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [
+            "lexical-native-v4/log2-libm-0.2.16",
             "lexical-native-v3/log2-libm-0.2.16",
             "lexical-native-v2/log2-libm-0.2.16",
             "lexical-native-v1/log2-libm-0.2.16",
@@ -605,12 +643,90 @@ mod tests {
         }
         Ok(())
     }
+    // The key is what the links say. Pointing a span at another parent respells
+    // it: to an existing key is refused, to a new key opens as stated and fails replay.
+    #[test]
+    fn a_retargeted_parent_respells_the_span_and_replay_reports_it() -> Result<()> {
+        let docs: Vec<_> = include_str!("../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("db");
+        let pin = Model::build(&path, &docs)?;
+        let m = Model::open(&path, &pin)?;
+        let un = span_of(&path, &pin, b"un")?;
+        let before = m.predict(b"xun")?;
+        // Single-byte spans admitted before "un", split by whether "u" + byte is a key.
+        let (mut taken, mut free) = (None, None);
+        for b in 0..=u8::MAX {
+            if b == b'n' || m.evidence(&[b]).is_none() {
+                continue;
+            }
+            let id = span_of(&path, &pin, &[b])?;
+            if id > un {
+                continue;
+            }
+            match m.evidence(&[b'u', b]) {
+                Some(_) => taken = taken.or(Some((b, id))),
+                None => free = free.or(Some((b, id))),
+            }
+        }
+        let retarget = |parent: &str, to: Id| -> Result<String> {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let tip = r.head(LEX).map_err(storage)?.unwrap();
+            assert_eq!(hex(tip), parent);
+            let c = commit(
+                &store,
+                &[tip],
+                &[Edit::SetRow(un + 1, provenance(un, to + 1)?)],
+            )
+            .map_err(storage)?;
+            Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+        };
+        let (_, id) = taken.expect("an existing key");
+        let duplicate = retarget(&pin, id)?;
+        assert!(matches!(
+            Model::open(&path, &duplicate),
+            Err(Error::Rejected(_))
+        ));
+        let n = span_of(&path, &pin, b"n")?;
+        let back = retarget(&duplicate, n)?;
+        let (b, id) = free.expect("a new key");
+        let respelled = retarget(&back, id)?;
+        let moved = Model::open(&path, &respelled)?;
+        assert!(moved.evidence(b"un").is_none());
+        assert_eq!(
+            moved.evidence(&[b'u', b]).unwrap().train,
+            m.evidence(b"un").unwrap().train
+        );
+        assert_ne!(moved.predict(b"xun")?, before);
+        assert!(matches!(
+            Model::verify(&path, &respelled, &|| false),
+            Err(Error::Rejected(_))
+        ));
+        let restored = retarget(&respelled, n)?;
+        assert_eq!(Model::open(&path, &restored)?.predict(b"xun")?, before);
+        Model::verify(&path, &restored, &|| false)
+    }
     #[test]
     fn malformed_counts_parents_and_roles_fail_closed() -> Result<()> {
         let docs = vec!["aaaaa".to_owned(); 20];
-        let id = address(b"aa");
-        let mut wrong = provenance(id, b"aa")?;
+        let probe = tempfile::tempdir().map_err(storage)?;
+        let pin = Model::build(&probe.path().join("db"), &docs)?;
+        let id = span_of(&probe.path().join("db"), &pin, b"aa")?;
+        let a = span_of(&probe.path().join("db"), &pin, b"a")?;
+        let mut wrong = provenance(id, a + 1)?;
         wrong[1].target = RULE;
+        // A parent link to a later span, and to a span's own node instead of its evidence.
+        let mut forward = provenance(a, id + 1)?;
+        let mut own = provenance(id, a)?;
+        let mut later = vec![forward.remove(1)];
+        later.insert(0, dependency(a + 1, 0, FACTS, "MeasuredOn")?);
+        own.truncate(2);
         for edit in [
             Edit::PutNode(
                 id + 1,
@@ -625,7 +741,16 @@ mod tests {
                 )?,
             ),
             Edit::SetRow(id + 1, wrong),
-            Edit::SetRow(id, links(id, "Promoted", false)?),
+            Edit::SetRow(a + 1, later),
+            Edit::SetRow(id + 1, own),
+            Edit::PutNode(id, node(id, "Span", &[("byte", Value::Uint(256))])?),
+            Edit::SetRow(
+                id,
+                vec![
+                    dependency(id, 0, id + 1, "Evidence")?,
+                    dependency(id, 1, RULE, "Promoted")?,
+                ],
+            ),
         ] {
             let d = tempfile::tempdir().map_err(storage)?;
             let path = d.path().join("db");

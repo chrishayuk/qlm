@@ -194,8 +194,9 @@ fn check_reference(row: &Value) -> Fallible<()> {
         .iter()
         .find(|x| x["fit"]["n"] == row["fit"]["n"])
         .ok_or("profile missing")?;
+    // v5 changed how the graph states each span and kept every prediction and count.
+    // Its pins are checked against its own record once that exists.
     for field in [
-        "/fit/pin",
         "/fit/sha256",
         "/open/candidates",
         "/open/qualified",
@@ -210,6 +211,16 @@ fn check_reference(row: &Value) -> Fallible<()> {
         if row.pointer(field).is_none() || row.pointer(field) != expected.pointer(field) {
             return Err(format!("synthetic profile regression at {field}").into());
         }
+    }
+    let current: Value = serde_json::from_str(include_str!("../../evidence/v5/ladder.json"))?;
+    let pinned = current["profiles"]
+        .as_array()
+        .ok_or("v5 profiles")?
+        .iter()
+        .find(|x| x["fit"]["n"] == row["fit"]["n"])
+        .ok_or("profile missing")?;
+    if row.pointer("/fit/pin").is_none() || row.pointer("/fit/pin") != pinned.pointer("/fit/pin") {
+        return Err("synthetic profile regression at /fit/pin".into());
     }
     Ok(())
 }

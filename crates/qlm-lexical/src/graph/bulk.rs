@@ -26,15 +26,8 @@ pub(super) fn initial(
         .map(|i| dependency(FACTS, 0, STORY + i as Id, "Observed"))
         .collect::<Result<Vec<_>>>()?;
     headers.push((FACTS, node(FACTS, "Observations", &[])?, observations));
-    let members = checked_keys(&fit.keys, cancel)?;
-    // Sort references only. Core takes declarations in increasing native ID
-    // order, independent of the model's ordered membership relationships.
-    let mut order: Vec<_> = members
-        .iter()
-        .zip(&fit.keys)
-        .map(|(e, k)| (e.target, k.as_slice()))
-        .collect();
-    order.sort_unstable_by_key(|&(id, _)| id);
+    let members = members(fit.keys.len())?;
+    let parent = parents(&fit.keys, cancel)?;
     check(cancel)?;
     headers.push((INVENTORY, node(INVENTORY, "Inventory", &[])?, members));
     headers.push((BASE, projection::base(&span.marginal)?, vec![]));
@@ -45,19 +38,21 @@ pub(super) fn initial(
         let id = STORY + i as Id;
         Ok((id, story(id, text)?, vec![]))
     });
-    let spans = order.into_iter().flat_map(|(id, key)| {
+    // Inventory order is identity order.
+    let spans = fit.keys.iter().enumerate().flat_map(|(slot, key)| {
         let pair = || -> Result<[Declared; 2]> {
             check(cancel)?;
+            let id = span_id(slot);
             let e = span
                 .trie
                 .evidence(key)
                 .ok_or(Error::Request("unknown span"))?;
             Ok([
-                (id, identity(id, key)?, links(id, role(&e), false)?),
+                (id, identity(id, key[0])?, span_links(id, false)?),
                 (
                     id + 1,
                     projection::measurement(id, &e, span.trie.counts(key)?)?,
-                    provenance(id, key)?,
+                    provenance(id, parent[slot])?,
                 ),
             ])
         };

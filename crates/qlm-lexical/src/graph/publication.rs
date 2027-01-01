@@ -37,50 +37,40 @@ pub(super) fn changes(
         let edge = dependency(FACTS, 0, id, "Observed")?;
         edits.push(Edit::InsertEdge(FACTS, i, edge));
     }
-    let previous = g.row(INVENTORY).map_err(storage)?;
-    if fit.keys.len() < previous.uses().len() {
+    // The parent's keys in inventory order, as its links state them. Every retained
+    // key keeps its slot, and with it its identity and standing.
+    let previous = projection::keys(g, rule, cancel)?;
+    if fit.keys.len() < previous.len() {
         return Err(rejected("append lost retained key"));
     }
-    let mut new = BTreeSet::new();
+    if previous.iter().zip(&fit.keys).any(|(a, b)| a != b) {
+        return Err(rejected("append moved retained key"));
+    }
+    let parent = parents(&fit.keys, cancel)?;
     for (slot, key) in fit.keys.iter().enumerate() {
         check(cancel)?;
-        let id = address(key);
+        let id = span_id(slot);
         let e = span
             .trie
             .evidence(key)
             .ok_or(Error::Request("unknown span"))?;
         let proof = projection::measurement(id, &e, span.trie.counts(key)?)?;
-        if let Some(member) = previous.uses().get(slot) {
-            if member.target != id {
-                return Err(rejected("append moved retained key"));
-            }
-            let old = g.get(id).map_err(storage)?;
-            if old.record.get("key") != Some(Value::Bytes(key)) {
-                return Err(rejected("span address collision"));
-            }
-            // The key, shorter comparator, population reference and standing
-            // are stable. Recompute the screen only through the refit above.
+        if slot < previous.len() {
+            // Only the measurement can change. Whether the span contributes follows from it.
             if Body::from(g.get(id + 1).map_err(storage)?.record) != proof {
                 edits.push(Edit::PutNode(id + 1, proof));
-                let gate = dependency(id, 1, RULE, role(&e))?;
-                if g.edge(gate.id).map_err(storage)?.declaration() != gate {
-                    edits.push(Edit::ReplaceEdge(gate));
-                }
             }
             continue;
-        }
-        if !new.insert(id) || g.occurrence(id).map_err(storage)?.is_some() {
-            return Err(rejected("span address collision"));
         }
         edits.push(Edit::InsertEdge(
             INVENTORY,
             slot,
             dependency(INVENTORY, 0, id, "Records")?,
         ));
-        edits.push(Edit::PutNode(id, identity(id, key)?));
+        edits.push(Edit::PutNode(id, identity(id, key[0])?));
         edits.push(Edit::PutNode(id + 1, proof));
-        edits.push(Edit::SetRow(id + 1, provenance(id, key)?));
-        edits.push(Edit::SetRow(id, links(id, role(&e), false)?));
+        edits.push(Edit::SetRow(id + 1, provenance(id, parent[slot])?));
+        edits.push(Edit::SetRow(id, span_links(id, false)?));
     }
     Ok(edits)
 }
@@ -89,6 +79,7 @@ pub(super) fn changes(
 mod tests {
     use super::*;
     use crate::Model;
+    use std::collections::BTreeSet;
 
     #[test]
     fn append_publishes_only_changed_declarations() -> Result<()> {
