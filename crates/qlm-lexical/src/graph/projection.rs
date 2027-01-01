@@ -316,31 +316,72 @@ pub(super) fn keys(g: &Graph, rule: &Rule, cancel: Cancel) -> Result<Vec<Vec<u8>
         .flat_map(|p| p.rows.iter().map(Stated::key))
         .collect())
 }
-/// The identity of each of these keys, if it is a span.
+/// The identity of each of these keys, if it is a span. A key is found by
+/// following ComparedWith backwards through Core's incoming index: from the
+/// marginal to the span of its last byte, then to the extension that adds each
+/// earlier byte. Only the spans on that path and their siblings are read.
 pub(super) fn find<'a>(
     g: &Graph,
     rule: &Rule,
     wanted: impl Iterator<Item = &'a [u8]>,
     cancel: Cancel,
 ) -> Result<Vec<Option<Id>>> {
-    let wanted: Vec<_> = wanted
-        .map(|k| {
-            (1..=rule.maximum_bytes)
-                .contains(&k.len())
-                .then(|| Stated::new(k).order())
-        })
-        .collect();
-    let mut found = vec![None; wanted.len()];
-    let count = members(g)?;
-    let rows = spans(g, count, rule, cancel)?;
-    for (slot, row) in rows.iter().flat_map(|p| &p.rows).enumerate() {
-        for (i, w) in wanted.iter().enumerate() {
-            if *w == Some(row.order()) {
-                found[i] = Some(span_id(slot));
+    let mut found = vec![];
+    for key in wanted {
+        check(cancel)?;
+        if !(1..=rule.maximum_bytes).contains(&key.len()) {
+            found.push(None);
+            continue;
+        }
+        // The evidence this step compares with: the marginal, then each span's evidence.
+        let mut at = Some(BASE);
+        for &byte in key.iter().rev() {
+            let Some(parent) = at else { break };
+            at = None;
+            for user in g.incoming(parent).map_err(storage)? {
+                // Only a span's evidence uses ComparedWith, in its second slot.
+                let evidence = user.owner;
+                if earlier(evidence, usize::MAX).is_none() || user.edge != evidence * 4 + 2 {
+                    continue;
+                }
+                let stated = g.get(evidence - 1).map_err(storage)?.record.get("byte");
+                if stated == Some(Value::Uint(byte.into())) {
+                    at = Some(evidence);
+                    break;
+                }
             }
         }
+        // Read forwards again, so a found span is one whose links spell the key.
+        found.push(match at {
+            Some(evidence) if spelled(g, evidence - 1, rule)? == key => Some(evidence - 1),
+            _ => None,
+        });
     }
     Ok(found)
+}
+/// A span's key, read forwards by ComparedWith. Refuses a chain that is not a span's.
+fn spelled(g: &Graph, span: Id, rule: &Rule) -> Result<Vec<u8>> {
+    let mut key = vec![];
+    let mut at = span;
+    loop {
+        if key.len() >= rule.maximum_bytes || earlier(at + 1, usize::MAX).is_none() {
+            return Err(rejected("invalid key"));
+        }
+        match g.get(at).map_err(storage)?.record.get("byte") {
+            Some(Value::Uint(b)) if b <= u8::MAX.into() => key.push(b as u8),
+            _ => return Err(rejected("missing byte")),
+        }
+        let row = g.row(at + 1).map_err(storage)?;
+        let parent = row
+            .uses()
+            .get(1)
+            .ok_or_else(|| rejected("missing span inputs"))?
+            .target;
+        if parent == BASE {
+            return Ok(key);
+        }
+        at = parent - 1;
+    }
 }
 /// The only source of the byte predictor: stated counts and standing, and the
 /// contribution that the stated evidence gives under the stated rule.
@@ -482,6 +523,39 @@ fn hex_key(key: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::Model;
+    // The backward lookup and the full ordered read name the same span for every key.
+    #[test]
+    fn lookup_by_incoming_links_agrees_with_the_full_read() -> Result<()> {
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("db");
+        let pin = Model::build(&path, &docs)?;
+        let repo = Repository::open(&path, Durability::Device).map_err(storage)?;
+        let store = repo.load(Verify::Now).map_err(storage)?;
+        let g = knotrail_learn::replay::reopen(&store, &pin).map_err(storage)?;
+        let rule = read_rule(&g)?;
+        let run = &|| false;
+        let all = keys(&g, &rule, run)?;
+        assert!(all.len() > 100);
+        let found = find(&g, &rule, all.iter().map(Vec::as_slice), run)?;
+        for (slot, id) in found.into_iter().enumerate() {
+            assert_eq!(id, Some(span_id(slot)), "{:?}", all[slot]);
+        }
+        let absent: Vec<Vec<u8>> = vec![
+            b"\xff\xfe".to_vec(),
+            vec![],
+            vec![b'a'; 17],
+            b"zzzzzzun".to_vec(),
+        ];
+        let none = find(&g, &rule, absent.iter().map(Vec::as_slice), run)?;
+        assert!(none.iter().all(Option::is_none));
+        Ok(())
+    }
     // Stated counts, evidence and rule parameters drive the public predictor.
     // Contribution follows from the stated evidence under the stated rule, so
     // an edit to either moves it. Each edit is an ordinary, reversible Core commit.
