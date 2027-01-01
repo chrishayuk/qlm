@@ -38,6 +38,7 @@ pub(super) fn initial(
     check(cancel)?;
     headers.push((INVENTORY, node(INVENTORY, "Inventory", &[])?, members));
     headers.push((BASE, projection::base(&span.marginal)?, vec![]));
+    headers.extend(source_rows(rule, &fit.sources)?);
     headers.sort_unstable_by_key(|r| r.0);
     let stories = corpus.stories().enumerate().map(|(i, text)| {
         check(cancel)?;

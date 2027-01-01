@@ -787,3 +787,93 @@ fn a_supplied_rule_is_stored_and_drives_the_fit() -> Result<()> {
     assert!(!third.exists());
     Ok(())
 }
+
+#[test]
+fn each_word_source_is_named_withdrawn_and_restored_independently() -> Result<()> {
+    let t = Scratch::new();
+    let path = t.path();
+    let docs: Vec<_> = include_str!("../fixtures/authority.txt")
+        .lines()
+        .cycle()
+        .take(100)
+        .map(str::to_owned)
+        .collect();
+    let pin = Model::build(&path, &docs)?;
+    let m = Model::open(&path, &pin)?;
+    let names: Vec<_> = m.sources().iter().map(|s| s.name.clone()).collect();
+    assert_eq!(
+        names,
+        ["history-0", "history-1", "history-2", "history-3", "prompt"]
+    );
+    for (i, s) in m.sources().iter().enumerate() {
+        assert_eq!(s.preceding_words, (i < 4).then_some(i));
+        assert!(s.contributes && s.stories == 20 && s.checks > 0 && s.gain.is_finite());
+    }
+    // An unseen spelling with no repetition gives no source anything to say.
+    let control = b"zq";
+    let probes: Vec<Vec<u8>> = (0..=docs[0].len())
+        .map(|i| docs[0].as_bytes()[..i].to_vec())
+        .chain((0..=docs[0].len()).map(|i| {
+            let mut p = docs[0].as_bytes().to_vec();
+            p.push(b' ');
+            p.extend(&docs[0].as_bytes()[..i]);
+            p
+        }))
+        .filter(|p| std::str::from_utf8(p).is_ok())
+        .collect();
+    let read =
+        |m: &Model| -> Result<Vec<Distribution>> { probes.iter().map(|p| m.predict(p)).collect() };
+    let before = read(&m)?;
+    let mut head = pin.clone();
+    for name in &names {
+        let off = Model::set_sources_with(&path, &head, &[(name, false)], &|| false)?;
+        let w = Model::open(&path, &off)?;
+        for s in w.sources() {
+            assert_eq!(s.contributes, &s.name != name);
+        }
+        assert_ne!(read(&w)?, before, "{name} had no effect");
+        assert_eq!(w.predict(control)?, m.predict(control)?);
+        // Standing is a decision. The stated measurements still replay.
+        Model::verify(&path, &off, &|| false)?;
+        assert_eq!(
+            Model::set_sources_with(&path, &off, &[(name, false)], &|| false),
+            Err(Error::Request("invalid authority change"))
+        );
+        assert_eq!(
+            Model::set_sources_with(&path, &pin, &[(name, true)], &|| false),
+            Err(Error::Stale)
+        );
+        head = Model::set_sources_with(&path, &off, &[(name, true)], &|| false)?;
+        let r = Model::open(&path, &head)?;
+        assert_eq!(read(&r)?, before);
+        assert_eq!(r.sources(), m.sources());
+    }
+    for bad in [
+        &[("history-4", false)][..],
+        &[],
+        &[("prompt", false), ("prompt", false)],
+    ] {
+        assert!(matches!(
+            Model::set_sources_with(&path, &head, bad, &|| false),
+            Err(Error::Request(_))
+        ));
+    }
+    // Two sources in one commit, kept across growth, then restored.
+    let both = Model::set_sources_with(
+        &path,
+        &head,
+        &[("history-2", false), ("prompt", false)],
+        &|| false,
+    )?;
+    let grown = Model::append(&path, &both, &docs[..10])?;
+    let g = Model::open(&path, &grown)?;
+    let off: Vec<_> = g
+        .sources()
+        .iter()
+        .filter(|s| !s.contributes)
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(off, ["history-2", "prompt"]);
+    Model::verify(&path, &grown, &|| false)?;
+    Ok(())
+}

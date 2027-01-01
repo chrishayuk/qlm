@@ -1,6 +1,7 @@
 //! A language schema over native ordered2 declarations. No secondary model format.
 use super::{
-    check, compact, rejected, storage, Cancel, Counts, Error, Evidence, Result, Rule, Span,
+    check, compact, probability::source_name, rejected, storage, Cancel, Counts, Error, Evidence,
+    Result, Rule, SourceEvidence, Span,
 };
 use compact::{Corpus, Fit};
 use knotrail::{
@@ -16,13 +17,17 @@ const RULE: Id = 2;
 const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
+const SOURCES: Id = 6;
+// Two adjacent IDs per word source: its definition, then its evidence.
+const SOURCE: Id = 100;
 mod bulk;
 mod projection;
 mod publication;
-// The screen compares each key with the shorter suffixes that passed, and the
-// predictor node carries every supplied parameter. The version also
-// participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v3/log2-libm-0.2.16";
+// The screen compares each key with the shorter suffixes that passed, the
+// predictor node carries every supplied parameter, and each word and prompt
+// source is a definition with its own measured evidence and standing.
+// The version also participates in the parentless Core import's source digest.
+const VERSION: &str = "lexical-native-v4/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -79,6 +84,10 @@ fn predictor(rule: &Rule, version: &str) -> Result<Body> {
                 "word_lookup_bytes",
                 Value::Uint(rule.word_lookup_bytes as u64),
             ),
+            (
+                "source_check_stories",
+                Value::Uint(rule.source_check_stories as u64),
+            ),
         ],
     )
 }
@@ -112,6 +121,7 @@ fn read_rule(g: &Graph) -> Result<Rule> {
         span_weight: float("span_weight")?,
         word_contexts: size("word_contexts")?,
         word_lookup_bytes: size("word_lookup_bytes")?,
+        source_check_stories: size("source_check_stories")?,
     };
     exact(g, RULE, predictor(&rule, VERSION)?)?;
     Ok(rule)
@@ -132,9 +142,68 @@ fn roots(rule: &Rule) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
             vec![
                 dependency(ROOT, 0, RULE, "Predictor")?,
                 dependency(ROOT, 1, INVENTORY, "Retained")?,
+                dependency(ROOT, 2, SOURCES, "WordEvidence")?,
             ],
         ),
+        (
+            SOURCES,
+            node(SOURCES, "WordSources", &[])?,
+            (0..=rule.word_contexts)
+                .map(|i| dependency(SOURCES, i as Id, source_id(i), "Blends"))
+                .collect::<Result<_>>()?,
+        ),
     ])
+}
+fn source_id(index: usize) -> Id {
+    SOURCE + 2 * index as Id
+}
+// A history source addresses the partial word with some preceding whole
+// words. The prompt source repeats what followed the longest such address.
+fn source(index: usize, rule: &Rule) -> Result<Body> {
+    let id = source_id(index);
+    if index == rule.word_contexts {
+        node(id, "WordSource", &[("kind", Value::Text("prompt"))])
+    } else {
+        node(
+            id,
+            "WordSource",
+            &[
+                ("kind", Value::Text("history")),
+                ("preceding_words", Value::Uint(index as u64)),
+            ],
+        )
+    }
+}
+fn source_measurement(index: usize, e: &SourceEvidence) -> Result<Body> {
+    node(
+        source_id(index) + 1,
+        "SourceEvidence",
+        &[
+            ("stories", Value::Uint(e.stories.into())),
+            ("checks", Value::Uint(e.checks)),
+            ("gain_bits", Value::Float(e.gain)),
+        ],
+    )
+}
+fn source_provenance(index: usize) -> Result<Vec<EdgeDecl>> {
+    let id = source_id(index) + 1;
+    let earlier = if index == 0 { BASE } else { id - 2 };
+    Ok(vec![
+        dependency(id, 0, FACTS, "MeasuredOn")?,
+        dependency(id, 1, earlier, "ComparedWith")?,
+    ])
+}
+// These sources are supplied. None has yet been selected by a learner.
+const SUPPLIED: &str = "Supplied";
+/// Every declaration of the word sources, in increasing native ID order.
+fn source_rows(rule: &Rule, found: &[SourceEvidence]) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
+    let mut rows = vec![];
+    for (i, e) in found.iter().enumerate() {
+        let id = source_id(i);
+        rows.push((id, source(i, rule)?, links(id, SUPPLIED, false)?));
+        rows.push((id + 1, source_measurement(i, e)?, source_provenance(i)?));
+    }
+    Ok(rows)
 }
 fn story(id: Id, text: &str) -> Result<Body> {
     node(id, "Story", &[("text", Value::Text(text))])
@@ -252,6 +321,7 @@ pub(super) struct Snapshot {
     pub corpus: Corpus,
     pub span: Span,
     pub disabled: Vec<Vec<u8>>,
+    pub sources: Vec<SourceEvidence>,
     pub rule: Rule,
 }
 // Ordered observations and the declared rule, with every root checked.
@@ -291,10 +361,12 @@ fn observations(g: &Graph, cancel: Cancel) -> Result<(Corpus, Rule)> {
 fn snapshot(g: &Graph, cancel: Cancel) -> Result<Snapshot> {
     let (corpus, rule) = observations(g, cancel)?;
     let (span, disabled) = projection::load(g, corpus.len(), &rule, cancel)?;
+    let sources = projection::load_sources(g, &rule)?;
     Ok(Snapshot {
         corpus,
         span,
         disabled,
+        sources,
         rule,
     })
 }
@@ -361,6 +433,43 @@ pub(super) fn switch(
         if known.is_none_or(|n| n.record.get("key") != Some(Value::Bytes(key))) {
             return Err(refused);
         }
+        let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
+        let current = g.edge(before.id).map_err(storage)?;
+        if current.owner != id || current.slot != 2 || current.declaration() != before {
+            return Err(refused);
+        }
+        edits.push(Edit::ReplaceEdge(dependency(
+            id,
+            2,
+            RULE,
+            if on { "Permitted" } else { "Withdrawn" },
+        )?));
+    }
+    check(cancel)?;
+    let c = commit(&store, &[tip], &edits).map_err(storage)?;
+    check(cancel)?;
+    publish(&mut repo, &c)
+}
+/// Change the standing of word sources in one commit against the live head.
+pub(super) fn switch_sources(
+    path: &Path,
+    pin: &str,
+    changes: &[(&str, bool)],
+    cancel: Cancel,
+) -> Result<String> {
+    let (mut repo, tip) = live(path, pin)?;
+    let store = repo.load(Verify::OnRead).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    let rule = read_rule(&g)?;
+    let refused = Error::Request("invalid authority change");
+    let mut edits = vec![];
+    for &(name, on) in changes {
+        check(cancel)?;
+        let Some(index) = (0..=rule.word_contexts).find(|&i| source_name(i, &rule) == name) else {
+            return Err(refused);
+        };
+        let id = source_id(index);
+        exact(&g, id, source(index, &rule)?)?;
         let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
         let current = g.edge(before.id).map_err(storage)?;
         if current.owner != id || current.slot != 2 || current.declaration() != before {
@@ -452,10 +561,11 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v3/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v4/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [
+            "lexical-native-v3/log2-libm-0.2.16",
             "lexical-native-v2/log2-libm-0.2.16",
             "lexical-native-v1/log2-libm-0.2.16",
             "future",

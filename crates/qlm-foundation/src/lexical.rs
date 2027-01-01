@@ -1,9 +1,9 @@
-//! Opt-in lexical baseline. The default Foundation model is unchanged.
+//! The lexical model, selected separately. The default Foundation model is unchanged.
 //! All operations read one pinned graph. Editing a graph yields a new pin.
 pub use qlm_lexical::{
     Audit, Cancel, Distribution, Error, Evidence, Generation, Occurrence, PromptWord, Proposal,
-    Result, Rule, Score, Source, Stop, Witness, EOS, MAX_GENERATED_BYTES, MAX_PREFIX_BYTES,
-    MAX_SPAN_BYTES, MAX_STORIES, MAX_STORY_BYTES,
+    Result, Rule, Score, Source, SourceEvidence, Stop, Witness, EOS, MAX_GENERATED_BYTES,
+    MAX_PREFIX_BYTES, MAX_SPAN_BYTES, MAX_STORIES, MAX_STORY_BYTES,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -50,6 +50,19 @@ impl Model {
     }
     pub fn withdrawals(&self) -> &[Vec<u8>] {
         self.0.withdrawals()
+    }
+    /// Permit or withdraw word and prompt sources by name against one parent.
+    pub fn set_sources(
+        path: &Path,
+        pin: &str,
+        changes: &[(&str, bool)],
+        cancel: Cancel,
+    ) -> Result<String> {
+        qlm_lexical::Model::set_sources_with(path, pin, changes, cancel)
+    }
+    /// The word and prompt sources in blending order, with their stated evidence.
+    pub fn sources(&self) -> &[SourceEvidence] {
+        self.0.sources()
     }
     pub fn pin(&self) -> &str {
         self.0.pin()

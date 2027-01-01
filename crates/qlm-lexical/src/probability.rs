@@ -155,6 +155,8 @@ struct Predictor<'a> {
     rule: &'a Rule,
     mode: Mode,
     mask: Option<&'a [bool]>,
+    /// Which word sources vote, in blending order. The last is the prompt.
+    sources: &'a [bool],
 }
 impl Predictor<'_> {
     /// Stateless reference. Each call rereads the whole prefix.
@@ -188,10 +190,12 @@ impl Predictor<'_> {
             Mode::Utility => trie.apply(p, &mut d, Select::Screened, None, rule),
             Mode::Longest => trie.apply(p, &mut d, Select::Longest, None, rule),
             Mode::Words | Mode::Prompt | Mode::Joint | Mode::Disabled | Mode::All => {
-                for key in keys {
+                for (key, _) in keys.iter().zip(self.sources).filter(|x| *x.1) {
                     self.words.apply(self.corpus.text(), key, &mut d, rule);
                 }
-                prompt.blend(&mut d, rule.smoothing);
+                if self.sources[rule.word_contexts] {
+                    prompt.blend(&mut d, rule.smoothing);
+                }
                 if self.mode != Mode::Words && self.mode != Mode::Prompt {
                     let mut s = self.span.base;
                     match self.mode {
@@ -260,6 +264,11 @@ impl<'a> Cursor<'a> {
         self.text.push(b);
     }
     fn predict(&self) -> Distribution {
+        let (keys, prompt) = self.parts();
+        self.m.combine(&self.text, &keys, &prompt)
+    }
+    /// The word keys at this prefix, shortest first, and the prompt's own votes.
+    fn parts(&self) -> (Vec<&[u8]>, Counts) {
         let p = &self.text;
         let keys: Vec<_> = self.keys.iter().map(|(start, _)| &p[*start..]).collect();
         let mut prompt = Counts::default();
@@ -275,8 +284,109 @@ impl<'a> Cursor<'a> {
                 }
             }
         }
-        self.m.combine(p, &keys, &prompt)
+        (keys, prompt)
     }
+}
+
+/// A word source and what was measured for it. History source `n` addresses
+/// the partial word with `n` preceding whole words. The prompt source counts
+/// what followed the longest such address earlier in the same prefix.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SourceEvidence {
+    pub name: String,
+    pub preceding_words: Option<usize>,
+    /// Held-out stories scored.
+    pub stories: u32,
+    /// Held-out events at which the source had an earlier observation.
+    pub checks: u64,
+    /// Bits saved at those events over the earlier sources, in the word
+    /// estimate alone. A measurement, not the reason the source votes.
+    pub gain: f64,
+    /// Supplied sources vote unless their standing is withdrawn.
+    pub contributes: bool,
+}
+pub(super) fn source_name(index: usize, rule: &Rule) -> String {
+    if index == rule.word_contexts {
+        "prompt".into()
+    } else {
+        format!("history-{index}")
+    }
+}
+/// Measure each source on stories after the fit boundary, counting only the
+/// fit stories. A source is compared with the earlier sources, which is the
+/// order deployment blends them in. The span estimate takes no part, so this
+/// does not say what a source is worth inside the joint prediction.
+pub(super) fn measure_sources(
+    corpus: &Corpus,
+    rule: &Rule,
+    base: &Distribution,
+    cancel: Cancel,
+) -> Result<Vec<SourceEvidence>> {
+    let fit = rule.fit_stories;
+    let panel = fit..corpus.len().min(fit + rule.source_check_stories);
+    let head = corpus.prefix(fit);
+    let words = compact::Starts::new(&head, cancel)?;
+    let span = Span {
+        trie: compact::Trie::from_graph(),
+        base: *base,
+        marginal: Counts::default(),
+    };
+    let every = vec![true; rule.word_contexts + 1];
+    let reader = Predictor {
+        corpus: &head,
+        span: &span,
+        words: &words,
+        rule,
+        mode: Mode::Prompt,
+        mask: None,
+        sources: &every,
+    };
+    let mut out = vec![];
+    for candidate in 0..=rule.word_contexts {
+        let (mut checks, mut gain) = (0u64, 0.);
+        for story in panel.clone() {
+            check(cancel)?;
+            let bytes = corpus.bytes(story).unwrap_or_default();
+            let mut cursor = Cursor::new(&reader, &[], cancel)?;
+            for i in 0..=bytes.len() {
+                if i > 0 && i.is_multiple_of(4096) {
+                    check(cancel)?;
+                }
+                let (keys, prompt) = cursor.parts();
+                let mut without = *base;
+                for key in keys.iter().take(candidate) {
+                    words.apply(head.text(), key, &mut without, rule);
+                }
+                let mut with = without;
+                let seen = if candidate == rule.word_contexts {
+                    prompt.blend(&mut with, rule.smoothing);
+                    prompt.n > 0
+                } else {
+                    keys.get(candidate)
+                        .is_some_and(|key| words.apply(head.text(), key, &mut with, rule))
+                };
+                if seen {
+                    let y = bytes.get(i).map_or(EOS, |&b| b as usize);
+                    project(&bytes[..i], &mut without, rule.floor);
+                    project(&bytes[..i], &mut with, rule.floor);
+                    gain += libm::log2(with[y] / without[y]);
+                    checks += 1;
+                }
+                if let Some(&b) = bytes.get(i) {
+                    cursor.push(b);
+                }
+            }
+        }
+        out.push(SourceEvidence {
+            name: source_name(candidate, rule),
+            preceding_words: (candidate < rule.word_contexts).then_some(candidate),
+            stories: panel.len() as u32,
+            checks,
+            gain,
+            contributes: true,
+        });
+    }
+    Ok(out)
 }
 const PROPOSERS: [(Mode, Source); 6] = [
     (Mode::Words, Source::Words),
@@ -406,6 +516,7 @@ impl Model {
             rule: &self.rule,
             mode,
             mask: None,
+            sources: &self.active_sources,
         }
     }
     /// Byte events 0..255 plus EOS. An unfinished scalar permits only legal continuations.

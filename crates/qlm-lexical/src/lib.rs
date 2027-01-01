@@ -16,7 +16,7 @@ mod rule;
 pub use error::Error;
 use error::{rejected, storage};
 use probability::Counts;
-pub use probability::{ControlScores, Distribution, EOS};
+pub use probability::{ControlScores, Distribution, SourceEvidence, EOS};
 pub use rule::Rule;
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Cancel<'a> = &'a dyn Fn() -> bool;
@@ -106,6 +106,8 @@ pub struct Model {
     span: Span,
     words: compact::Starts,
     disabled: Vec<Vec<u8>>,
+    sources: Vec<SourceEvidence>,
+    active_sources: Vec<bool>,
     rule: Rule,
 }
 pub const MAX_STORIES: usize = 100_000;
@@ -175,6 +177,7 @@ impl Model {
             corpus,
             span,
             disabled,
+            sources,
             rule,
         } = graph::open(path, pin, cancel)?;
         let words = compact::Starts::new(&corpus, cancel)?;
@@ -184,6 +187,8 @@ impl Model {
             span,
             words,
             disabled,
+            active_sources: sources.iter().map(|s| s.contributes).collect(),
+            sources,
             rule,
         })
     }
@@ -229,6 +234,28 @@ impl Model {
             }
         }
         graph::switch(path, pin, changes, cancel)
+    }
+    /// Permit or withdraw word sources by name, in one atomic commit against
+    /// the live head. Every request must change standing.
+    pub fn set_sources_with(
+        path: &Path,
+        pin: &str,
+        changes: &[(&str, bool)],
+        cancel: Cancel,
+    ) -> Result<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        if changes.is_empty()
+            || changes.len() > 17
+            || !changes.iter().all(|&(name, _)| seen.insert(name))
+        {
+            return Err(Error::Request("invalid or duplicate source"));
+        }
+        graph::switch_sources(path, pin, changes, cancel)
+    }
+    /// The word and prompt sources in blending order, each with its stated
+    /// evidence, screen decision and whether it currently votes.
+    pub fn sources(&self) -> &[SourceEvidence] {
+        &self.sources
     }
     pub fn pin(&self) -> &str {
         &self.pin

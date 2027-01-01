@@ -62,8 +62,10 @@ pub(super) fn load(
 ) -> Result<(Span, Vec<Vec<u8>>)> {
     let inventory = g.row(INVENTORY).map_err(storage)?;
     let k = inventory.uses().len() as Id;
+    let s = rule.word_contexts as Id + 1;
     if k >= super::super::MAX_TRIE_NODES as Id
-        || g.counts().map_err(storage)? != (5 + n as Id + 2 * k, 4 + n as Id + 6 * k)
+        || g.counts().map_err(storage)?
+            != (6 + n as Id + 2 * k + 2 * s, 5 + n as Id + 6 * k + 6 * s)
     {
         return Err(rejected("unreachable or unexpected graph declarations"));
     }
@@ -152,6 +154,46 @@ pub(super) fn load(
     ))
 }
 
+/// The word sources as stated: definition, typed evidence, contribution and standing.
+pub(super) fn load_sources(g: &Graph, rule: &Rule) -> Result<Vec<SourceEvidence>> {
+    let mut found = vec![];
+    for index in 0..=rule.word_contexts {
+        let id = source_id(index);
+        exact(g, id, source(index, rule)?)?;
+        let uses = g.row(id).map_err(storage)?;
+        let [_, _, standing] = uses.uses() else {
+            return Err(rejected("missing source inputs"));
+        };
+        let withheld = match standing.record.label {
+            "Withdrawn" => true,
+            "Permitted" => false,
+            _ => return Err(rejected("invalid standing")),
+        };
+        row(g, id, &links(id, SUPPLIED, withheld)?)?;
+        row(g, id + 1, &source_provenance(index)?)?;
+        let r = g.get(id + 1).map_err(storage)?.record;
+        let (Some(Value::Uint(stories)), Some(Value::Uint(checks)), Some(Value::Float(gain))) =
+            (r.get("stories"), r.get("checks"), r.get("gain_bits"))
+        else {
+            return Err(rejected("untyped source evidence"));
+        };
+        let e = SourceEvidence {
+            name: source_name(index, rule),
+            preceding_words: (index < rule.word_contexts).then_some(index),
+            stories: u32::try_from(stories).map_err(|_| rejected("source story count"))?,
+            checks,
+            gain,
+            contributes: !withheld,
+        };
+        if !gain.is_finite() || stories > rule.source_check_stories as u64 {
+            return Err(rejected("invalid source evidence"));
+        }
+        exact(g, id + 1, source_measurement(index, &e)?)?;
+        found.push(e);
+    }
+    Ok(found)
+}
+
 /// Refit the observations under the declared rule and compare every
 /// measurement. The refit is discarded and never feeds a predictor.
 pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<()> {
@@ -171,6 +213,11 @@ pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) ->
         if stated.uses().get(1).map(|u| u.record.label) != Some(role(&e)) {
             return Err(named("contribution"));
         }
+    }
+    for (index, e) in rebuilt.sources.iter().enumerate() {
+        let id = source_id(index);
+        let named = |what: &str| differs(&format!("{what} of source {}", e.name));
+        exact(g, id + 1, source_measurement(index, e)?).map_err(|_| named("evidence"))?;
     }
     Ok(())
 }
@@ -275,5 +322,45 @@ mod tests {
             );
         }
         Ok(())
+    }
+    // A source's stated measurement is reported as stated. Only the replay
+    // compares it with the observations.
+    #[test]
+    fn edited_source_evidence_opens_as_stated_and_fails_replay() -> Result<()> {
+        let run = &|| false;
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("sources");
+        let pin = Model::build(&path, &docs)?;
+        let found = Model::open(&path, &pin)?.sources().to_vec();
+        let mut edited = found[1].clone();
+        edited.gain = 7.5;
+        let commit_one = |parent: &str, e: &SourceEvidence| -> Result<String> {
+            let mut repo = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = repo.load(Verify::Now).map_err(storage)?;
+            let tip = repo.head(LEX).map_err(storage)?.ok_or("missing head")?;
+            assert_eq!(hex(tip), parent);
+            let c = commit(
+                &store,
+                &[tip],
+                &[Edit::PutNode(source_id(1) + 1, source_measurement(1, e)?)],
+            )
+            .map_err(storage)?;
+            publish(&mut repo, &c)
+        };
+        let changed = commit_one(&pin, &edited)?;
+        assert_eq!(Model::open(&path, &changed)?.sources()[1].gain, 7.5);
+        assert_eq!(
+            Model::verify(&path, &changed, run),
+            Err(rejected("replay mismatch: evidence of source history-1"))
+        );
+        let restored = commit_one(&changed, &found[1])?;
+        assert_eq!(Model::open(&path, &restored)?.sources(), &found[..]);
+        Model::verify(&path, &restored, run)
     }
 }

@@ -53,6 +53,14 @@ impl Corpus {
     pub(super) fn len(&self) -> usize {
         self.bounds.len() - 1
     }
+    /// A copy of the first stories, for measurements that must not see the rest.
+    pub(super) fn prefix(&self, stories: usize) -> Self {
+        Self {
+            text: self.text[..self.offset(stories)].to_vec(),
+            bounds: self.bounds[..=stories].to_vec(),
+            words: self.words,
+        }
+    }
     pub(super) fn text(&self) -> &[u8] {
         &self.text
     }
@@ -103,21 +111,22 @@ impl Starts {
             cache: Mutex::new(HashMap::new()),
         })
     }
-    pub(super) fn apply(&self, text: &[u8], key: &[u8], d: &mut Distribution, rule: &Rule) {
+    /// Blend the bytes that followed this key at earlier word starts. False when none did.
+    pub(super) fn apply(&self, text: &[u8], key: &[u8], d: &mut Distribution, rule: &Rule) -> bool {
         if key.len() > rule.word_lookup_bytes {
-            return;
+            return false;
         }
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = cache.get(key) {
             c.blend(d, rule.smoothing);
-            return;
+            return true;
         }
         let prefix = |i: u32| &text[i as usize..text.len().min(i as usize + key.len())];
         let lo = self.starts.partition_point(|&i| prefix(i) < key);
         let slice = &self.starts[lo..];
         let n = slice.partition_point(|&i| prefix(i) == key);
         if n == 0 {
-            return;
+            return false;
         }
         let mut counts = Counts::default();
         for &i in &slice[..n] {
@@ -127,6 +136,7 @@ impl Starts {
         if n >= CACHE_FROM && cache.len() < CACHE_KEYS {
             cache.insert(key.to_vec(), counts);
         }
+        true
     }
 }
 
@@ -367,6 +377,8 @@ impl Build<'_> {
 pub(super) struct Fit {
     pub(super) span: Span,
     pub(super) keys: Vec<Vec<u8>>,
+    /// The word and prompt sources, in blending order.
+    pub(super) sources: Vec<SourceEvidence>,
 }
 pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit> {
     rule.check(corpus.len())?;
@@ -399,6 +411,7 @@ pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit>
     }
     check(cancel)?;
     drop(builder.prior);
+    let sources = probability::measure_sources(corpus, rule, &base, cancel)?;
     for (i, &b) in text[split..].iter().enumerate() {
         if i.is_multiple_of(65536) {
             check(cancel)?;
@@ -421,6 +434,7 @@ pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit>
     }
     Ok(Fit {
         keys,
+        sources,
         span: Span {
             base,
             marginal: uni,

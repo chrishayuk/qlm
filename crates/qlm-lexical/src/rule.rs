@@ -26,6 +26,8 @@ pub struct Rule {
     /// The partial word plus preceding whole words used as historical addresses.
     pub word_contexts: usize,
     pub word_lookup_bytes: usize,
+    /// Most held-out stories, taken in order from the fit boundary, that measure a word source.
+    pub source_check_stories: usize,
 }
 impl Rule {
     pub fn standard(stories: usize) -> Self {
@@ -42,6 +44,7 @@ impl Rule {
             span_weight: 0.5,
             word_contexts: 4,
             word_lookup_bytes: MAX_WORD_LOOKUP_BYTES,
+            source_check_stories: 128,
         }
     }
     /// The same rule after growth. The boundary never moves backwards.
@@ -65,6 +68,7 @@ impl Rule {
             || !unit(self.span_weight)
             || self.word_contexts > 16
             || !(1..=MAX_WORD_LOOKUP_BYTES).contains(&self.word_lookup_bytes)
+            || self.source_check_stories > super::MAX_STORIES
         {
             return Err(Error::Rejected("invalid predictor rule".into()));
         }

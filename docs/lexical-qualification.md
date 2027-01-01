@@ -2,7 +2,9 @@
 
 **Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
 
-**Current definition `lexical-native-v3`.** The screen now compares a key with the shorter suffixes that passed, the predictor node declares every supplied parameter, and opening a revision takes its stored evidence as stated while `verify` replays it. The control records, public fixture, statistical study and synthetic ladder below were rerun under v3 and say so. The natural-corpus tables were measured at `5d0161a4` and have not been rerun. The [v3 study](../crates/qlm-lexical/STATISTICS.md#deployed-comparator-lexical-native-v3) found the change of comparator does not reduce false admissions.
+**Current definition `lexical-native-v4`.** It adds the word and prompt sources to the graph and leaves every prediction as it was under v3. The control records, public fixture and synthetic ladder were regenerated under v4 and differ from v3 only in their pins. Statements below about v3 measurements hold for v4.
+
+**Introduced with `lexical-native-v3`.** The screen compares a key with the shorter suffixes that passed, the predictor node declares every supplied parameter, and opening a revision takes its stored evidence as stated while `verify` replays it. The control records, public fixture, statistical study and synthetic ladder below were rerun under v3 and say so. The natural-corpus tables were measured at `5d0161a4` and have not been rerun. The [v3 study](../crates/qlm-lexical/STATISTICS.md#deployed-comparator-lexical-native-v3) found the change of comparator does not reduce false admissions.
 
 **Experimental only.** The graph replay checks pass locally on Apple silicon. The current rule admits spans on every independent-letter corpus tested. Retention alone cannot establish that the learner discovered a useful dependency.
 
@@ -58,6 +60,20 @@ The [v3 record](../crates/qlm-lexical/evidence/v3/charge.jsonl) repeats the foll
 * **Candidate charge as the fitted rule.** The threshold was one bit plus log2 of the recorded keys, about 19 bits, and each key was compared with the shorter suffixes that passed that threshold. It lost to the one-bit screen on **400 of 400** stories, costing 26,484 bits. Against words and prompt alone it won 188 and lost 212, a net gain of 245 bits in 304,999 bytes, which is no measurable help.
 
 The charge is the only rule measured here that made no false admission in the synthetic worlds. On ordinary text it removes almost all of the benefit of spans. The two goals pull apart: a key that passes one bit is useful to the predictor on average, and is not thereby shown to be real structure. The standard rule therefore stays at one bit, and "passes the screen" keeps its narrow meaning. Reproduce with `cargo run --release --locked -p qlm-lexical --example charge -- "$TRAIN" NEW_DIRECTORY`.
+
+### v4: what each word source is worth
+
+The [v4 record](../crates/qlm-lexical/evidence/v4/sources.jsonl) uses the same four fits and 400 held-out stories. For each source it gives the stated evidence (bits saved over the earlier sources in the word estimate alone, on 128 check stories) and the cost of the joint prediction with that one source withdrawn. With every source permitted the pooled score is 1.3861 bits per byte.
+
+| Source | Stated gain, four fits | Bits per byte when withdrawn | Stories worse / better | Bits lost |
+| --- | ---: | ---: | ---: | ---: |
+| `history-0` | 234,910 to 315,899 | 1.5435 | 400 / 0 | 48,011 |
+| `history-1` | 43,133 to 62,937 | 1.4437 | 399 / 1 | 17,562 |
+| `history-2` | 4,901 to 8,409 | 1.4015 | 388 / 12 | 4,701 |
+| `history-3` | -516 to -148 | 1.3913 | 319 / 81 | 1,586 |
+| `prompt` | 5,522 to 11,727 | 1.4494 | 372 / 28 | 19,290 |
+
+Every source helps the joint prediction. `history-3` has a negative stated gain in all four fits and still costs 1,586 bits when withdrawn, with 319 of 400 stories worse. The word estimate alone is therefore the wrong place to decide whether a source votes, and v4 does not use it to decide. On the two small repeated fixtures the `prompt` source has a negative stated gain (−1.0 and −18.1 bits); its effect on the joint prediction there was not measured. Reproduce with `cargo run --release --locked -p qlm-lexical --example sources -- "$TRAIN" NEW_DIRECTORY`.
 
 ### Earlier measurements
 
