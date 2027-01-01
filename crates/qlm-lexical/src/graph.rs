@@ -378,21 +378,25 @@ fn snapshot(g: &Graph, cancel: Cancel) -> Result<Snapshot> {
 fn pinned<T>(
     path: &Path,
     pin: &str,
+    verify: Verify,
     cancel: Cancel,
     read: impl FnOnce(&Graph) -> Result<T>,
 ) -> Result<T> {
     check(cancel)?;
     let (repo, _) = repository(path)?;
-    let store = repo.load(Verify::Now).map_err(storage)?;
+    let store = repo.load(verify).map_err(storage)?;
     let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
     check(cancel)?;
     read(&g)
 }
 pub(super) fn open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapshot> {
-    pinned(path, pin, cancel, |g| snapshot(g, cancel))
+    // Core reads and checks each object as the open reaches it, and the span
+    // visit keeps none of them. Peak memory is then the predictor's own.
+    pinned(path, pin, Verify::OnRead, cancel, |g| snapshot(g, cancel))
 }
 pub(super) fn verify(path: &Path, pin: &str, cancel: Cancel) -> Result<()> {
-    pinned(path, pin, cancel, |g| {
+    // The replay checks the whole repository first, history and indexes included.
+    pinned(path, pin, Verify::Now, cancel, |g| {
         let found = snapshot(g, cancel)?;
         projection::replay(g, &found.corpus, &found.rule, cancel)
     })

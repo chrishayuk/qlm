@@ -877,3 +877,48 @@ fn each_word_source_is_named_withdrawn_and_restored_independently() -> Result<()
     Model::verify(&path, &grown, &|| false)?;
     Ok(())
 }
+#[test]
+fn a_damaged_file_never_opens_to_another_answer() -> Result<()> {
+    let temp = Scratch::new();
+    let path = temp.path();
+    let pin = Model::build(&path, &fixture())?;
+    let answers = |m: &Model| -> Result<Vec<u64>> {
+        let mut out = vec![];
+        for prefix in [&b""[..], b"un", b"the ", b"happ"] {
+            out.extend(m.predict(prefix)?.map(f64::to_bits));
+        }
+        Ok(out)
+    };
+    let expected = answers(&Model::open(&path, &pin)?)?;
+    // The database and any pack beside it.
+    let files: Vec<_> = fs::read_dir(&temp.0)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    let (mut refused, mut opened, mut unverified) = (0, 0, 0);
+    for file in &files {
+        let bytes = fs::read(file).unwrap();
+        let step = (bytes.len() / 192).max(1);
+        for at in (0..bytes.len()).step_by(step) {
+            let mut bad = bytes.clone();
+            bad[at] ^= 0x10;
+            fs::write(file, &bad).unwrap();
+            // Open reads on demand. It refuses damage that it reaches, and what
+            // it does not reach cannot change what it answers.
+            match Model::open(&path, &pin) {
+                Ok(m) => {
+                    assert_eq!(answers(&m)?, expected, "byte {at}");
+                    opened += 1;
+                }
+                Err(_) => refused += 1,
+            }
+            unverified += usize::from(Model::verify(&path, &pin, &|| false).is_err());
+            fs::write(file, &bytes).unwrap();
+        }
+    }
+    assert!(refused > 0 && unverified >= refused);
+    Model::verify(&path, &pin, &|| false)?;
+    assert_eq!(answers(&Model::open(&path, &pin)?)?, expected);
+    eprintln!("damage: {refused} refused at open, {opened} opened with the same answers, {unverified} refused by verify");
+    Ok(())
+}
