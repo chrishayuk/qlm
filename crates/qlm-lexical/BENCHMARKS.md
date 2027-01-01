@@ -1,6 +1,6 @@
 # Qualifying qlm-lexical independently
 
-The v3 tables below were recorded for `lexical-native-v3`. The tables marked earlier describe the packed implementation and are kept as its record. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the v2 storage costs.
+The ladder table below was recorded for `lexical-native-v4`. Its predictions and counts equal v3; the other v3 records stand. The tables marked earlier describe the packed implementation and are kept as its record. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the v2 storage costs.
 
 Run from the workspace root. Cargo needs the locked public Rust dependencies. The default suite uses only the [public fixtures](fixtures/README.md) and deterministic generators.
 
@@ -38,14 +38,14 @@ Supply a new directory. [The harness](scripts/scale.sh) records OS, CPU, RAM, co
 
 [The generator](examples/scale/panel.rs) starts from seed `0x45464131`. Training prefixes are nested, use a small repeated vocabulary and end in numbers. The same 64 shifted stories at each size include six endings absent from training. The last ASCII-space boundary defines the prompt for a single prediction. Coverage tests exact spelling anywhere in the shortlist. Top one uses the highest original lexical probability with ascending spelling for ties. Neither decision uses the ending as input. Total story bits include all bytes, separators and one stop. Divide their sum by the sum of original UTF-8 byte lengths.
 
-Synthetic replay fails on any change to corpus or model pins, inventory, identity counts, per-story bits, baseline bits per byte, charged counts, offer totals or individual coverage and hit indicators. The [v3 ladder receipt](evidence/v3/ladder.json) was recorded on Apple M3 Max, 16 cores, 128 GiB, Darwin arm64, Rust 1.98.0, from the v3 working tree on `62d7ba49`. Times are single observations on a quiet machine.
+Synthetic replay fails on any change to corpus or model pins, inventory, identity counts, per-story bits, baseline bits per byte, charged counts, offer totals or individual coverage and hit indicators. The [v4 ladder receipt](evidence/v4/ladder.json) was recorded on Apple M3 Max, 16 cores, 128 GiB, Darwin arm64, Rust 1.98.0, from the v4 working tree on `d91c5604`. A fit now also measures the five word sources. Every field the replay compares, other than the pin, equals the [v3 receipt](evidence/v3/ladder.json). Times are single observations on a quiet machine.
 
 | Stories | Fit ms | Reopen ms | Fit / open / evaluation peak bytes | Stored bytes | Candidates / kept | Proposal p50 / p95 µs |
 |---:|---:|---:|---:|---:|---:|---:|
-| 100 | 126.67 | 46.50 | 21741568 / 12419072 / 12894208 | 3411968 | 4256 / 210 | 286 / 347 |
-| 1,000 | 189.26 | 98.20 | 34570240 / 17498112 / 18661376 | 6918144 | 8475 / 397 | 298 / 379 |
-| 10,000 | 656.48 | 354.55 | 63930368 / 26460160 / 27459584 | 12099584 | 13152 / 405 | 343 / 388 |
-| 100,000 | 5289.89 | 1397.52 | 169541632 / 65716224 / 87195648 | 27088480 | 13152 / 409 | 289 / 438 |
+| 100 | 108.52 | 38.07 | 21872640 / 12320768 / 12681216 | 3416064 | 4256 / 210 | 250 / 279 |
+| 1,000 | 194.18 | 77.94 | 34193408 / 17498112 / 18382848 | 6922240 | 8475 / 397 | 253 / 279 |
+| 10,000 | 461.80 | 162.57 | 63799296 / 24690688 / 26853376 | 12103680 | 13152 / 405 | 260 / 339 |
+| 100,000 | 3388.94 | 728.46 | 170672128 / 63553536 / 90488832 | 27092112 | 13152 / 409 | 264 / 931 |
 
 | Stories | Uniform | Marginal | Byte four-gram | Spans disabled | All spans | Shuffled flags | Full |
 |---:|---:|---:|---:|---:|---:|---:|---:|

@@ -17,6 +17,15 @@ pub(super) fn changes(
         }
     }
     edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
+    // A source's definition, comparator and standing are stable. Its
+    // measurement comes from the refit.
+    for (index, e) in fit.sources.iter().enumerate() {
+        let id = source_id(index);
+        let proof = source_measurement(index, e)?;
+        if Body::from(g.get(id + 1).map_err(storage)?.record) != proof {
+            edits.push(Edit::PutNode(id + 1, proof));
+        }
+    }
     let start = g.row(FACTS).map_err(storage)?.uses().len();
     if corpus.len() <= start {
         return Err(Error::Request("expected additional stories"));

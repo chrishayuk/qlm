@@ -187,7 +187,7 @@ fn check_reference(row: &Value) -> Fallible<()> {
     if row["fit"]["panel"] != "synthetic-v1" {
         return Ok(());
     }
-    let reference: Value = serde_json::from_str(include_str!("../../evidence/v3/ladder.json"))?;
+    let reference: Value = serde_json::from_str(include_str!("../../evidence/v4/ladder.json"))?;
     let expected = reference["profiles"]
         .as_array()
         .unwrap()
