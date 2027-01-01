@@ -2,7 +2,9 @@
 
 **Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
 
-**Current definition `lexical-native-v4`.** It adds the word and prompt sources to the graph and leaves every prediction as it was under v3. The control records, public fixture and synthetic ladder were regenerated under v4 and differ from v3 only in their pins. Statements below about v3 measurements hold for v4.
+**Current definition `lexical-native-v5`.** It states each span by its first byte and a link to its parent, identifies spans by the inventory slot they were admitted at and derives contribution from the stated evidence under the stated rule. Predictions, counts and proposals equal v4. The synthetic ladder was regenerated under v5 and differs from v4 only in its pins and storage. Statements below about v4 hold for v5.
+
+**Introduced with `lexical-native-v4`.** It adds the word and prompt sources to the graph and leaves every prediction as it was under v3. The control records, public fixture and synthetic ladder were regenerated under v4 and differ from v3 only in their pins. Statements below about v3 measurements hold for v4.
 
 **Introduced with `lexical-native-v3`.** The screen compares a key with the shorter suffixes that passed, the predictor node declares every supplied parameter, and opening a revision takes its stored evidence as stated while `verify` replays it. The control records, public fixture, statistical study and synthetic ladder below were rerun under v3 and say so. The natural-corpus tables were measured at `5d0161a4` and have not been rerun. The [v3 study](../crates/qlm-lexical/STATISTICS.md#deployed-comparator-lexical-native-v3) found the change of comparator does not reduce false admissions.
 
@@ -167,7 +169,7 @@ python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
 
-The [public combination fixture](../scripts/qualify/lexical/public.json) was refitted under v3. The full arm and the shuffled arm differ from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.77587 (0.82377 under v2) versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. It passes 144 of 9,442 recorded keys, against 136 under v2. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
+The [public combination fixture](../scripts/qualify/lexical/public.json) was refitted under v3. Under v5 only its pin changed, and it was regenerated. The full arm and the shuffled arm differ from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.77587 (0.82377 under v2) versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. It passes 144 of 9,442 recorded keys, against 136 under v2. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
 
 ## External inputs and limits
 

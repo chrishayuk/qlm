@@ -216,7 +216,8 @@ impl Model {
         Self::set_spans_with(path, pin, &[(key, enabled)], &|| false)
     }
     /// One atomic commit against the live head. A key may occur once, and
-    /// every request must change standing. Only touched declarations are read.
+    /// every request must change standing. A key's span is found by following
+    /// its parent links backwards, one span per byte; no other span is read.
     pub fn set_spans_with(
         path: &Path,
         pin: &str,
