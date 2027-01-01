@@ -217,12 +217,16 @@ fn identity(id: Id, key: &[u8]) -> Result<Body> {
     // Keys can be fragments of a Unicode scalar. These are literal bytes only.
     node(id, "Span", &[("key", Value::Bytes(key))])
 }
-fn provenance(id: Id, key: &[u8]) -> Result<Vec<EdgeDecl>> {
-    let parent = if key.len() == 1 {
+// The evidence that a key was compared with: its next shorter suffix, or the marginal.
+fn comparator(key: &[u8]) -> Id {
+    if key.len() == 1 {
         BASE
     } else {
         address(&key[1..]) + 1
-    };
+    }
+}
+fn provenance(id: Id, key: &[u8]) -> Result<Vec<EdgeDecl>> {
+    let parent = comparator(key);
     Ok(vec![
         dependency(id + 1, 0, FACTS, "MeasuredOn")?,
         dependency(id + 1, 1, parent, "ComparedWith")?,
