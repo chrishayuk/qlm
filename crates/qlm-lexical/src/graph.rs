@@ -5,7 +5,10 @@ use super::{
 };
 use compact::{Corpus, Fit};
 use knotrail::{
-    ordered2::{commit, Body, Durability, EdgeDecl, Edit, Graph, Repository, Store, Value, Verify},
+    ordered2::{
+        commit, Body, Durability, EdgeDecl, Edit, Graph, Outgoing, Record, Repository, Store,
+        Value, Verify, Visited,
+    },
     Id,
 };
 use std::{collections::BTreeSet, path::Path};
@@ -20,6 +23,8 @@ const BASE: Id = 5;
 const SOURCES: Id = 6;
 // Two adjacent IDs per word source: its definition, then its evidence.
 const SOURCE: Id = 100;
+// Every span identity has this bit set. No other identity reaches it.
+const SPANS: Id = 1 << 60;
 mod bulk;
 mod projection;
 mod publication;
@@ -43,7 +48,7 @@ fn address(key: &[u8]) -> Id {
     let prefix = u64::from_be_bytes([
         pin[0], pin[1], pin[2], pin[3], pin[4], pin[5], pin[6], pin[7],
     ]);
-    (1 << 60) | ((prefix >> 5) << 1)
+    SPANS | ((prefix >> 5) << 1)
 }
 fn node(id: Id, label: &str, properties: &[(&str, Value)]) -> Result<Body> {
     Body::new(label, id, properties).map_err(storage)
