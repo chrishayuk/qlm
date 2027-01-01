@@ -31,8 +31,8 @@ private enum Lesson: String, CaseIterable {
         switch self {
         case .words: "Replace é with e in just one copy of Café, then run again. Compare the lengths and spelling IDs."
         case .spans: "Try 1 story, then 100. With one story there are too few examples for spans to contribute."
-        case .next: "Change “little” to “happy” and run again. Which endings still appear?"
-        case .invent: "Compare your invented word with “happy”, a word in the lesson. Copying a word alone cannot show that QLM knows what it means."
+        case .next: "Switch off one source of evidence at a time. Which one was holding “girl” back? Then change “little” to “happy” and run again."
+        case .invent: "Try “happy”, then “girl”. Both are in the lesson. What does QLM write each time? Copying a word alone cannot show that QLM knows what it means."
         }
     }
 }
@@ -47,6 +47,7 @@ struct TokenizationView: View {
     @State private var report: TokenizationReport?
     @State private var initial = true
     @State private var contributingOnly = false
+    @State private var trial: SourceTrial?
 
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
@@ -63,7 +64,7 @@ struct TokenizationView: View {
                 switch lesson {
                 case .words: words(r)
                 case .spans: spans(r)
-                case .next: proposals(r.proposals)
+                case .next: proposals(r.proposals); sources(r)
                 case .invent: invention(r.invention)
                 }
                 Label(lesson.tip,systemImage:"lightbulb").foregroundStyle(.secondary)
@@ -119,6 +120,7 @@ struct TokenizationView: View {
     private var probe: String { lesson == .invent ? word : text }
     private func runDemo() {
         report = nil
+        trial = nil
         lab.perform("Learning from the example stories…") {
             report = try await lab.cli.tokenize(text:probe,word:word,stories:stories,key:key)
             return "Example complete. Try editing the text or choosing another lesson."
@@ -186,6 +188,7 @@ struct TokenizationView: View {
         }
         if r.spans.contains(where:{ $0.form.utf8.elementsEqual(key.utf8) }) {
             authority(r.intervention)
+            if let a = r.audit, !a.witnesses.isEmpty { checks(r.intervention.key, a) }
         }
     }
 
@@ -205,6 +208,83 @@ struct TokenizationView: View {
             Label("Restoring the piece brought back all 257 probabilities for this prompt.",systemImage:"checkmark.circle")
                 .foregroundStyle(.teal)
         } else { Text("This piece has no contribution to withdraw from the joint predictor.") }
+    }
+
+    @ViewBuilder private func checks(_ key: String, _ a: TokenizationReport.Audit) -> some View {
+        DisclosureGroup("See the \(a.witnesses.count) checks behind \(String(reflecting:key))") {
+            VStack(alignment:.leading,spacing:6) {
+                Text("Each row is one later place where this piece was followed by a byte. The left number is the chance QLM gave that byte from the shorter pieces that passed. The right number adds this piece. These are the pieces alone, before whole words are blended in.")
+                    .fixedSize(horizontal:false,vertical:true)
+                ForEach(Array(a.witnesses.enumerated()),id:\.offset) { _, w in
+                    HStack {
+                        Text(w.context).bold().frame(width:150,alignment:.leading).lineLimit(1).help(w.context)
+                        Text("story \(w.occurrence.story+1)").foregroundStyle(.secondary).frame(width:80,alignment:.leading)
+                        Text("next \(symbol(w.next))").frame(width:130,alignment:.leading)
+                        Text("\(100*w.prior, specifier:"%.1f")% → \(100*w.candidate, specifier:"%.1f")%").monospacedDigit()
+                        Spacer()
+                        Text(w.candidate > w.prior ? "Better" : w.candidate < w.prior ? "Worse" : "Same")
+                            .foregroundStyle(w.candidate > w.prior ? Color.teal : Color.orange)
+                    }
+                }
+                if let m = a.matched {
+                    Text("\(m.improved) better, \(m.degraded) worse. Net gain \(m.net, specifier:"%+.3f") bits. The ten lines repeat, so a check can appear twice.")
+                        .foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(.top,6)
+        }
+    }
+
+    private func plain(_ s: TokenizationReport.WordSource) -> String {
+        switch s.preceding_words {
+        case .some(0): "The word so far"
+        case .some(1): "One word back"
+        case .some(let n): "\(n) words back"
+        case .none: "Your own prompt"
+        }
+    }
+    @ViewBuilder private func sources(_ r: TokenizationReport) -> some View {
+        Text("Where does the word evidence come from?").font(.headline)
+        Text("QLM looks up earlier places that match the word so far and up to three words before it, and also looks inside your own prompt. Each source is a record in the graph. Switch one off to work out the prediction again without it. The source is restored afterwards.")
+            .fixedSize(horizontal:false,vertical:true)
+        ForEach(r.sources,id:\.name) { s in
+            HStack {
+                Text(plain(s)).bold().frame(width:150,alignment:.leading)
+                Text(s.name).monospaced().foregroundStyle(.secondary).frame(width:90,alignment:.leading)
+                Text("\(s.checks) checks").frame(width:100,alignment:.trailing)
+                Text("\(s.gain, specifier:"%+.1f") bits").monospacedDigit().frame(width:120,alignment:.trailing)
+                Spacer()
+                Button(trial?.name == s.name ? "Switched off below" : "Switch off") { withdraw(s.name) }
+                    .disabled(lab.busy || !s.contributes || r.text.isEmpty)
+            }
+        }
+        Text("Bits are the stated saving in the word estimate alone, over the checks in the later stories. A negative number means the source cost bits there.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        if let t = trial, t.text.utf8.elementsEqual(r.text.utf8), t.stories == r.stories,
+           let source = r.sources.first(where:{ $0.name == t.name }) {
+            Text("Without “\(plain(source).lowercased())”").font(.headline)
+            let forms = Array(Set(t.original.proposals.map(\.form)).union(t.withdrawn.proposals.map(\.form))).sorted {
+                chance($0,t.original) > chance($1,t.original)
+            }
+            ForEach(forms,id:\.self) { form in
+                HStack {
+                    Text(form).bold().frame(width:155,alignment:.leading).lineLimit(1).help(form)
+                    Text("\(100*chance(form,t.original), specifier:"%.3f")% → \(100*chance(form,t.withdrawn), specifier:"%.3f")%").monospacedDigit()
+                }
+            }
+            Text("Reading the prompt cost \(t.original.score.bits, specifier:"%.2f") bits with every source on and \(t.withdrawn.score.bits, specifier:"%.2f") without this one.")
+            Label("Restoring the source brought back every number for this prompt.",systemImage:"checkmark.circle")
+                .foregroundStyle(.teal)
+        }
+    }
+    private func chance(_ form: String, _ r: SourceTrial.Reading) -> Double {
+        r.proposals.first(where:{ $0.form == form })?.probability ?? 0
+    }
+    private func withdraw(_ name: String) {
+        let prompt = text, count = stories
+        lab.perform("Reading the prompt without one word source…") {
+            trial = try await lab.cli.withoutSource(name, text:prompt, stories:count)
+            return "Source withdrawn, measured and restored."
+        }
     }
 
     @ViewBuilder private func proposals(_ ps:[TokenizationReport.Invention.Proposal]) -> some View {
@@ -250,6 +330,7 @@ struct TokenizationView: View {
                 Text(hex(r.bytes[...])).font(.caption.monospaced())
                 Text("Scoring the input, including one story stop, costs \(r.score.bits, specifier:"%.2f") bits. More surprising text costs more bits to describe.")
                 Text("The ten training lines repeat in order. The check portion can contain exact copies. This shows how the mechanism works, without testing fresh stories.")
+                Text(r.evidence == "replayed" ? "The stored evidence was checked against a refit of the stories." : "The evidence shown is as the graph states it. The command line tool’s verify command refits the stories and checks it.")
                 Text("Graph revision  " + r.pin).font(.caption.monospaced())
             }.frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled).padding(.top,6)
         }

@@ -15,6 +15,15 @@ import Foundation
         let overlap = try await client.tokenize(text:"unhappiness", word:"🐦", stories:100, key:"un")
         precondition(overlap.spans.contains { $0.form=="un" && $0.evidence.contributes })
         precondition(overlap.spans.contains { $0.form=="unhappiness" && !$0.evidence.contributes })
+        let checks = overlap.audit?.witnesses ?? []
+        precondition(checks.count == 10 && checks.filter { $0.candidate < $0.prior }.map(\.context) == ["found","found"])
+        precondition(overlap.audit?.matched?.improved == 8 && overlap.evidence == "stated")
+        precondition(overlap.sources.map(\.name) == ["history-0","history-1","history-2","history-3","prompt"])
+        let trial = try await client.withoutSource("history-3", text:"In the garden the little", stories:100)
+        let girl = { (r:SourceTrial.Reading) in r.proposals.first { $0.form == "girl" }?.probability ?? 0 }
+        precondition(girl(trial.original) > 0.76 && girl(trial.withdrawn) < 0.64 && trial.original.pin != trial.withdrawn.pin)
+        let unknown = try? await client.withoutSource("history-9", text:"In the garden the little", stories:100)
+        precondition(unknown == nil)
         print("qlm-lexical tokenization PASS",lexical.pin)
         let a = try await client.fit(data.appendingPathComponent("lesson.txt"))
         let b = try await client.fit(data.appendingPathComponent("append.txt"),parent:a)
