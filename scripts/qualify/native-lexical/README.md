@@ -68,7 +68,7 @@ The [public Rust API](../../../docs/api.md) supports atomic batches. Append
 refits the extended sequence and preserves standing by key. The existing
 suffix search can still use observations regardless of current prediction
 permission. There is no separate scientific qualification or discovery grant
-in this consumer. Core 0.10.3 stores and addresses the knowledge. Learn 0.1.1
+in this consumer. Core 0.11.0 stores and addresses the knowledge. Learn 0.1.2
 supplies pinned replay and paired scoring. QLM still owns the language rule,
 screen and interpretation of authority. A broader Learn role is a design goal.
 
