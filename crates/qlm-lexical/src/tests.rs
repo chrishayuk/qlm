@@ -752,3 +752,38 @@ fn standing_edits_match_a_second_repository_and_reject_stale_requests() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn a_supplied_rule_is_stored_and_drives_the_fit() -> Result<()> {
+    let t = Scratch::new();
+    let docs = fixture();
+    let standard = Rule::standard(docs.len());
+    let pin = Model::build(&t.path(), &docs)?;
+    let m = Model::open(&t.path(), &pin)?;
+    assert_eq!(m.rule(), &standard);
+    let (recorded, passing) = m.inventory();
+    let mut strict = standard;
+    strict.gain_above_bits += (recorded as f64).log2();
+    let other = t.0.join("strict.db");
+    let strict_pin = Model::build_ruled(&other, &docs, &strict, &|| false)?;
+    let s = Model::open(&other, &strict_pin)?;
+    assert_eq!(s.rule(), &strict);
+    assert_eq!(s.inventory().0, recorded);
+    assert!(s.inventory().1 < passing);
+    Model::verify(&other, &strict_pin, &|| false)?;
+    let mut moved = standard;
+    moved.fit_stories -= 1;
+    let third = t.0.join("third.db");
+    assert_eq!(
+        Model::build_ruled(&third, &docs, &moved, &|| false),
+        Err(Error::Request("fit boundary does not follow the rule"))
+    );
+    let mut invalid = standard;
+    invalid.smoothing = 0.;
+    assert!(matches!(
+        Model::build_ruled(&third, &docs, &invalid, &|| false),
+        Err(Error::Rejected(_))
+    ));
+    assert!(!third.exists());
+    Ok(())
+}

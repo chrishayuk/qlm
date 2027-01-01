@@ -41,7 +41,25 @@ Many candidates compete on a small check set. The four-occurrence minimum, two-c
 
 ## Which part of the predictor helps?
 
-The short answer is that historical byte spans help. We have little evidence that the one-bit filter chooses a better set of them than using every recorded span on ordinary text.
+The short answer is that historical byte spans help. Under v3 the one-bit filter scores slightly better than using every recorded span on ordinary text. A filter strict enough to stop chance admissions gives up nearly all of that help.
+
+### v3: the one-bit screen, every recorded span and a fitted candidate charge
+
+The [v3 record](../crates/qlm-lexical/evidence/v3/charge.jsonl) repeats the follow-up below on the same four groups of stories: four independent 1,000-story fits, each scored on its next 100 distinct stories, 304,999 bytes in all. These are development measurements on stories used in earlier research.
+
+| Training offset | One-bit screen | Every recorded span | Words and prompt only | Candidate charge, fitted | Keys passing: one bit / charge |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 20,000 | **1.29422** | 1.29550 | 1.35416 | 1.37995 | 19,996 / 2,673 of 305,339 |
+| 40,000 | **1.45610** | 1.46165 | 1.57481 | 1.54263 | 17,834 / 2,516 of 266,229 |
+| 60,000 | **1.40850** | 1.41336 | 1.49920 | 1.49871 | 18,515 / 2,524 of 286,439 |
+| 80,000 | **1.37205** | 1.37714 | 1.44851 | 1.45649 | 17,441 / 2,452 of 251,913 |
+
+* **One-bit screen against every recorded span.** The screen won 235 stories and lost 165, saving 1,303 bits overall, and had the lower bits per byte in all four fits. Under v2 the same contrast was 202 to 198 with 197 bits lost. The only change between them is the comparator: a key is now measured against the shorter suffixes that passed.
+* **Candidate charge as the fitted rule.** The threshold was one bit plus log2 of the recorded keys, about 19 bits, and each key was compared with the shorter suffixes that passed that threshold. It lost to the one-bit screen on **400 of 400** stories, costing 26,484 bits. Against words and prompt alone it won 188 and lost 212, a net gain of 245 bits in 304,999 bytes, which is no measurable help.
+
+The charge is the only rule measured here that made no false admission in the synthetic worlds. On ordinary text it removes almost all of the benefit of spans. The two goals pull apart: a key that passes one bit is useful to the predictor on average, and is not thereby shown to be real structure. The standard rule therefore stays at one bit, and "passes the screen" keeps its narrow meaning. Reproduce with `cargo run --release --locked -p qlm-lexical --example charge -- "$TRAIN" NEW_DIRECTORY`.
+
+### Earlier measurements
 
 All arms start from the same pinned graph within a fit. Every score includes whitespace and one story stop per original string. Lower bits per UTF-8 byte is better. The [first panel](../scripts/qualify/lexical/ladder.json) contains 100 rehearsal stories. The [replication](../scripts/qualify/lexical/replication.jsonl) pools 304,999 bytes from **four independently fitted models**, each trained on 1,000 stories and tested on another 100. The [protocol](../scripts/qualify/lexical/replication.md) was fixed before the follow-up run. Origins are distinct after collapsing whitespace and lowercasing within this study. All came from an existing training archive. These are development measurements, with no claim of a blind external result.
 

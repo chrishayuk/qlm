@@ -134,10 +134,29 @@ impl Model {
         if path.exists() {
             return Err(Error::Request("destination exists"));
         }
+        Self::build_ruled(path, stories, &Rule::standard(stories.len()), cancel)
+    }
+    /// Fit a supplied rule. The rule is written to the graph and every later
+    /// computation on the revision reads it from there.
+    pub fn build_ruled(
+        path: &Path,
+        stories: &[String],
+        rule: &Rule,
+        cancel: Cancel,
+    ) -> Result<String> {
+        if path.exists() {
+            return Err(Error::Request("destination exists"));
+        }
         let corpus = compact::Corpus::new(stories, cancel)?;
-        let rule = Rule::standard(corpus.len());
-        let fit = compact::build(&corpus, &rule, cancel)?;
-        graph::create(path, &corpus, &fit, &rule, cancel)
+        // A first fit measures at the boundary its own proportion gives.
+        if rule.fit_denominator == 0
+            || rule.fit_stories as u128
+                != corpus.len() as u128 * rule.fit_numerator as u128 / rule.fit_denominator as u128
+        {
+            return Err(Error::Request("fit boundary does not follow the rule"));
+        }
+        let fit = compact::build(&corpus, rule, cancel)?;
+        graph::create(path, &corpus, &fit, rule, cancel)
     }
     pub fn open(path: &Path, pin: &str) -> Result<Self> {
         Self::open_with(path, pin, &|| false)

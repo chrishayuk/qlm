@@ -73,4 +73,19 @@ The [v3 results](evidence/v3/statistics.json) rerun worlds 10000–10063 with th
 
 Every null world still admits spans. Order two is worse. A likely reason, not tested here, is that once a failed shorter suffix no longer moves the comparison, more of its extensions clear one bit against the older estimate. Sensitivity is unchanged. The single-key follow-up on future stories cost 24.91, 11.97 and 54.96 aggregate bits on the uniform, harmonic and permutation fits, and saved 1314.57, 4031.31 and 656.71 on order two, common and rare. Under the v3 measurements the count charge made no false admission in any family and recovered 165 of 512 rare keys. The calibrated maximum made false admissions in 0 uniform, 1 harmonic, 3 permutation, 5 order-two, 2 common and 0 rare worlds and recovered 358 rare keys.
 
-What the change buys is consistency: a recorded gain now refers to the estimate the predictor uses, and the [naive enumeration test](src/tests.rs) states that definition independently. It is not a fix for selectivity. Thousands of candidates still meet a fixed one-bit threshold on twenty check stories. A threshold that accounts for the number of candidates remains the open decision, and no threshold was promoted here.
+What the change buys is consistency: a recorded gain now refers to the estimate the predictor uses, and the [naive enumeration test](src/tests.rs) states that definition independently. It is not a fix for selectivity. Thousands of candidates still meet a fixed one-bit threshold on twenty check stories. A threshold that accounts for the number of candidates was then fitted on ordinary stories and not promoted.
+
+### Candidate charge on held-out stories
+
+The count charge was the owner's chosen candidate for a replacement rule, subject to its cost on held-out text. The [measurement](evidence/v3/charge.jsonl) fits it as the rule, with each key compared against the shorter suffixes that passed the charged threshold, on four independent 1,000-story fits scored on 100 further stories each.
+
+| | One-bit screen | Candidate charge |
+|---|---:|---:|
+| False admissions, 64 worlds in each of six families | every world | none |
+| Rare planted keys recovered | 463 of 512 | 165 of 512 |
+| Keys passing on ordinary stories, four fits | 17,441 to 19,996 | 2,452 to 2,673 |
+| Held-out bits per byte, pooled over 304,999 bytes | 1.3861 | 1.4730 |
+| Stories won against the other rule | 400 | 0 |
+| Stories won against words and prompt alone | not scored | 188 of 400 |
+
+The charge removes chance admissions and with them nearly all of the predictive value of spans. It is not adopted. The one-bit screen stays the standard rule because it predicts better, not because its admissions are real: on ordinary stories it also beat using every recorded span on 235 of 400 stories. A claim that a particular span is structure still needs its own confirmation on stories the screen has not seen.
