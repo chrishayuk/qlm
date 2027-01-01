@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-[features]
-foundation2 = ["qlm-api/foundation2"]
-
 [dependencies]
 serde_json = {version="1",features=["float_roundtrip"]}
 qlm-api = {path="../qlm-api"}

@@ -25,9 +25,7 @@ struct WorkbenchSidebar: View {
                 lab.page = .models
             } label: { Label("Laboratory",systemImage:"flask").frame(maxWidth:.infinity,alignment:.leading).padding(7) }
                 .buttonStyle(.plain).font(.headline)
-            #if FOUNDATION2
             destination(.tokenization).padding(.leading,14)
-            #endif
             ForEach([Workspace.models,.training,.evaluation,.curves,.learning,.graph,.notebook,.history]) { page in
                 destination(page).padding(.leading,14)
             }

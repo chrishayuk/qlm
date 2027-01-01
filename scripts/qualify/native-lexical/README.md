@@ -196,7 +196,7 @@ d=scripts/qualify/native-lexical
 python3 -B "$d/compare.py" "$d/baseline.json" "$d/native.json"
 python3 -B "$d/compare.py" "$d/baseline.natural.json" "$d/native.natural.json"
 cargo test --release --locked -p qlm-lexical
-cargo test --release --locked -p qlm-api --features foundation2 --lib tokenization::tests
+cargo test --release --locked -p qlm-api --lib tokenization::tests
 perl -e 'alarm 1200; exec @ARGV' bash "$d/reproduce.sh" "$BASE"
 ```
 

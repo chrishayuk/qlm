@@ -17,12 +17,12 @@ The lexical candidate uses the last two views together. It can score a spelling 
 
 ## Run the demos
 
-Run these Bash blocks in order from the repository root. No download of training data is needed. The opt-in build leaves the ordinary model commands available. The new command uses its own fresh synthetic lesson and reports the revision it read.
+Run these Bash blocks in order from the repository root. No download of training data is needed. The ordinary model commands are unaffected. The new command uses its own fresh synthetic lesson and reports the revision it read.
 
 ### 1. Same spelling, different places
 
 ```bash
-cargo build --locked --release -p qlm-cli --features foundation2
+cargo build --locked --release -p qlm-cli
 lex=target/release/qlm
 tour=$(mktemp -d)
 "$lex" tokenization demo "$tour/words.db" --stories 100 \
@@ -72,7 +72,7 @@ The text probe shows proposals for its own prefix. The separate invention probe 
 ### 4. Follow six recorded revisions
 
 ```bash
-cargo run --quiet --locked --release -p qlm-api --features foundation2 \
+cargo run --quiet --locked --release -p qlm-api \
   --example tokenization -- snapshots "$tour/ladder.db" > "$tour/snapshots.json"
 python3 - "$tour/snapshots.json" <<'PY'
 import json, sys

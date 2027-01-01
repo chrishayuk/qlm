@@ -1,7 +1,7 @@
 //! Exchange the actual Core repository and any pack files between hosts.
 //! Run with DB to write and reopen, or DB PIN to verify without refitting.
 use qlm_api::{
-    foundation2::{Model, Result},
+    lexical::{Model, Result},
     sha256,
 };
 use std::path::Path;

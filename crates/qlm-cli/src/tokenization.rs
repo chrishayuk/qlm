@@ -1,7 +1,7 @@
 //! Synthetic examples only. The supplied destination must be new for every demo.
 use super::{interrupt, need, parse, BTreeMap, Result};
 use qlm_api::{
-    foundation2::Model,
+    lexical::Model,
     tokenization::{inspect, invent},
 };
 use serde_json::{json, Value};
@@ -74,7 +74,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         "demo" => {
             let n: usize = parse(need(&mut opts, "--stories")?)?;
             key = opts.remove("--withdraw");
-            if !(1..=qlm_api::foundation2::MAX_STORIES).contains(&n)
+            if !(1..=qlm_api::lexical::MAX_STORIES).contains(&n)
                 || !opts.is_empty()
                 || key.as_ref().is_some_and(|s| s.is_empty() || s.len() > 16)
             {

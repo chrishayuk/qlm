@@ -1,5 +1,5 @@
 //! Same public driver linked against each revision. No predictions computed here.
-use qlm_api::{foundation2::Model, sha256};
+use qlm_api::{lexical::Model, sha256};
 use std::{
     env,
     path::Path,

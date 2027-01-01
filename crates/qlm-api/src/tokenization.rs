@@ -1,5 +1,5 @@
 //! Bounded, public inspection reports for the opt-in qlm-lexical candidate.
-use crate::foundation2::{Cancel, Model, Result};
+use crate::lexical::{Cancel, Model, Result};
 use serde_json::{json, Value};
 
 pub fn invent(m: &Model, word: &str, cancel: Cancel) -> Result<Value> {

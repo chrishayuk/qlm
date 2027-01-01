@@ -30,14 +30,14 @@ jobs:
       - name: Check standalone and integrated lifecycles
         run: |
           cargo test --release --locked -p qlm-lexical
-          cargo test --release --locked -p qlm-api --features foundation2 --lib tokenization::tests
+          cargo test --release --locked -p qlm-api --lib tokenization::tests
       - name: Fit and reopen on the producer
         run: |
           mkdir fixture
-          cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- fixture/model.db > fixture/receipt
+          cargo run --release --locked -p qlm-api --example lexical_exchange -- fixture/model.db > fixture/receipt
       - name: Record default learner fit, withdrawal, restoration and append
         run: |
-          cargo run --release --locked -p qlm-api --features foundation2 --example foundation_exchange -- fixture/default.db > fixture/default-receipt
+          cargo run --release --locked -p qlm-api --example foundation_exchange -- fixture/default.db > fixture/default-receipt
           cat fixture/default-receipt
       - uses: actions/upload-artifact@v4
         with:
@@ -67,7 +67,7 @@ jobs:
             db="exchange/lexical-$os"
             cmp exchange/lexical-macos-15/receipt "$db/receipt"
             read -r pin digest < "$db/receipt"
-            cargo run --release --locked -p qlm-api --features foundation2 --example lexical_exchange -- "$db/model.db" "$pin" > replay
+            cargo run --release --locked -p qlm-api --example lexical_exchange -- "$db/model.db" "$pin" > replay
             cmp "$db/receipt" replay
           done
 
@@ -78,7 +78,7 @@ jobs:
           for os in macos-15 ubuntu-24.04 windows-2025; do
             db="exchange/lexical-$os"
             read -r fit withdrawn restored appended < "$db/default-receipt"
-            cargo run --release --locked -p qlm-api --features foundation2 --example foundation_exchange -- \
+            cargo run --release --locked -p qlm-api --example foundation_exchange -- \
               "$db/default.db" "$fit" "$withdrawn" "$restored" "$appended" > default-replay
             cmp "$db/default-receipt" default-replay
             tail -n 1 default-replay | cmp expected -

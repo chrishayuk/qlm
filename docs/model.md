@@ -1,6 +1,6 @@
 # Model and identity
 
-This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the opt-in lexical candidate, its separate graph schema and limits.
+This page covers the default `qlm-foundation/2` learner. See [tokenization](tokenization.md) for the lexical model, its separate graph schema and limits.
 
 A model path names a Knotrail repository. Preserve the database and all companion packs together. The branch is `foundation`. Lowercase 64-character commit pins identify immutable revisions. An explicit pin reopens that historical revision or fails. This isolated [native storage prototype](../scripts/qualify/native-foundation/README.md) reads only format 3. Format 2 remains on main at `5d0161a4`. Use the [previous engine](https://github.com/chrishayuk/qlm/tree/5d0161a48ac21c2092b014fef49d4ab4594c7415) with its original repositories.
 

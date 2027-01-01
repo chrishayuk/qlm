@@ -18,7 +18,7 @@ preserve historical pins, manual withdrawals or downstream references.
 
 The [rejection test](reject-incompatible.sh) uses the release example
 `lexical_exchange` from two isolated builds. Build each with
-`cargo build --release --locked -p qlm-api --features foundation2 --example lexical_exchange`.
+`cargo build --release --locked -p qlm-api --example lexical_exchange`.
 Run the following once per archived reader, with a fresh output path.
 
 ```sh
@@ -111,7 +111,7 @@ Run from the repository root on macOS. Supply unused directories.
 d=scripts/qualify/native-lexical
 python3 -B "$d/compare.py" "$d/native.natural.json" "$d/bulk.natural.json"
 python3 -B "$d/check-scale.py"
-cargo build --locked --release -p qlm-api --features foundation2
+cargo build --locked --release -p qlm-api
 rustc --edition 2021 -O -Dwarnings "$d/driver.rs" --extern qlm_api=target/release/libqlm_api.rlib -L dependency=target/release/deps -o target/bulk
 python3 -B "$d/natural.py" "$TRAIN" "$PANEL" target/bulk
 cargo build --release --locked -p qlm-lexical --example native_scale

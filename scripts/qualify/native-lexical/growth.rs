@@ -1,5 +1,5 @@
 //! Compare checkout-specific public libraries under a growing inventory.
-use qlm_api::{foundation2::Model, sha256};
+use qlm_api::{lexical::Model, sha256};
 use std::{
     env, fs,
     path::Path,
