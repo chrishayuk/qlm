@@ -1,6 +1,6 @@
 //! Bounded diagnostics through the public API. No selection on the probe population.
 use qlm_api::{
-    foundation2::{Model, Result},
+    lexical::{Model, Result},
     sha256,
 };
 use serde_json::json;

@@ -1,5 +1,5 @@
 //! Generate recorded synthetic training snapshots, or test a new spelling.
-use qlm_api::foundation2::Model;
+use qlm_api::lexical::Model;
 use serde_json::{json, Value};
 use std::path::Path;
 

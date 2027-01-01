@@ -1,7 +1,6 @@
 //! Thin offline CLI. No alternative dispatch to a component learner.
 mod interrupt;
 mod rpc;
-#[cfg(feature = "foundation2")]
 mod tokenization;
 use qlm_api::{budgets, locator, Result, Runner};
 use serde_json::json;
@@ -61,11 +60,9 @@ fn run() -> Result<()> {
     }
     if cmd.is_empty() || cmd == "--help" || cmd == "help" {
         println!("{HELP}");
-        #[cfg(feature = "foundation2")]
         println!("\n{}", tokenization::HELP);
         return Ok(());
     }
-    #[cfg(feature = "foundation2")]
     if cmd == "tokenization" {
         interrupt::watch();
         return tokenization::run(args);

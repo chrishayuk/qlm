@@ -1,6 +1,6 @@
 # Public Rust API
 
-The opt-in `foundation2` feature exposes `qlm_api::foundation2::Model`. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. Use `score_ladder` with a fixed seed and a bounded panel to compare [read-only scoring controls](lexical-qualification.md). See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
+`qlm_api::lexical::Model` is the lexical model. It is built into every QLM build and selected explicitly; it shares no graph with the default learner. Call `fit` with ordered strings, then `open` with the returned pin. Pass a cancellation callback to long operations. `append` and `set_span` require the current parent and return a new pin. `compare` measures both pinned revisions on the same complete stories, using negative bits for paired qualification. Use `score_ladder` with a fixed seed and a bounded panel to compare [read-only scoring controls](lexical-qualification.md). See the [executable snapshot example](../crates/qlm-api/examples/tokenization.rs) and [tokenization guide](tokenization.md). The Python and network protocols continue to expose the default learner.
 
 ## Default Foundation
 
@@ -66,9 +66,9 @@ Check `capabilities.evidence_version` on model info. Version 2 returns `evidence
 
 See [Wave 2 investigation and learning costs](runtime-wave2.md) for pinned positions, paired evidence, acquisition measurements and external diagnostics.
 
-## Opt-in lexical recovery
+## Lexical recovery
 
-In the Rust `foundation2` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to open the observed head, check `pin()` and `withdrawals()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append preserves withdrawals by key.
+In the Rust `lexical` interface, `Model::probe_span` publishes two revisions. An interrupted probe can leave its withdrawal in force. After a successful publication a later error reports the last published pin. Use `Model::open_head(path, cancel)` to open the observed head, check `pin()` and `withdrawals()`, and restore only the intended key via `Model::set_span` with that pin. Cancelled callers should supply a fresh cancellation predicate for recovery. Never guess the current revision from the starting pin. Append preserves withdrawals by key.
 
 `Model::open` builds the predictor from the pinned declarations and takes the stored evidence as stated. `Model::verify(path, pin, cancel)` refits the pinned stories under the pinned rule and refuses any difference. Call it wherever evidence must equal its observations. `Model::rule()` returns the parameters the revision declares. Refusals are the typed `foundation2::Error`.
 

@@ -2,7 +2,7 @@
 
 ## Tokenization demos
 
-Build with `cargo build --release --locked -p qlm-cli --features foundation2`, then run `target/release/qlm tokenization --help`. The [walkthrough](tokenization.md) includes exact commands and expected output. Use `demo` with a new path to fit the synthetic lesson or `inspect` with its path and explicit pin to read it again. Choose `--view text` for a tour or omit it for `qlm.tokenization.v1` JSON. The demo accepts 1–100,000 synthetic stories, 512 input bytes, a 96-byte single word and an optional 1–16 byte span. The invention probe generates at most 128 bytes.
+Build with `cargo build --release --locked -p qlm-cli`, then run `target/release/qlm tokenization --help`. The [walkthrough](tokenization.md) includes exact commands and expected output. Use `demo` with a new path to fit the synthetic lesson or `inspect` with its path and explicit pin to read it again. Choose `--view text` for a tour or omit it for `qlm.tokenization.v1` JSON. The demo accepts 1–100,000 synthetic stories, 512 input bytes, a 96-byte single word and an optional 1–16 byte span. The invention probe generates at most 128 bytes.
 
 Pass `--input -` to supply a JSON object with string fields `text`, `word` and optionally `withdraw` on stdin, up to 8 KiB. This preserves exact bytes if a launcher normalises arguments. A withdrawal creates new revisions in a new demo only. An unavailable key returns `unavailable`. Cancellation can leave a published intermediate revision. Use a new destination to repeat the demo.
 

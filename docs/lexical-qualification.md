@@ -8,7 +8,7 @@
 
 ## What does a retained span authorise?
 
-This review covers the opt-in implementation. The default learner stays unchanged. The current rule remains available for measurement, with no independent scientific promotion.
+This review covers the lexical model, which every build includes and which is selected separately. The default learner stays unchanged. The current rule remains available for measurement, with no independent scientific promotion.
 
 | Question | Current behaviour |
 | --- | --- |
@@ -93,7 +93,7 @@ The span checks share outcomes with their shorter suffixes. Qualification uses a
 | Measurement | Scope |
 | --- | --- |
 | Default `qlm-foundation/2` | Seven equal JSON result objects against `b6749470` in the [cold lifecycle](../scripts/smoke.sh). [Digests](../scripts/qualify/lexical/lifecycle.json) cover fit, prediction, generation, evaluation, append, child and parent reopen. Python, RPC and HTTP conformance covers this learner only. |
-| Lexical surface | Opt-in Rust API, CLI and native Workbench lab. The [CLI demo](tokenization.md) checks the 257 outcomes at one prefix, the selected key itself. |
+| Lexical surface | Rust API, CLI and native Workbench lab. The [CLI demo](tokenization.md) checks the 257 outcomes at one prefix, the selected key itself. |
 | Wider restoration | [controlled_lifecycle](../crates/qlm-api/src/tokenization.rs) compares every output bit after restoring `un` at 487 prefix visits across ten fixture lines and three probes, including repeated empty prefixes and partial UTF-8. Withdrawal must change at least one row and each changed prefix must end in `un`. |
 | Current graph | [Tests](../crates/qlm-lexical/src/tests.rs) count declarations and uses against traversal from authority, check exact page boundaries and growth, compare a paged append to fresh fit, shrink the ledger and reject an injected orphan. Parent revisions remain accessible. Historical storage remains allocated. |
 
@@ -105,15 +105,15 @@ Run from the workspace root. The independent letter controls require no corpus d
 d=$(mktemp -d)
 s=scripts/qualify/lexical
 cargo test --locked --release -p qlm-lexical
-cargo test --locked --release -p qlm-api --features foundation2 controlled_lifecycle
-cargo build --locked --release -p qlm-api --features foundation2 --example lexical_qualification
+cargo test --locked --release -p qlm-api controlled_lifecycle
+cargo build --locked --release -p qlm-api --example lexical_qualification
 x=target/release/examples/lexical_qualification
 "$x" controls "$d/runs" 64 > "$d/results.jsonl"
 python3 -B "$s/verify.py" "$d/results.jsonl"
 python3 -B "$s/verify.py"
 "$x" public "$d/toy.db" > "$d/toy.json"
 cmp "$s/public.json" "$d/toy.json"
-cargo build --locked --release -p qlm-cli --features foundation2
+cargo build --locked --release -p qlm-cli
 python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
@@ -160,7 +160,7 @@ The [exchange example](../crates/qlm-api/examples/lexical_exchange.rs) fits a pu
 Run on each host, copy the other host's entire `fixture` directory to `peer`, then run the last three commands.
 
 ```bash
-cargo build --locked --release -p qlm-api --features foundation2 --example lexical_exchange
+cargo build --locked --release -p qlm-api --example lexical_exchange
 worker=target/release/examples/lexical_exchange
 mkdir fixture
 "$worker" fixture/model.db > fixture/receipt

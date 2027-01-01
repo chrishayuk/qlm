@@ -6,7 +6,7 @@ The research question is whether learning a computational vocabulary can make fu
 
 ## Which learner should I try?
 
-| | Foundation · default (`qlm-foundation/2`) | Lexical candidate · opt-in |
+| | Foundation · default (`qlm-foundation/2`) | Lexical · selected separately |
 | --- | --- | --- |
 | Question | Which earlier word relationships predict the next word? | Which overlapping spellings help predict the next byte? |
 | Output | Pinned vocabulary and an unknown outcome | UTF-8 bytes and an explicit story stop |
@@ -19,17 +19,17 @@ Both reopen a pinned Knotrail revision. Each experiment uses one repository. The
 
 Try a new spelling and withdraw a learned prefix. The [tokenization guide](docs/tokenization.md) explains the decisions and includes a six-step training tour. This example cycles ten synthetic stories, then checks all 257 probabilities at the prefix `un` after restoration.
 
-**Research status.** The opt-in `qlm-lexical` spans improve complete-text scores over disabling them, but the current filter also retains chance patterns. On four independent fits, using every recorded span scored about as well. See the [null controls and replay results](docs/lexical-qualification.md) before interpreting the demo. The Cargo feature `foundation2` selects this experiment. The default engine remains `qlm-foundation/2`.
+**Research status.** The `qlm-lexical` spans improve complete-text scores over disabling them, but the current filter also retains chance patterns. On four independent fits, using every recorded span scored about as well. See the [null controls and replay results](docs/lexical-qualification.md) before interpreting the demo. The Cargo feature `foundation2` selects this experiment. The default engine remains `qlm-foundation/2`.
 
 ```bash
-cargo run --quiet --locked --release -p qlm-cli --features foundation2 -- \
+cargo run --quiet --locked --release -p qlm-cli -- \
   tokenization demo "$(mktemp -d)/lexical.db" --stories 100 \
   --text unhappiness --word flibberwock --withdraw un --view text
 ```
 
 ## How the pieces fit
 
-Applications go through `qlm-api`. Foundation owns the language model and calls the optional `qlm-lexical` crate for lossless observations, overlapping spans and open spelling. Knotrail Learn supplies pinned replay and paired measurements. Knotrail Core stores the authoritative graph and its revisions. See the [architecture and ownership boundaries](docs/architecture.md).
+Applications go through `qlm-api`. Foundation owns the language model and calls the `qlm-lexical` crate for lossless observations, overlapping spans and open spelling. Knotrail Learn supplies pinned replay and paired measurements. Knotrail Core stores the authoritative graph and its revisions. See the [architecture and ownership boundaries](docs/architecture.md).
 
 ## Try the default learner locally
 

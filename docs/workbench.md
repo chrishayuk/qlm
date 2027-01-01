@@ -27,7 +27,7 @@ The app remembers approved file locations and pins, chats, saved observations an
 
 ## Tokenization lab
 
-Build the opt-in macOS app with `QLM_FOUNDATION2=1 bash apps/workbench/build-foundation.sh`. If you have set `QLM_NATIVE_CLI`, supply a worker built with `--features foundation2` or unset the variable before building. Use the new app path printed by the builder.
+Build the macOS app with `bash apps/workbench/build-foundation.sh`. If you have set `QLM_NATIVE_CLI`, supply a worker built from this checkout or unset the variable before building. Use the new app path printed by the builder.
 
 Choose **Laboratory → Tokenization**. Each lesson runs its example when you select it. Start at 100 stories. The model learns from ten repeating lines. Your edits probe a temporary revision and leave the chat model untouched. Choose **Run demo** after editing or **Reset example** to return to the starting text.
 

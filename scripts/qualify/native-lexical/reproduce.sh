@@ -13,7 +13,7 @@ for version in baseline native; do
     root=$PWD
     if [ "$version" = baseline ]; then root=$base; fi
     export CARGO_TARGET_DIR="$out/$version"
-    (cd "$root" && cargo build --locked --release -p qlm-api --features foundation2)
+    (cd "$root" && cargo build --locked --release -p qlm-api)
     rustc --edition 2021 -O -Dwarnings "$dir/driver.rs" \
         --extern "qlm_api=$CARGO_TARGET_DIR/release/libqlm_api.rlib" \
         -L "dependency=$CARGO_TARGET_DIR/release/deps" -o "$out/$version.run"
