@@ -1,5 +1,10 @@
 //! Only this projection feeds the byte predictor. The replay returns no model data.
 use super::*;
+use compact::Stated;
+use std::{
+    cmp::Reverse,
+    collections::{binary_heap::PeekMut, BinaryHeap},
+};
 
 // Each continuation is a native unsigned property. Event 256 is end of story.
 fn histogram(
@@ -30,28 +35,37 @@ pub(super) fn measurement(id: Id, e: &Evidence, cells: &[(u16, u32)]) -> Result<
         cells.iter().map(|&(y, n)| (y as usize, n)),
     )
 }
-fn read_counts(record: Record<'_>) -> Result<Counts> {
-    let mut counts = Counts::default();
-    let most = super::super::MAX_OBSERVATION_BYTES as u64;
+// One native continuation count, or none if the property is something else.
+fn read_count(name: &str, value: Value) -> Result<Option<(u16, u32)>> {
+    let Some(event) = name.strip_prefix("next_") else {
+        return Ok(None);
+    };
+    let (Ok(y), Value::Uint(n)) = (event.parse::<usize>(), value) else {
+        return Err(rejected("invalid count"));
+    };
+    if y > super::super::EOS || !(1..=super::super::MAX_OBSERVATION_BYTES as u64).contains(&n) {
+        return Err(rejected("count range"));
+    }
+    Ok(Some((y as u16, n as u32)))
+}
+/// Append the counts of a record and give their total.
+fn read_counts(record: Record<'_>, cells: &mut Vec<(u16, u32)>) -> Result<u32> {
+    let (from, mut total) = (cells.len(), 0u32);
     for (name, value) in record.properties() {
-        if let Some(event) = name.strip_prefix("next_") {
-            let (Ok(y), Value::Uint(n)) = (event.parse::<usize>(), value) else {
-                return Err(rejected("invalid count"));
-            };
-            if y > super::super::EOS || !(1..=most).contains(&n) {
-                return Err(rejected("count range"));
-            }
-            counts.n = counts
-                .n
-                .checked_add(n as u32)
+        if let Some((y, n)) = read_count(name, value)? {
+            total = total
+                .checked_add(n)
                 .ok_or_else(|| rejected("count overflow"))?;
-            counts.cells.push((y, n as u32));
+            cells.push((y, n));
         }
     }
-    if counts.n == 0 || u64::from(counts.n) > most || counts.cells.len() > 257 {
+    if total == 0
+        || total as usize > super::super::MAX_OBSERVATION_BYTES
+        || cells.len() - from > 257
+    {
         return Err(rejected("invalid histogram"));
     }
-    Ok(counts)
+    Ok(total)
 }
 // A visit ends with the engine's error or with a refusal of what it met.
 struct Ended(Error);
@@ -65,122 +79,204 @@ impl From<Error> for Ended {
         Self(e)
     }
 }
-struct Stated {
-    evidence: Evidence,
-    counts: Counts,
-    withheld: bool,
-}
-// Declarations met between two polls of cancellation.
+// Declarations met between two polls of cancellation, and the fewest spans
+// that are worth a thread of their own.
 const POLL: usize = if cfg!(test) { 64 } else { 1 << 16 };
+const SHARE: usize = if cfg!(test) { 64 } else { 1 << 14 };
+const READERS: usize = 8;
+/// The spans that one reader met, in the order of the suffix index.
+#[derive(Default)]
+struct Part {
+    rows: Vec<Stated>,
+    cells: Vec<(u16, u32)>,
+}
+/// The same as comparing its declaration with `dependency`, without a copy of either.
+fn depends(e: &Outgoing<'_>, owner: Id, slot: usize, target: Id, role: &str) -> Result<()> {
+    let same = e.owner == owner
+        && e.slot == slot
+        && e.id == owner * 4 + slot as Id + 1
+        && e.target == target
+        && e.port == 0
+        && e.weight == 1.
+        && e.record.origin == owner
+        && e.record.label == role
+        && e.record.properties().next().is_none();
+    #[cfg(test)]
+    assert_eq!(
+        same,
+        e.owner == owner
+            && e.slot == slot
+            && e.declaration() == dependency(owner, slot as Id, target, role)?
+    );
+    same.then_some(())
+        .ok_or_else(|| rejected("changed dependency"))
+}
 // Every span is two adjacent nodes above every other identity: the key with
 // three uses, then its evidence with two. One ordered visit meets all seven
 // declarations of each span in turn. Nothing else may lie in the range.
-fn spans(g: &Graph, ids: &[Id], rule: &Rule, cancel: Cancel) -> Result<Vec<Stated>> {
-    let mut out: Vec<Stated> = Vec::with_capacity(ids.len());
-    let (mut step, mut met, mut label, mut parents) = (0, 0usize, "", vec![]);
-    let same = |e: &Outgoing<'_>, slot: usize, id: Id, want: &EdgeDecl| {
-        if e.slot != slot || e.owner != id || e.declaration() != *want {
-            return Err(rejected("changed dependency"));
-        }
-        Ok(())
-    };
-    g.visit(SPANS..=Id::MAX, |item| -> std::result::Result<(), Ended> {
+fn visit(
+    g: &Graph,
+    ids: &[Id],
+    range: std::ops::RangeInclusive<Id>,
+    rule: &Rule,
+    poll: impl Fn() -> Result<()>,
+) -> Result<Part> {
+    let mut out = Part::default();
+    out.rows.reserve_exact(ids.len());
+    let (mut step, mut met, mut parent) = (0, 0usize, 0);
+    g.visit(range, |item| -> std::result::Result<(), Ended> {
         if met % POLL == 0 {
-            check(cancel)?;
+            poll()?;
         }
         met += 1;
-        let at = out.len() - usize::from(step > 0);
+        let at = out.rows.len() - usize::from(step > 0);
         let id = *ids
             .get(at)
             .ok_or_else(|| rejected("unexpected span declaration"))?;
         match (step, item) {
             (0, Visited::Node(node)) if node.id == id => {
-                let Some(Value::Bytes(key)) = node.record.get("key") else {
+                let r = node.record;
+                let Some(Value::Bytes(key)) = r.get("key") else {
                     return Err(rejected("missing key").into());
                 };
                 if key.is_empty() || key.len() > rule.maximum_bytes || id != address(key) {
                     return Err(rejected("invalid key").into());
                 }
-                if Body::from(node.record) != identity(id, key)? {
+                if r.label != "Span" || r.origin != id || r.properties().count() != 1 {
                     return Err(rejected(format!("invalid native properties at {id}")).into());
                 }
-                parents = provenance(id, key)?;
-                out.push(Stated {
-                    evidence: Evidence {
-                        key: key.to_vec(),
-                        train: 0,
-                        checks: 0,
-                        gain: 0.,
-                        passes_screen: false,
-                        contributes: false,
-                    },
-                    counts: Counts::default(),
-                    withheld: false,
-                });
+                parent = comparator(key);
+                out.rows.push(Stated::new(key));
             }
-            (1, Visited::Use(e)) => same(&e, 0, id, &dependency(id, 0, id + 1, "Evidence")?)?,
+            (1, Visited::Use(e)) => depends(&e, id, 0, id + 1, "Evidence")?,
             (2, Visited::Use(e)) => {
-                label = match e.record.label {
-                    "Contributes" => "Contributes",
-                    "FrequencyOnly" => "FrequencyOnly",
+                let passes = match e.record.label {
+                    "Contributes" => true,
+                    "FrequencyOnly" => false,
                     _ => return Err(rejected("invalid contribution").into()),
                 };
-                out[at].evidence.passes_screen = label == "Contributes";
-                same(&e, 1, id, &links(id, label, false)?[1])?
+                out.rows[at].passes_screen = passes;
+                depends(&e, id, 1, RULE, e.record.label)?
             }
             (3, Visited::Use(e)) => {
-                let withheld = match e.record.label {
+                out.rows[at].withheld = match e.record.label {
                     "Withdrawn" => true,
                     "Permitted" => false,
                     _ => return Err(rejected("invalid standing").into()),
                 };
-                out[at].withheld = withheld;
-                same(&e, 2, id, &links(id, label, withheld)?[2])?
+                depends(&e, id, 2, RULE, e.record.label)?
             }
             (4, Visited::Node(node)) if node.id == id + 1 => {
-                let r = node.record;
-                let (
-                    Some(Value::Uint(train)),
-                    Some(Value::Uint(checks)),
-                    Some(Value::Float(gain)),
-                ) = (r.get("train"), r.get("checks"), r.get("gain_bits"))
-                else {
-                    return Err(rejected("untyped evidence").into());
-                };
-                // The form of the node, apart from what it measures.
-                if r.label != "SpanEvidence"
-                    || r.properties().any(|(name, _)| {
-                        !matches!(name, "train" | "checks" | "gain_bits")
-                            && !name.starts_with("next_")
-                    })
-                {
-                    return Err(rejected("invalid evidence form").into());
-                }
-                let counts = read_counts(r)?;
-                if train.checked_add(checks) != Some(counts.n.into())
-                    || train < rule.minimum_train.into()
-                    || !gain.is_finite()
-                {
-                    return Err(rejected("invalid totals").into());
-                }
-                let entry = &mut out[at];
-                entry.evidence.train = train as u32;
-                entry.evidence.checks = checks as u32;
-                entry.evidence.gain = gain;
-                entry.evidence.contributes = entry.evidence.passes_screen && !entry.withheld;
-                entry.counts = counts;
+                evidence(node.record, rule, &mut out, at)?
             }
-            (5 | 6, Visited::Use(e)) => same(&e, step - 5, id + 1, &parents[step - 5])?,
+            (5, Visited::Use(e)) => depends(&e, id + 1, 0, FACTS, "MeasuredOn")?,
+            (6, Visited::Use(e)) => depends(&e, id + 1, 1, parent, "ComparedWith")?,
             _ => return Err(rejected("missing span inputs").into()),
         }
         step = (step + 1) % 7;
         Ok(())
     })
     .map_err(|ended| ended.0)?;
-    if step != 0 || out.len() != ids.len() {
+    if step != 0 || out.rows.len() != ids.len() {
         return Err(rejected("missing span"));
     }
+    out.rows.sort_unstable_by_key(Stated::order);
     Ok(out)
+}
+fn evidence(r: Record<'_>, rule: &Rule, out: &mut Part, at: usize) -> Result<()> {
+    let (mut train, mut checks, mut gain, mut formed) = (None, None, None, true);
+    for (name, value) in r.properties() {
+        match (name, value) {
+            ("train", Value::Uint(v)) => train = Some(v),
+            ("checks", Value::Uint(v)) => checks = Some(v),
+            ("gain_bits", Value::Float(v)) => gain = Some(v),
+            _ => formed &= name.starts_with("next_"),
+        }
+    }
+    let (Some(train), Some(checks), Some(gain)) = (train, checks, gain) else {
+        return Err(rejected("untyped evidence"));
+    };
+    // The form of the node, apart from what it measures.
+    if r.label != "SpanEvidence" || !formed {
+        return Err(rejected("invalid evidence form"));
+    }
+    let offset = out.cells.len();
+    let total = read_counts(r, &mut out.cells)?;
+    if train.checked_add(checks) != Some(total.into())
+        || train < rule.minimum_train.into()
+        || !gain.is_finite()
+    {
+        return Err(rejected("invalid totals"));
+    }
+    let row = &mut out.rows[at];
+    row.train = train as u32;
+    row.total = total;
+    row.gain = gain;
+    row.offset = offset.try_into().map_err(storage)?;
+    row.bins = (out.cells.len() - offset) as u16;
+    Ok(())
+}
+/// Read the spans in adjoining ranges of identities, one to a thread. The
+/// ranges leave no gap, so a stray declaration lies in one of them. The
+/// answer is that of the first range that was refused, as if one reader had
+/// gone through all. Only this thread asks the caller about cancellation.
+fn spans(g: &Graph, ids: &[Id], rule: &Rule, cancel: Cancel) -> Result<Vec<Part>> {
+    let processors = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let readers = processors.min(READERS).min(ids.len() / SHARE).max(1);
+    let stopped = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let (ask, asked) = std::sync::mpsc::channel();
+        let bound = |i: usize| i * ids.len() / readers;
+        let parts: Vec<_> = (0..readers)
+            .map(|i| {
+                let from = if i == 0 { SPANS } else { ids[bound(i)] };
+                let to = if i + 1 == readers {
+                    Id::MAX
+                } else {
+                    ids[bound(i + 1)] - 1
+                };
+                let (ids, ask, stopped) = (&ids[bound(i)..bound(i + 1)], ask.clone(), &stopped);
+                scope.spawn(move || {
+                    visit(g, ids, from..=to, rule, || {
+                        if stopped.load(std::sync::atomic::Ordering::Relaxed)
+                            || ask.send(()).is_err()
+                        {
+                            return Err(Error::Cancelled);
+                        }
+                        Ok(())
+                    })
+                })
+            })
+            .collect();
+        drop(ask);
+        for () in asked {
+            if let Err(e) = check(cancel) {
+                stopped.store(true, std::sync::atomic::Ordering::Relaxed);
+                return Err(e);
+            }
+        }
+        parts
+            .into_iter()
+            .map(|part| part.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+// The targets of the inventory, without keeping the uses that name them.
+fn members(g: &Graph) -> Result<Vec<Id>> {
+    let mut ids = vec![];
+    g.visit(INVENTORY..=INVENTORY, |item| {
+        if let Visited::Use(e) = item {
+            if ids.len() >= super::super::MAX_TRIE_NODES {
+                return Err(Ended(rejected(
+                    "unreachable or unexpected graph declarations",
+                )));
+            }
+            ids.push(e.target);
+        }
+        Ok(())
+    })
+    .map_err(|ended| ended.0)?;
+    Ok(ids)
 }
 /// The only source of the byte predictor: stated counts, contribution and standing.
 pub(super) fn load(
@@ -189,8 +285,8 @@ pub(super) fn load(
     rule: &Rule,
     cancel: Cancel,
 ) -> Result<(Span, Vec<Vec<u8>>)> {
-    let inventory = g.row(INVENTORY).map_err(storage)?;
-    let k = inventory.uses().len() as Id;
+    let mut ids = members(g)?;
+    let k = ids.len() as Id;
     let s = rule.word_contexts as Id + 1;
     if k >= super::super::MAX_TRIE_NODES as Id
         || g.counts().map_err(storage)?
@@ -198,34 +294,45 @@ pub(super) fn load(
     {
         return Err(rejected("unreachable or unexpected graph declarations"));
     }
-    let marginal = read_counts(g.get(BASE).map_err(storage)?.record)?;
+    let mut marginal = vec![];
+    let n = read_counts(g.get(BASE).map_err(storage)?.record, &mut marginal)?;
+    let marginal = Counts {
+        cells: marginal.into_iter().map(|(y, n)| (y.into(), n)).collect(),
+        n,
+    };
     let mut probabilities = [1. / 257.; 257];
     marginal.blend(&mut probabilities, rule.smoothing);
-    let mut trie = compact::Trie::from_graph();
-    let mut disabled = vec![];
     // Members in identity order, which is the order the visit meets them in.
-    let mut ids: Vec<Id> = inventory.uses().iter().map(|e| e.target).collect();
     ids.sort_unstable();
     if ids.windows(2).any(|w| w[0] == w[1]) || ids.first().is_some_and(|&id| id < SPANS) {
         return Err(rejected("invalid inventory member"));
     }
-    let mut order = spans(g, &ids, rule, cancel)?;
+    let parts = spans(g, &ids, rule, cancel)?;
     // The disposable trie groups sorted siblings by their reversed parent
     // path. Its node indices stay identical to those of the fit traversal.
-    order.sort_unstable_by(|a, b| {
-        let (a, b) = (&a.evidence.key, &b.evidence.key);
-        a[1..]
-            .iter()
-            .rev()
-            .cmp(b[1..].iter().rev())
-            .then(a[0].cmp(&b[0]))
-    });
-    for stated in order {
+    let cells = parts.iter().map(|p| p.cells.len()).sum();
+    let mut trie = compact::Trie::from_graph(ids.len(), cells);
+    drop(ids);
+    let mut disabled = vec![];
+    let mut next = vec![0; parts.len()];
+    let mut heads: BinaryHeap<_> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| Some(Reverse((p.rows.first()?.order(), i))))
+        .collect();
+    while let Some(mut head) = heads.peek_mut() {
         check(cancel)?;
-        if stated.withheld {
-            disabled.push(stated.evidence.key.clone());
+        let i = head.0 .1;
+        let row = &parts[i].rows[next[i]];
+        next[i] += 1;
+        match parts[i].rows.get(next[i]) {
+            Some(after) => head.0 .0 = after.order(),
+            None => drop(PeekMut::pop(head)),
         }
-        trie.add_record(stated.evidence, stated.counts, stated.withheld)?;
+        if row.withheld {
+            disabled.push(row.key());
+        }
+        trie.add(row, &parts[i].cells)?;
     }
     disabled.sort_unstable();
     Ok((
