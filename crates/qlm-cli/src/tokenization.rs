@@ -66,10 +66,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let stop = &interrupt::requested;
     if matches!(mode.as_str(), "verify" | "sources") {
         let pin = need(&mut opts, "--pin")?;
-        let mut result = json!({});
+        // Replayed is said only when the replay ran on this pin in this call.
+        let mut result = json!({"evidence":"stated"});
         if mode == "verify" {
             Model::verify(path, &pin, stop)?;
-            result["verified"] = json!(true);
+            result["evidence"] = json!("replayed");
         }
         let off = opts.remove("--withdraw");
         let on = opts.remove("--restore");
@@ -93,9 +94,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         result["sources"] = json!(m.sources());
         if view == "text" {
             println!("qlm-lexical · {} stories · {}", result["stories"], m.pin());
-            if mode == "verify" {
-                println!("Stored evidence equals a refit of the saved stories");
-            }
+            show_evidence(&result);
             show_sources(&result)?;
         } else {
             println!(
@@ -158,6 +157,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     Ok(())
 }
 
+fn show_evidence(r: &Value) {
+    if r["evidence"] == "replayed" {
+        println!("Evidence replayed · stored evidence equals a refit of the saved stories");
+    } else {
+        println!("Evidence as stated · not replayed, run qlm tokenization verify to check it");
+    }
+}
+
 fn show_sources(r: &Value) -> Result<()> {
     println!("Word and prompt sources · stated gain in the word estimate alone");
     for s in r["sources"].as_array().ok_or("missing sources")? {
@@ -186,6 +193,7 @@ fn show(r: &Value) -> Result<()> {
         text.len(),
         r["score"]["bits"].as_f64().ok_or("missing score")?
     );
+    show_evidence(r);
     println!("UTF-8 {:02x?}", text.as_bytes());
     println!("Occurrences  [start, end)  identity");
     for w in r["words"].as_array().ok_or("missing words")? {

@@ -100,7 +100,7 @@ print([(s["name"], s["contributes"]) for s in r["sources"]])
 PY
 ```
 
-Opening a revision takes its stored evidence as stated. `verify` refits the saved stories and fails, naming the first difference, unless the stored counts, measurements and contributions equal the refit. Run it on any repository you did not fit yourself.
+Opening a revision takes its stored evidence as stated. `verify` refits the saved stories and fails, naming the first difference, unless the stored counts, measurements and contributions equal the refit. Run it on any repository you did not fit yourself. Every other report says `"evidence": "stated"`. Only `verify` says `"replayed"`, for the revision it was given, and nothing in the repository records that a check ran.
 
 The word half of the predictor is five named sources. `history-0` to `history-3` look up the partial word with that many preceding words. `prompt` repeats what followed the same address earlier in your own prefix. Each has a record in the graph with a measurement and a standing. `sources` lists them, and `--withdraw` or `--restore` publishes a new revision from the one you name. A change must name the latest revision of the repository. Step 2 withdrew and restored a span, so the latest revision is its `restored_pin`. An older pin is refused as a stale parent. Withdrawing a source leaves its measurement in place and stops its vote. Restoring it returns every probability exactly.
 
