@@ -1,6 +1,6 @@
 //! Frozen synthetic investigation, separate from operational qualification.
 mod world;
-use qlm_lexical::{Evidence, Model, Result};
+use qlm_lexical::{Error, Evidence, Model, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -14,8 +14,8 @@ use world::{planted, population, positive, Stream, FAMILIES};
 
 const WORLDS: usize = 64;
 const FUTURE: usize = 24;
-fn error(e: impl std::fmt::Display) -> String {
-    e.to_string()
+fn error(e: impl std::fmt::Display) -> Error {
+    Error::Other(e.to_string())
 }
 fn out(p: &Path, name: &str) -> Result<BufWriter<fs::File>> {
     Ok(BufWriter::new(
@@ -35,7 +35,7 @@ fn digest(bytes: &[u8]) -> String {
 
 fn keys(m: &Model) -> Result<Vec<Evidence>> {
     let mut unique = BTreeMap::new();
-    for (i, s) in m.stories().iter().enumerate().take(80) {
+    for (i, s) in m.stories().iter().enumerate().take(m.rule().fit_stories) {
         for end in 1..=s.len() {
             for e in m.spans_at(i, end)? {
                 unique.entry(e.key.clone()).or_insert(e);
@@ -172,7 +172,7 @@ fn main() -> Result<()> {
                     after.push((origin.clone(), Some(-b)));
                     emit(
                         &mut receipts,
-                        json!({"group":group,"origin":origin,"partition":"future","key":key,"family":size,"producer":pin,"control":off,"scorer":"lexical-native-v1-libm-joint","fit_gain":best.gain,"ancestry":"all-prefixes-80/20-max","enabled_bits":b,"withheld_bits":a,"gain":a-b}),
+                        json!({"group":group,"origin":origin,"partition":"future","key":key,"family":size,"producer":pin,"control":off,"scorer":"lexical-native-v3-libm-joint","fit_gain":best.gain,"ancestry":"passing-prefixes-80/20-max","enabled_bits":b,"withheld_bits":a,"gain":a-b}),
                     )?;
                 }
                 let paired = knotrail_learn::qualify_scores(&before, &after).map_err(error)?;

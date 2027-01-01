@@ -1,6 +1,6 @@
 # Qualifying qlm-lexical independently
 
-The recorded timings and original pins below describe the earlier implementation. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the new storage costs.
+The v3 tables below were recorded for `lexical-native-v3`. The tables marked earlier describe the packed implementation and are kept as its record. See the [native experiment](../../scripts/qualify/native-lexical/README.md) for the v2 storage costs.
 
 Run from the workspace root. Cargo needs the locked public Rust dependencies. The default suite uses only the [public fixtures](fixtures/README.md) and deterministic generators.
 
@@ -13,7 +13,7 @@ cargo run --release --locked -p qlm-lexical --example vocabulary
 cargo run --release --locked -p qlm-lexical --example withdrawal
 ```
 
-The tests compare every entry in 91 byte-and-stop distributions and 36 offers with source masks. They exercise malformed states, cancellation, stale writers, exact prior revisions, intervention, native evidence replay, simultaneous edits, random UTF-8 and histories of model changes. The 100-story fast profile checks exact model and data identities, per-story score bits and coverage. A change in semantics needs a separately named reference and a report of the differences. Keep the old evidence.
+The tests compare every entry in 91 byte-and-stop distributions and 36 offers with source masks. They exercise malformed states, cancellation, stale writers, exact prior revisions, standing changes, predictions caused by edited evidence and rule parameters, replay verdicts, a naive restatement of the screen, simultaneous edits, random UTF-8 and histories of model changes. The 100-story fast profile checks exact model and data identities, per-story score bits and coverage. A change in semantics needs a separately named reference and a report of the differences. Keep the old evidence.
 
 ## Test the dependency boundary
 
@@ -38,7 +38,38 @@ Supply a new directory. [The harness](scripts/scale.sh) records OS, CPU, RAM, co
 
 [The generator](examples/scale/panel.rs) starts from seed `0x45464131`. Training prefixes are nested, use a small repeated vocabulary and end in numbers. The same 64 shifted stories at each size include six endings absent from training. The last ASCII-space boundary defines the prompt for a single prediction. Coverage tests exact spelling anywhere in the shortlist. Top one uses the highest original lexical probability with ascending spelling for ties. Neither decision uses the ending as input. Total story bits include all bytes, separators and one stop. Divide their sum by the sum of original UTF-8 byte lengths.
 
-Synthetic replay fails on any change to corpus or model pins, inventory, identity counts, original per-story bits, baseline bits per byte, charged counts, offer totals or individual coverage and hit indicators. The [ladder receipt](evidence/canonical/ladder.json) was recorded on Apple M3 Max, 16 cores, 128 GiB, Darwin arm64, Rust 1.98.0 at `72bc5270`. The standalone replay also checked the revised directory-size collector. Times are single observations.
+Synthetic replay fails on any change to corpus or model pins, inventory, identity counts, per-story bits, baseline bits per byte, charged counts, offer totals or individual coverage and hit indicators. The [v3 ladder receipt](evidence/v3/ladder.json) was recorded on Apple M3 Max, 16 cores, 128 GiB, Darwin arm64, Rust 1.98.0, from the v3 working tree on `62d7ba49`. Times are single observations on a quiet machine.
+
+| Stories | Fit ms | Reopen ms | Fit / open / evaluation peak bytes | Stored bytes | Candidates / kept | Proposal p50 / p95 µs |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 126.67 | 46.50 | 21741568 / 12419072 / 12894208 | 3411968 | 4256 / 210 | 286 / 347 |
+| 1,000 | 189.26 | 98.20 | 34570240 / 17498112 / 18661376 | 6918144 | 8475 / 397 | 298 / 379 |
+| 10,000 | 656.48 | 354.55 | 63930368 / 26460160 / 27459584 | 12099584 | 13152 / 405 | 343 / 388 |
+| 100,000 | 5289.89 | 1397.52 | 169541632 / 65716224 / 87195648 | 27088480 | 13152 / 409 | 289 / 438 |
+
+| Stories | Uniform | Marginal | Byte four-gram | Spans disabled | All spans | Shuffled flags | Full |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 7.61555 | 4.65281 | 2.31253 | 2.23924 | 1.96633 | 2.00662 | 1.80117 |
+| 1,000 | 7.61555 | 4.66899 | 2.90927 | 2.23490 | 2.34753 | 2.28075 | 1.97199 |
+| 10,000 | 7.61555 | 4.69818 | 3.48477 | 2.26283 | 2.52595 | 2.44971 | 2.23294 |
+| 100,000 | 7.61555 | 4.72577 | 3.99097 | 2.29011 | 2.68128 | 2.62953 | 2.47747 |
+
+The v3 comparator keeps 210, 397, 405 and 409 keys where v2 kept 209, 397, 404 and 407. Full bits per byte move in the sixth decimal place. Each size still has 58 of 64 covered and correct and 0 of 6 novel endings, and the full arm still loses to spans disabled at 100,000. On this panel the change of comparator has no practical effect.
+
+Opening no longer refits. The same harness on unchanged `62d7ba49` and on v3, one run after the other:
+
+| Stories | Reopen ms, v2 | Reopen ms, v3 | Open peak MB, v2 | Open peak MB, v3 | Fit ms, v2 | Fit ms, v3 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 69 | 46 | 14.0 | 12.4 | 113 | 127 |
+| 1,000 | 178 | 98 | 20.4 | 17.5 | 195 | 189 |
+| 10,000 | 832 | 355 | 37.5 | 26.5 | 756 | 656 |
+| 100,000 | 6185 | 1398 | 137.2 | 65.7 | 5025 | 5290 |
+
+A v3 open loads the repository history, reads every declaration and sorts the word starts. `Model::verify` adds the refit an open used to include. Append loads once and refits once, where v2 loaded twice and refitted the parent and the extension. A standing change reads only the touched declarations.
+
+### Earlier packed implementation
+
+The [earlier receipt](evidence/canonical/ladder.json) was recorded at `72bc5270`.
 
 | Stories | Fit ms | Reopen ms | Fit / open / evaluation peak bytes | Stored bytes | Candidates / kept | Proposal p50 / p95 µs |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -54,7 +85,7 @@ Synthetic replay fails on any change to corpus or model pins, inventory, identit
 | 10,000 | 7.61555 | 4.69818 | 3.48477 | 2.26283 | 2.52595 | 2.44971 | 2.23290 |
 | 100,000 | 7.61555 | 4.72577 | 3.99097 | 2.29011 | 2.68128 | 2.63016 | 2.47747 |
 
-Lower bits per byte is better. Each arm respects legal UTF-8 and stopping. The disabled arm retains the historical and local half and returns the other half to byte frequencies. All spans uses every recorded candidate. Shuffling permutes flags within length and binary discovery-count buckets at seed 1987. The receipt also includes words and prompt alone, a count penalty and bytes per identity. Each size had 58/64 covered and correct, including 0/6 novel endings. Full scoring worsened with scale and lost to disabled at 100,000. These tiny templates saturate at 13,152 candidates. They exercise regression and scaling machinery and cannot predict real-corpus memory or accuracy.
+These two tables are the earlier record. Lower bits per byte is better. Each arm respects legal UTF-8 and stopping. The disabled arm retains the historical and local half and returns the other half to byte frequencies. All spans uses every recorded candidate. Shuffling permutes flags within length and binary discovery-count buckets at seed 1987. The receipt also includes words and prompt alone, a count penalty and bytes per identity. Each size had 58/64 covered and correct, including 0/6 novel endings. Full scoring worsened with scale and lost to disabled at 100,000. These tiny templates saturate at 13,152 candidates. They exercise regression and scaling machinery and cannot predict real-corpus memory or accuracy.
 
 ## Supply an independent panel
 
@@ -68,7 +99,7 @@ The file limit is 200,000,000 bytes. Supply exactly N training stories within th
 
 ## Costs and scientific controls
 
-[Criterion](benches/qualification/main.rs) takes 12 samples with 250 ms warmup and a one-second target per benchmark. Some operations run longer. The [local run](evidence/canonical/criterion.txt) includes those warnings. Timings cover ingestion through graph publication, reconstruction, identity materialisation, single-key audit, next event, proposals, spelling at four lengths, append, withdrawal and restoration. Discovery and qualification are fused during build. The ladder divides candidate count by total build time. An audit scans witnesses independently. Neither measure isolates an internal phase. Use repeated measurements on a quiet matching machine before making performance claims.
+[Criterion](benches/qualification/main.rs) takes 12 samples with 250 ms warmup and a one-second target per benchmark. Some operations run longer. The [v3 local run](evidence/v3/criterion.txt) includes those warnings, as does the [earlier one](evidence/canonical/criterion.txt). Run on unchanged `62d7ba49` immediately before, the medians were 271 ms for withdrawal, 312 ms for restoration, 366 ms for append and 164 ms for cold reconstruction. Under v3 they were 29 ms, 30 ms, 211 ms and 135 ms. The prediction and fit intervals of the two runs overlap. Timings cover ingestion through graph publication, reconstruction, identity materialisation, single-key audit, next event, proposals, spelling at four lengths, append, withdrawal and restoration. Discovery and qualification are fused during build. The ladder divides candidate count by total build time. An audit scans witnesses independently. Neither measure isolates an internal phase. Use repeated measurements on a quiet matching machine before making performance claims.
 
 ```bash
 cargo run --release --locked -p qlm-lexical --example capabilities
@@ -76,6 +107,6 @@ cargo run --release --locked -p qlm-lexical --example selective
 cargo run --release --locked -p qlm-lexical --example statistics -- target/new-study
 ```
 
-* [Expression and retention](evidence/canonical/capabilities.json) — all eight unfamiliar forms had finite cost and preserved identity through append. Five were offered after prompt exposure. Greedy generation reproduced zero. The no-exposure control used one shared prompt. These are probes of distinct capabilities. The first ten teaching stories all became more expensive after append, costing 99.855 extra bits in total. This measures retention on training text. Holding the final 16 bytes constant, a third-word change gave 0.463 total variation in the next-event distribution and a fourth-word change gave zero in the supplied minimal pairs.
-* [Selective audit](evidence/canonical/selective.json) — replacing only the last check story kept discovery fixed. The union of its old and new windows required 530 of 4,282 keys to be audited, skipping 3,752. All results agreed exactly with exhaustive audit, with 25 losses and zero gains. The 14.044 versus 104.633 ms comparison excludes both complete fits. Changes to discovery, ancestors or the consuming predictor require separate validation.
-* [Statistical protocol](STATISTICS.md) — use a fresh output path. Reproduce calibration and independent confirmation across whole producer worlds. The current filter admits false structure on every null family. The alternative screens lose genuine rare signals. No change to the operating rule is authorised by these diagnostics.
+* [Expression and retention](evidence/v3/capabilities.json) — all eight unfamiliar forms had finite cost and preserved identity through append. Five were offered after prompt exposure. Greedy generation reproduced zero. The no-exposure control used one shared prompt. These are probes of distinct capabilities. The first ten teaching stories all became more expensive after append, costing 98.338 extra bits in total (99.855 in the [earlier record](evidence/canonical/capabilities.json)). This measures retention on training text. Holding the final 16 bytes constant, a third-word change gave 0.463 total variation in the next-event distribution and a fourth-word change gave zero in the supplied minimal pairs.
+* [Selective audit](evidence/v3/selective.json) — replacing only the last check story kept discovery fixed. Under v3 a key is compared with the shorter suffixes that passed, so a key must also be audited again when one of those decisions flips. The union of the old and new windows named 530 of 4,282 keys and flipped decisions added 120 extensions, skipping 3,632. All results agreed exactly with exhaustive audit, with 24 losses and zero gains. The timings exclude both complete fits and were taken on a busy machine. The [earlier record](evidence/canonical/selective.json) needed only the 530 window keys. Changes to discovery or the consuming predictor require separate validation.
+* [Statistical protocol](STATISTICS.md) — use a fresh output path. Reproduce calibration and independent confirmation across whole producer worlds. The current filter admits false structure on every null family, under v2 and under v3. The alternative screens lose genuine rare signals. No change to the operating rule is authorised by these diagnostics.

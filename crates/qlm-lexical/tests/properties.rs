@@ -159,7 +159,7 @@ fn randomized_revision_histories() -> Result<()> {
                     let k = &keys[rng.next(keys.len())];
                     let off = Model::set_span(&path, &pin, k, false)?;
                     let cut = Model::open(&path, &off)?;
-                    assert_eq!(cut.withdrawn(), Some(k.as_slice()));
+                    assert_eq!(cut.withdrawals(), std::slice::from_ref(k));
                     assert!(!cut.evidence(k).unwrap().contributes);
                     assert!(Model::set_span(&path, &pin, k, false).is_err());
                     let restored = Model::set_span(&path, &off, k, true)?;

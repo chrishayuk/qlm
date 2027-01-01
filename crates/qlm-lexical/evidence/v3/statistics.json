@@ -1,0 +1,468 @@
+{
+  "elapsed_ms": 391164,
+  "families": [
+    {
+      "candidates": 96770,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "uniform",
+      "followup": null,
+      "max_screen": null,
+      "order62": 4.976983429421457,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 3507,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "calibration",
+      "total_fit_us": 11689870,
+      "total_open_us": 1925283
+    },
+    {
+      "candidates": 117974,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "harmonic",
+      "followup": null,
+      "max_screen": null,
+      "order62": 6.1278046999411995,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 4624,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "calibration",
+      "total_fit_us": 11278904,
+      "total_open_us": 3514251
+    },
+    {
+      "candidates": 22082,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "permutation",
+      "followup": null,
+      "max_screen": null,
+      "order62": 5.731047080366414,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 1167,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "calibration",
+      "total_fit_us": 5872500,
+      "total_open_us": 568967
+    },
+    {
+      "candidates": 96898,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "uniform",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 74.7770534979958,
+        "helped": 19,
+        "hurt": 45,
+        "loss_bits": 99.69204647508822,
+        "net_bits": -24.914992977092425,
+        "ties": 0
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "order62": 5.2569777981702845,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 3404,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 65550645,
+      "total_open_us": 3203065
+    },
+    {
+      "candidates": 118524,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "harmonic",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 53.35943941865089,
+        "helped": 20,
+        "hurt": 39,
+        "loss_bits": 65.3317718396132,
+        "net_bits": -11.97233242096231,
+        "ties": 5
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0,
+          0.046875
+        ],
+        "false_worlds": 1,
+        "fdr": 0.015625,
+        "fp": 1,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "order62": 5.330947416673977,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 4655,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 40172820,
+      "total_open_us": 2578183
+    },
+    {
+      "candidates": 22219,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "discoverable_true": 0,
+      "eligible_true": 0,
+      "family": "permutation",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 87.17409795982289,
+        "helped": 14,
+        "hurt": 49,
+        "loss_bits": 142.1338143717295,
+        "net_bits": -54.95971641190661,
+        "ties": 1
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0,
+          0.09375
+        ],
+        "false_worlds": 3,
+        "fdr": 0.046875,
+        "fp": 3,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "order62": 6.162243517793653,
+      "original": {
+        "bootstrap95": [
+          1.0,
+          1.0
+        ],
+        "false_worlds": 64,
+        "fdr": 1.0,
+        "fp": 1155,
+        "possible": 0,
+        "sensitivity": null,
+        "tp": 0,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 15337761,
+      "total_open_us": 1310619
+    },
+    {
+      "candidates": 140146,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 4096,
+        "sensitivity": 1.0,
+        "tp": 4096,
+        "worlds": 64
+      },
+      "discoverable_true": 4096,
+      "eligible_true": 4096,
+      "family": "order2",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 1337.6136405296695,
+        "helped": 64,
+        "hurt": 0,
+        "loss_bits": 23.041423738498857,
+        "net_bits": 1314.5722167911706,
+        "ties": 0
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0004734848484848485,
+          0.003787878787878788
+        ],
+        "false_worlds": 5,
+        "fdr": 0.0019012237762237763,
+        "fp": 8,
+        "possible": 4096,
+        "sensitivity": 1.0,
+        "tp": 4096,
+        "worlds": 64
+      },
+      "order62": 174.65057461396825,
+      "original": {
+        "bootstrap95": [
+          0.4596914139941492,
+          0.4790282577480665
+        ],
+        "false_worlds": 64,
+        "fdr": 0.46940314675734723,
+        "fp": 3665,
+        "possible": 4096,
+        "sensitivity": 1.0,
+        "tp": 4096,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 25899900,
+      "total_open_us": 2541622
+    },
+    {
+      "candidates": 106046,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 512,
+        "sensitivity": 1.0,
+        "tp": 512,
+        "worlds": 64
+      },
+      "discoverable_true": 512,
+      "eligible_true": 512,
+      "family": "common",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 4067.4645767565403,
+        "helped": 64,
+        "hurt": 0,
+        "loss_bits": 36.15469775740734,
+        "net_bits": 4031.309878999133,
+        "ties": 0
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0,
+          0.008680555555555556
+        ],
+        "false_worlds": 2,
+        "fdr": 0.003472222222222222,
+        "fp": 2,
+        "possible": 512,
+        "sensitivity": 1.0,
+        "tp": 512,
+        "worlds": 64
+      },
+      "order62": 167.32363158222458,
+      "original": {
+        "bootstrap95": [
+          0.8635385455607318,
+          0.8777197073590245
+        ],
+        "false_worlds": 64,
+        "fdr": 0.8710981560231574,
+        "fp": 3619,
+        "possible": 512,
+        "sensitivity": 1.0,
+        "tp": 512,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 64642711,
+      "total_open_us": 4010415
+    },
+    {
+      "candidates": 100381,
+      "count_charge": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 512,
+        "sensitivity": 0.322265625,
+        "tp": 165,
+        "worlds": 64
+      },
+      "discoverable_true": 512,
+      "eligible_true": 486,
+      "family": "rare",
+      "followup": {
+        "absent": 0,
+        "gross_bits": 671.4791004339313,
+        "helped": 64,
+        "hurt": 0,
+        "loss_bits": 14.773269824238227,
+        "net_bits": 656.7058306096931,
+        "ties": 0
+      },
+      "max_screen": {
+        "bootstrap95": [
+          0.0,
+          0.0
+        ],
+        "false_worlds": 0,
+        "fdr": 0.0,
+        "fp": 0,
+        "possible": 512,
+        "sensitivity": 0.69921875,
+        "tp": 358,
+        "worlds": 64
+      },
+      "order62": 24.61977271733644,
+      "original": {
+        "bootstrap95": [
+          0.8797087509558534,
+          0.8890544659253415
+        ],
+        "false_worlds": 64,
+        "fdr": 0.8844408347064331,
+        "fp": 3634,
+        "possible": 512,
+        "sensitivity": 0.904296875,
+        "tp": 463,
+        "worlds": 64
+      },
+      "partition": "confirmation",
+      "total_fit_us": 49584232,
+      "total_open_us": 3046656
+    }
+  ],
+  "threshold": 6.1278046999411995
+}

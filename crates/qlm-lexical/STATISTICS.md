@@ -55,3 +55,22 @@ The [replication results](evidence/canonical/statistics.json) at `07ffac22` give
 | Rare mean false discovery proportion | 88.62% | 0% observed | 0% observed |
 
 The highest-gain original key cost 26.68, 19.96 and 54.24 aggregate bits across the three null follow-ups and saved 1335.95, 4096.41 and 609.14 across the positive families. Each `evidence` directory contains compressed per-world and per-origin JSONL receipts, including ties. Learn independently reconciled the 240 origin deltas in the first two original worlds per independent-letter or planted family. A story with zero net effect stays in the denominator. Sparse non-tied signs can coexist with substantial gains on a few stories. No threshold was promoted.
+
+## Deployed comparator, lexical-native-v3
+
+Through v2 the screen compared each key with a chain of every shorter suffix, while the predictor blends only those that passed. v3 measures against the chain the predictor blends. The one-bit threshold, the two-check minimum and the protocol above are unchanged. The question was whether the mismatch explained the false admissions. It does not.
+
+The [v3 results](evidence/v3/statistics.json) rerun worlds 10000–10063 with the same generators and seeds as the canonical replication, so the two runs are paired by world. The fresh calibration cutoff was 6.1278046999411995 bits.
+
+| Confirmation family | Worlds with a false admission, v2 / v3 | False admissions, v2 / v3 | Planted keys recovered, v2 / v3 | Mean false discovery proportion, v2 / v3 |
+|---|---:|---:|---:|---:|
+| Uniform | 64 / 64 | 3478 / 3404 | none planted | 100% / 100% |
+| Harmonic | 64 / 64 | 4319 / 4655 | none planted | 100% / 100% |
+| Permuted text | 64 / 64 | 1070 / 1155 | none planted | 100% / 100% |
+| Order two | 64 / 64 | 1956 / 3665 | 4096 / 4096 of 4096 | 32.04% / 46.94% |
+| Common | 64 / 64 | 3541 / 3619 | 512 / 512 of 512 | 86.75% / 87.11% |
+| Rare | 64 / 64 | 3697 / 3634 | 463 / 463 of 512 | 88.62% / 88.44% |
+
+Every null world still admits spans. Order two is worse. A likely reason, not tested here, is that once a failed shorter suffix no longer moves the comparison, more of its extensions clear one bit against the older estimate. Sensitivity is unchanged. The single-key follow-up on future stories cost 24.91, 11.97 and 54.96 aggregate bits on the uniform, harmonic and permutation fits, and saved 1314.57, 4031.31 and 656.71 on order two, common and rare. Under the v3 measurements the count charge made no false admission in any family and recovered 165 of 512 rare keys. The calibrated maximum made false admissions in 0 uniform, 1 harmonic, 3 permutation, 5 order-two, 2 common and 0 rare worlds and recovered 358 rare keys.
+
+What the change buys is consistency: a recorded gain now refers to the estimate the predictor uses, and the [naive enumeration test](src/tests.rs) states that definition independently. It is not a fix for selectivity. Thousands of candidates still meet a fixed one-bit threshold on twenty check stories. A threshold that accounts for the number of candidates remains the open decision, and no threshold was promoted here.

@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut result = json!({"n":n,"pin":pin,"open_ms":opening,"inventory":m.inventory(),"rows":format!("{:x}",rows.finalize())});
             if phase == "edit" {
                 let t = Instant::now();
-                let next = m.edit_verified(&db, &[(b"un", false)], &cancel)?;
+                let next = Model::set_spans_with(&db, m.pin(), &[(b"un", false)], &cancel)?;
                 result["edit_us"] = json!(t.elapsed().as_micros());
                 result["withdrawal"] = json!(next);
             }
@@ -68,9 +68,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "verify-edit" => {
             let m = Model::open_head(&db, &cancel)?;
+            let t = Instant::now();
+            Model::verify(&db, m.pin(), &cancel)?;
+            let replay = t.elapsed().as_millis();
             assert_eq!(m.stories().len(), n);
             assert_eq!(m.withdrawals(), [b"un".to_vec()]);
-            println!("{}", json!({"n":n,"verified":m.pin()}));
+            println!("{}", json!({"n":n,"verified":m.pin(),"replay_ms":replay}));
         }
         _ => return Err("phase".into()),
     }

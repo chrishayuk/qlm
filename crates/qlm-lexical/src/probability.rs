@@ -1,6 +1,6 @@
 use super::*;
+use compact::{Corpus, Select};
 pub const EOS: usize = 256;
-pub(super) const MAX: usize = 16;
 pub type Distribution = [f64; 257];
 
 #[derive(Default)]
@@ -17,11 +17,14 @@ impl Counts {
             self.cells.push((id, 1))
         }
     }
-    pub(super) fn blend(&self, d: &mut Distribution) {
+    fn den(&self, smoothing: f64) -> f64 {
+        self.n as f64 + self.cells.len() as f64 * smoothing
+    }
+    pub(super) fn blend(&self, d: &mut Distribution, smoothing: f64) {
         if self.n == 0 {
             return;
         }
-        let den = (self.n + self.cells.len() as u32 * 2) as f64;
+        let den = self.den(smoothing);
         let base = 1. - self.n as f64 / den;
         for p in d.iter_mut() {
             *p *= base
@@ -30,8 +33,8 @@ impl Counts {
             d[i] += n as f64 / den
         }
     }
-    pub(super) fn one(&self, p: f64, y: usize) -> f64 {
-        let den = (self.n + self.cells.len() as u32 * 2) as f64;
+    pub(super) fn one(&self, p: f64, y: usize, smoothing: f64) -> f64 {
+        let den = self.den(smoothing);
         let hits = self.cells.iter().find(|(i, _)| *i == y).map_or(0, |x| x.1);
         (1. - self.n as f64 / den) * p + hits as f64 / den
     }
@@ -65,12 +68,12 @@ fn legal(p: &[u8]) -> impl Fn(usize) -> bool {
         Some(r) => r.contains(&i),
     }
 }
-fn project(p: &[u8], d: &mut Distribution) {
+fn project(p: &[u8], d: &mut Distribution, floor: f64) {
     let ok = legal(p);
     let mut z = 0.;
     for (i, x) in d.iter_mut().enumerate() {
         // A fixed positive floor gives every valid continuation and stop support.
-        *x = if ok(i) { *x + 1e-8 } else { 0. };
+        *x = if ok(i) { *x + floor } else { 0. };
         z += *x;
     }
     for x in d {
@@ -78,9 +81,9 @@ fn project(p: &[u8], d: &mut Distribution) {
     }
 }
 
-// Return the partial word, then its suffixes with up to three preceding
-// whole-word addresses. No delimiter beyond the current prefix is visible.
-fn word_keys(p: &[u8]) -> impl Iterator<Item = &[u8]> {
+// Return the partial word, then its suffixes with the preceding whole-word
+// addresses. No delimiter beyond the current prefix is visible.
+fn word_keys(p: &[u8], contexts: usize) -> impl Iterator<Item = &[u8]> {
     let mut end = p.len();
     let mut done = false;
     std::iter::from_fn(move || {
@@ -97,13 +100,13 @@ fn word_keys(p: &[u8]) -> impl Iterator<Item = &[u8]> {
         done = end == 0 || p[end - 1] == b'\n';
         Some(&p[start..])
     })
-    .take(4)
+    .take(contexts)
 }
 // Only earlier observations can contribute. A repeated spelling can have
 // multiple witnesses. A single longest matching key is used for local votes.
-fn local(p: &[u8], d: &mut Distribution) {
+fn local(p: &[u8], keys: &[&[u8]]) -> Counts {
     let mut selected = Counts::default();
-    for key in word_keys(p) {
+    for key in keys {
         if key.is_empty() {
             continue;
         }
@@ -117,59 +120,174 @@ fn local(p: &[u8], d: &mut Distribution) {
             selected = c
         }
     }
-    selected.blend(d)
+    selected
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Uniform,
+    Marginal,
+    Fourgram,
+    Words,
+    Prompt,
+    Frequency,
+    Utility,
+    Longest,
+    Joint,
+    Disabled,
+    All,
+}
+impl Mode {
+    fn reads_words(self) -> bool {
+        matches!(
+            self,
+            Self::Words | Self::Prompt | Self::Joint | Self::Disabled | Self::All
+        )
+    }
+    fn reads_prompt(self) -> bool {
+        self.reads_words() && self != Self::Words
+    }
+}
 struct Predictor<'a> {
+    corpus: &'a Corpus,
     span: &'a Span,
     words: &'a compact::Starts,
-    mode: &'a str,
+    rule: &'a Rule,
+    mode: Mode,
     mask: Option<&'a [bool]>,
 }
 impl Predictor<'_> {
+    /// Stateless reference. Each call rereads the whole prefix.
     fn predict(&self, p: &[u8]) -> Distribution {
+        if !self.mode.reads_words() {
+            return self.combine(p, &[], &Counts::default());
+        }
+        let keys: Vec<_> = word_keys(p, self.rule.word_contexts).collect();
+        let prompt = if self.mode.reads_prompt() {
+            local(p, &keys)
+        } else {
+            Counts::default()
+        };
+        self.combine(p, &keys, &prompt)
+    }
+    fn combine(&self, p: &[u8], keys: &[&[u8]], prompt: &Counts) -> Distribution {
+        let rule = self.rule;
+        let trie = &self.span.trie;
         let mut d = self.span.base;
         match self.mode {
-            "uniform" => d.fill(1. / 257.),
-            "marginal" => (),
-            "fourgram" => {
-                self.span
-                    .trie
-                    .apply(&p[p.len().saturating_sub(3)..], &mut d, "frequency", None)
-            }
-            "words" | "prompt" | "joint" | "disabled" | "all" => {
-                for key in word_keys(p) {
-                    self.words.apply(key, &mut d);
+            Mode::Uniform => d.fill(1. / 257.),
+            Mode::Marginal => (),
+            Mode::Fourgram => trie.apply(
+                &p[p.len().saturating_sub(3)..],
+                &mut d,
+                Select::Recorded,
+                None,
+                rule,
+            ),
+            Mode::Frequency => trie.apply(p, &mut d, Select::Recorded, None, rule),
+            Mode::Utility => trie.apply(p, &mut d, Select::Screened, None, rule),
+            Mode::Longest => trie.apply(p, &mut d, Select::Longest, None, rule),
+            Mode::Words | Mode::Prompt | Mode::Joint | Mode::Disabled | Mode::All => {
+                for key in keys {
+                    self.words.apply(self.corpus.text(), key, &mut d, rule);
                 }
-                if self.mode != "words" {
-                    local(p, &mut d)
-                }
-                if matches!(self.mode, "joint" | "disabled" | "all") {
+                prompt.blend(&mut d, rule.smoothing);
+                if self.mode != Mode::Words && self.mode != Mode::Prompt {
                     let mut s = self.span.base;
-                    if self.mode == "all" {
-                        self.span.trie.apply(p, &mut s, "frequency", None);
-                    } else if self.mode == "joint" {
-                        self.span.trie.apply(p, &mut s, "utility", self.mask);
+                    match self.mode {
+                        Mode::All => trie.apply(p, &mut s, Select::Recorded, None, rule),
+                        Mode::Joint => trie.apply(p, &mut s, Select::Screened, self.mask, rule),
+                        _ => (),
                     }
+                    let w = rule.span_weight;
                     for (x, q) in d.iter_mut().zip(s) {
-                        *x = (*x + q) * 0.5
+                        *x = *x * (1. - w) + q * w
                     }
                 }
             }
-            _ => self.span.trie.apply(p, &mut d, self.mode, None),
         }
-        project(p, &mut d);
+        project(p, &mut d, rule.floor);
         d
     }
 }
-const MODES: [&str; 6] = [
-    "words",
-    "prompt",
-    "frequency",
-    "utility",
-    "longest",
-    "joint",
+
+/// One growing prefix. Equal to the stateless predictor at every length,
+/// without rereading the prefix for each byte.
+struct Cursor<'a> {
+    m: &'a Predictor<'a>,
+    text: Vec<u8>,
+    /// Word-key starts, shortest key first, each with the earlier word
+    /// starts whose following bytes still equal the key.
+    keys: Vec<(usize, Vec<u32>)>,
+    starts: Vec<u32>,
+}
+impl<'a> Cursor<'a> {
+    fn new(m: &'a Predictor<'a>, prefix: &[u8], cancel: Cancel) -> Result<Self> {
+        let mut cursor = Self {
+            m,
+            text: Vec::with_capacity(prefix.len()),
+            keys: vec![(0, vec![])],
+            starts: vec![0],
+        };
+        cursor.keys.truncate(m.rule.word_contexts);
+        for &b in prefix {
+            check(cancel)?;
+            cursor.push(b);
+        }
+        Ok(cursor)
+    }
+    fn push(&mut self, b: u8) {
+        let pos = self.text.len();
+        if !self.m.mode.reads_words() {
+            self.text.push(b);
+            return;
+        }
+        for (start, matches) in &mut self.keys {
+            let n = pos - *start;
+            matches.retain(|&s| self.text[s as usize + n] == b);
+        }
+        if b.is_ascii_whitespace() {
+            if b == b'\n' {
+                self.keys.clear();
+            } else if self.text.last().is_none_or(u8::is_ascii_whitespace) && !self.keys.is_empty()
+            {
+                self.keys.remove(0);
+            }
+            self.keys.insert(0, (pos + 1, self.starts.clone()));
+            self.keys.truncate(self.m.rule.word_contexts);
+            self.starts.push(pos as u32 + 1);
+        }
+        self.text.push(b);
+    }
+    fn predict(&self) -> Distribution {
+        let p = &self.text;
+        let keys: Vec<_> = self.keys.iter().map(|(start, _)| &p[*start..]).collect();
+        let mut prompt = Counts::default();
+        if self.m.mode.reads_prompt() {
+            let longest = self
+                .keys
+                .iter()
+                .rev()
+                .find(|(start, matches)| *start < p.len() && !matches.is_empty());
+            if let Some((start, matches)) = longest {
+                for &s in matches {
+                    prompt.add(p[s as usize + p.len() - start] as usize);
+                }
+            }
+        }
+        self.m.combine(p, &keys, &prompt)
+    }
+}
+const PROPOSERS: [(Mode, Source); 6] = [
+    (Mode::Words, Source::Words),
+    (Mode::Prompt, Source::Prompt),
+    (Mode::Frequency, Source::Frequency),
+    (Mode::Utility, Source::Utility),
+    (Mode::Longest, Source::Longest),
+    (Mode::Joint, Source::Joint),
 ];
+const PROPOSAL_BYTES: usize = 128;
+const SPELLING_BRANCHES: usize = 5;
 fn argmax(d: &Distribution) -> usize {
     (0..=EOS)
         .reduce(|a, b| if d[b] > d[a] { b } else { a })
@@ -177,7 +295,7 @@ fn argmax(d: &Distribution) -> usize {
 }
 fn alternatives(p: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Vec<String>> {
     let mut text = prefix.to_vec();
-    for _ in 0..128 {
+    for _ in 0..PROPOSAL_BYTES {
         check(cancel)?;
         let d = p.predict(&text);
         let id = argmax(&d);
@@ -194,14 +312,17 @@ fn alternatives(p: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Vec<
             ids.sort_by(|&i, &j| d[j].total_cmp(&d[i]));
             let start = text.len();
             let mut words = vec![];
-            for b in ids.into_iter().take(5) {
+            for b in ids.into_iter().take(SPELLING_BRANCHES) {
                 text.truncate(start);
                 text.push(b as u8);
-                while text.len() - prefix.len() < 128 {
+                while text.len() - prefix.len() < PROPOSAL_BYTES {
                     check(cancel)?;
                     let i = argmax(&p.predict(&text));
                     if i == EOS || (i as u8).is_ascii_whitespace() {
-                        words.push(std::str::from_utf8(&text[start..]).unwrap().to_owned());
+                        // Stop and whitespace are legal only at a scalar boundary.
+                        if let Ok(word) = std::str::from_utf8(&text[start..]) {
+                            words.push(word.to_owned());
+                        }
                         break;
                     }
                     text.push(i as u8);
@@ -248,7 +369,7 @@ fn spelling(
 fn candidate(m: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Option<String>> {
     let mut p = prefix.to_vec();
     let mut start = None;
-    for _ in 0..128 {
+    for _ in 0..PROPOSAL_BYTES {
         check(cancel)?;
         let b = argmax(&m.predict(&p));
         if b == EOS || (b as u8).is_ascii_whitespace() {
@@ -269,18 +390,20 @@ fn candidate(m: &Predictor<'_>, prefix: &[u8], cancel: Cancel) -> Result<Option<
 }
 fn validate_prefix(prefix: &[u8]) -> Result<()> {
     if prefix.len() > MAX_PREFIX_BYTES {
-        return Err("prefix byte budget".into());
+        return Err(Error::Budget("prefix byte budget"));
     }
     if std::str::from_utf8(prefix).is_err_and(|e| e.error_len().is_some()) {
-        return Err("invalid UTF-8 prefix".into());
+        return Err(Error::Request("invalid UTF-8 prefix"));
     }
     Ok(())
 }
 impl Model {
-    fn predictor(&self, mode: &'static str) -> Predictor<'_> {
+    fn predictor(&self, mode: Mode) -> Predictor<'_> {
         Predictor {
+            corpus: &self.corpus,
             span: &self.span,
             words: &self.words,
+            rule: &self.rule,
             mode,
             mask: None,
         }
@@ -288,19 +411,19 @@ impl Model {
     /// Byte events 0..255 plus EOS. An unfinished scalar permits only legal continuations.
     pub fn predict(&self, prefix: &[u8]) -> Result<Distribution> {
         validate_prefix(prefix)?;
-        Ok(self.predictor("joint").predict(prefix))
+        Ok(self.predictor(Mode::Joint).predict(prefix))
     }
     pub fn score(&self, text: &str) -> Result<Score> {
         self.score_with(text, &|| false)
     }
     /// Score every byte and exactly one stop. The empty story has no byte denominator.
     pub fn score_with(&self, text: &str, cancel: Cancel) -> Result<Score> {
-        self.score_arm(text, "joint", None, cancel)
+        self.score_arm(text, Mode::Joint, None, cancel)
     }
     fn score_arm(
         &self,
         text: &str,
-        mode: &'static str,
+        mode: Mode,
         mask: Option<&[bool]>,
         cancel: Cancel,
     ) -> Result<Score> {
@@ -308,13 +431,15 @@ impl Model {
         validate_prefix(p)?;
         let mut m = self.predictor(mode);
         m.mask = mask;
+        let mut cursor = Cursor::new(&m, &[], cancel)?;
         let mut bits = 0.;
-        for (i, &b) in p.iter().enumerate() {
+        for &b in p {
             check(cancel)?;
-            bits -= libm::log2(m.predict(&p[..i])[b as usize]);
+            bits -= libm::log2(cursor.predict()[b as usize]);
+            cursor.push(b);
         }
         check(cancel)?;
-        let stop_bits = -libm::log2(m.predict(p)[EOS]);
+        let stop_bits = -libm::log2(cursor.predict()[EOS]);
         bits += stop_bits;
         Ok(Score {
             bytes: p.len(),
@@ -336,24 +461,17 @@ impl Model {
         let p = prompt.as_bytes();
         validate_prefix(p)?;
         // Reserve space for the delimiter, spelling and final boundary read.
-        if p.len() > MAX_PREFIX_BYTES - 128 {
-            return Err("proposal prefix byte budget".into());
+        if p.len() > MAX_PREFIX_BYTES - PROPOSAL_BYTES {
+            return Err(Error::Budget("proposal prefix byte budget"));
         }
         let mut forms: BTreeMap<String, Vec<Source>> = BTreeMap::new();
-        for (mode, source) in MODES.into_iter().zip([
-            Source::Words,
-            Source::Prompt,
-            Source::Frequency,
-            Source::Utility,
-            Source::Longest,
-            Source::Joint,
-        ]) {
+        for (mode, source) in PROPOSERS {
             check(cancel)?;
             if let Some(form) = candidate(&self.predictor(mode), p, cancel)? {
                 forms.entry(form).or_default().push(source);
             }
         }
-        let joint = self.predictor("joint");
+        let joint = self.predictor(Mode::Joint);
         for form in alternatives(&joint, p, cancel)? {
             forms.entry(form).or_default().push(Source::Spelling);
         }
@@ -397,15 +515,15 @@ impl Model {
         cancel: Cancel,
     ) -> Result<Generation> {
         if max_bytes > MAX_GENERATED_BYTES || prompt.len() > MAX_PREFIX_BYTES - max_bytes {
-            return Err("generation byte budget".into());
+            return Err(Error::Budget("generation byte budget"));
         }
         check(cancel)?;
-        let mut p = prompt.as_bytes().to_vec();
-        let m = self.predictor("joint");
+        let m = self.predictor(Mode::Joint);
+        let mut cursor = Cursor::new(&m, prompt.as_bytes(), cancel)?;
         let mut stop = Stop::ByteLimit;
         for _ in 0..max_bytes {
             check(cancel)?;
-            let dist = m.predict(&p);
+            let dist = cursor.predict();
             let b = if let Some(s) = seed.as_mut() {
                 *s = s
                     .wrapping_mul(6364136223846793005)
@@ -417,7 +535,7 @@ impl Model {
                         draw < 0.
                     })
                     .or_else(|| dist.iter().rposition(|&q| q > 0.))
-                    .ok_or("empty distribution")?
+                    .unwrap_or(EOS)
             } else {
                 argmax(&dist)
             };
@@ -425,19 +543,18 @@ impl Model {
                 stop = Stop::EndStory;
                 break;
             }
-            p.push(b as u8);
+            cursor.push(b as u8);
         }
-        let tail = &p[prompt.len()..];
+        let tail = &cursor.text[prompt.len()..];
         let text = match std::str::from_utf8(tail) {
-            Ok(t) => t.to_owned(),
-            Err(e) if e.error_len().is_none() && stop == Stop::ByteLimit => {
-                std::str::from_utf8(&tail[..e.valid_up_to()])
-                    .map_err(err)?
-                    .to_owned()
-            }
-            Err(e) => return Err(err(e)),
+            Ok(t) => t,
+            // Only a byte limit can leave a scalar unfinished.
+            Err(e) => std::str::from_utf8(&tail[..e.valid_up_to()]).map_err(storage)?,
         };
-        Ok(Generation { text, stop })
+        Ok(Generation {
+            text: text.to_owned(),
+            stop,
+        })
     }
 }
 
@@ -464,25 +581,30 @@ impl Model {
         seed: u64,
         cancel: Cancel,
     ) -> Result<Vec<ControlScores>> {
-        if self.withdrawn().is_some() || texts.is_empty() || texts.len() > MAX_STORIES {
-            return Err("expected intact revision and bounded nonempty panel".into());
+        if !self.disabled.is_empty() {
+            return Err(Error::Request(
+                "controls need a revision with no withdrawal",
+            ));
+        }
+        if texts.is_empty() || texts.len() > MAX_STORIES {
+            return Err(Error::Budget("control panel story count"));
         }
         let flags = self.span.trie.shuffled(seed, cancel)?;
-        let charged = self.span.trie.charged(cancel)?;
+        let charged = self.span.trie.charged(&self.rule, cancel)?;
         let charged_keys = charged.iter().filter(|&&active| active).count();
         texts
             .iter()
             .map(|text| {
                 let score = |mode| self.score_arm(text, mode, None, cancel);
                 Ok(ControlScores {
-                    uniform: score("uniform")?,
-                    marginal: score("marginal")?,
-                    fourgram: score("fourgram")?,
-                    disabled: score("disabled")?,
-                    prompt: score("prompt")?,
-                    all: score("all")?,
-                    shuffled: self.score_arm(text, "joint", Some(&flags), cancel)?,
-                    charged: self.score_arm(text, "joint", Some(&charged), cancel)?,
+                    uniform: score(Mode::Uniform)?,
+                    marginal: score(Mode::Marginal)?,
+                    fourgram: score(Mode::Fourgram)?,
+                    disabled: score(Mode::Disabled)?,
+                    prompt: score(Mode::Prompt)?,
+                    all: score(Mode::All)?,
+                    shuffled: self.score_arm(text, Mode::Joint, Some(&flags), cancel)?,
+                    charged: self.score_arm(text, Mode::Joint, Some(&charged), cancel)?,
                     charged_keys,
                     full: self.score_with(text, cancel)?,
                 })
@@ -509,11 +631,69 @@ mod tests {
             (&[0xf4, 0x80], 64),
         ] {
             let mut row = [1. / 257.; 257];
-            project(prefix, &mut row);
+            project(prefix, &mut row, 1e-8);
             assert_eq!(row[EOS] > 0., count == 180);
             let support: Vec<_> = row.iter().filter(|&&p| p > 0.).collect();
             assert_eq!(support.len(), count);
             assert!(support.iter().all(|p| *p == support[0]));
         }
+    }
+
+    // The cursor and the stateless predictor are declared equivalent paths.
+    #[test]
+    fn cursor_equals_stateless_prediction_in_every_mode() -> Result<()> {
+        let dir = tempfile::tempdir().map_err(storage)?;
+        let path = dir.path().join("db");
+        let docs: Vec<String> = include_str!("../fixtures/teaching.txt")
+            .lines()
+            .map(str::to_owned)
+            .chain(["a  b\tb a\r\nb a  b".to_owned(), " \n\n a a".to_owned()])
+            .collect();
+        let model = Model::open(&path, &Model::build(&path, &docs)?)?;
+        let mut texts = docs.clone();
+        texts.extend(
+            [
+                "",
+                " ",
+                "\n",
+                "  a  a \n a a\ta\x0ca  a",
+                "the the the\nthe the  the 🫖 the 🫖 t",
+                "a b c d e a b c d e a b c d x a b c d",
+                "x\r\n\r\nx x\r\nx",
+            ]
+            .map(str::to_owned),
+        );
+        for mode in [
+            Mode::Uniform,
+            Mode::Marginal,
+            Mode::Fourgram,
+            Mode::Words,
+            Mode::Prompt,
+            Mode::Frequency,
+            Mode::Utility,
+            Mode::Longest,
+            Mode::Joint,
+            Mode::Disabled,
+            Mode::All,
+        ] {
+            let m = model.predictor(mode);
+            for text in &texts {
+                let mut cursor = Cursor::new(&m, &[], &|| false)?;
+                for i in 0..=text.len() {
+                    let p = &text.as_bytes()[..i];
+                    assert_eq!(
+                        cursor.predict().map(f64::to_bits),
+                        m.predict(p).map(f64::to_bits),
+                        "{text:?} at {i}"
+                    );
+                    let resumed = Cursor::new(&m, p, &|| false)?;
+                    assert_eq!(resumed.keys, cursor.keys);
+                    if let Some(&b) = text.as_bytes().get(i) {
+                        cursor.push(b);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }

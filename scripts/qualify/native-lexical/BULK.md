@@ -1,5 +1,7 @@
 # Full inventory with bulk publication
 
+**Record of `lexical-native-v2` at `62d7ba49`.** The current definition is v3. It opens a revision without refitting, so `edit_verified` and full parent verification on `set_spans_with` no longer exist, and the rejection script below expects the v2 message. See the [crate README](../../../crates/qlm-lexical/README.md) and its [v3 costs](../../../crates/qlm-lexical/BENCHMARKS.md).
+
 This follow-up keeps every recorded span, including keys that fail the local
 screen. It uses released Knotrail 0.10.2. Core owns all storage and indexes.
 The prediction rule, proposal paths and screen remain unchanged.
