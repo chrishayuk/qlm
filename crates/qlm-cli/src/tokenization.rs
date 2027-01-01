@@ -10,11 +10,15 @@ use std::{io::Read, path::Path};
 pub const HELP: &str =
     "qlm tokenization demo NEW_DB --stories N --text TEXT --word WORD [--withdraw SPAN]
 qlm tokenization inspect DB --pin PIN --text TEXT --word WORD
+qlm tokenization verify DB --pin PIN
+qlm tokenization sources DB --pin PIN [--withdraw NAME] [--restore NAME]
 Add --view text for a readable tour. The default view is JSON.
 qlm-lexical candidate. Demo cycles ten synthetic examples, 1 to 100000 stories.
 Inspect reads a saved revision. Text up to 512 UTF-8 bytes. One invented form up to 96 bytes.
 Use --input - instead of text, word and withdrawal flags for a UTF-8 JSON object on stdin.
-Withdrawal and restoration run on a new demo only. Ctrl-C stops the job.";
+Span withdrawal and restoration run on a new demo only. Ctrl-C stops the job.
+Verify refits the saved stories and fails unless the stored evidence equals the refit.
+Sources lists the word and prompt sources. A change needs the current revision and prints the new one.";
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let mode = args.next().unwrap_or_default();
@@ -59,6 +63,47 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     if !matches!(view.as_str(), "text" | "json") {
         return Err(HELP.into());
     }
+    let stop = &interrupt::requested;
+    if matches!(mode.as_str(), "verify" | "sources") {
+        let pin = need(&mut opts, "--pin")?;
+        // Replayed is said only when the replay ran on this pin in this call.
+        let mut result = json!({"evidence":"stated"});
+        if mode == "verify" {
+            Model::verify(path, &pin, stop)?;
+            result["evidence"] = json!("replayed");
+        }
+        let off = opts.remove("--withdraw");
+        let on = opts.remove("--restore");
+        if !opts.is_empty() || (mode == "verify" && (off.is_some() || on.is_some())) {
+            return Err(HELP.into());
+        }
+        let changes: Vec<(&str, bool)> = off
+            .iter()
+            .map(|n| (n.as_str(), false))
+            .chain(on.iter().map(|n| (n.as_str(), true)))
+            .collect();
+        let head = if changes.is_empty() {
+            pin.clone()
+        } else {
+            result["parent"] = json!(pin);
+            Model::set_sources(path, &pin, &changes, stop)?
+        };
+        let m = Model::open(path, &head, stop)?;
+        result["pin"] = json!(m.pin());
+        result["stories"] = json!(m.stories().len());
+        result["sources"] = json!(m.sources());
+        if view == "text" {
+            println!("qlm-lexical · {} stories · {}", result["stories"], m.pin());
+            show_evidence(&result);
+            show_sources(&result)?;
+        } else {
+            println!(
+                "{}",
+                json!({"schema":"qlm.tokenization.v1","result":result})
+            );
+        }
+        return Ok(());
+    }
     let text = need(&mut opts, "--text")?;
     let word = need(&mut opts, "--word")?;
     if text.len() > 512
@@ -68,7 +113,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     {
         return Err("invalid demo text or word, see qlm tokenization --help".into());
     }
-    let stop = &interrupt::requested;
     let mut key = None;
     let pin = match mode.as_str() {
         "demo" => {
@@ -113,6 +157,33 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     Ok(())
 }
 
+fn show_evidence(r: &Value) {
+    if r["evidence"] == "replayed" {
+        println!("Evidence replayed · stored evidence equals a refit of the saved stories");
+    } else {
+        println!("Evidence as stated · not replayed, run qlm tokenization verify to check it");
+    }
+}
+
+fn show_sources(r: &Value) -> Result<()> {
+    println!("Word and prompt sources · stated gain in the word estimate alone");
+    for s in r["sources"].as_array().ok_or("missing sources")? {
+        println!(
+            "  {:<10} {}  {} stories, {} checks, {:+.4} bits",
+            s["name"].as_str().ok_or("missing name")?,
+            if s["contributes"] == true {
+                "permitted"
+            } else {
+                "withdrawn"
+            },
+            s["stories"],
+            s["checks"],
+            s["gain"].as_f64().ok_or("missing gain")?
+        );
+    }
+    Ok(())
+}
+
 fn show(r: &Value) -> Result<()> {
     let text = r["text"].as_str().ok_or("missing probe")?;
     println!("qlm-lexical · {} stories · {}", r["stories"], r["pin"]);
@@ -122,6 +193,7 @@ fn show(r: &Value) -> Result<()> {
         text.len(),
         r["score"]["bits"].as_f64().ok_or("missing score")?
     );
+    show_evidence(r);
     println!("UTF-8 {:02x?}", text.as_bytes());
     println!("Occurrences  [start, end)  identity");
     for w in r["words"].as_array().ok_or("missing words")? {
@@ -170,6 +242,7 @@ fn show(r: &Value) -> Result<()> {
             println!("  Restored revision {}", x["restored_pin"]);
         }
     }
+    show_sources(r)?;
     let a = &r["invention"];
     println!(
         "Invent {} · proposed {} · generated first {}",

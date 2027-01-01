@@ -43,7 +43,7 @@ pub fn inspect(m: &Model, text: &str, cancel: Cancel) -> Result<Value> {
     }
     Ok(
         json!({"pin":m.pin(),"stories":m.stories().len(),"text":text,"bytes":text.as_bytes(),"words":m.prompt_words(text)?,"proposals":m.proposals(text,cancel)?,
-        "score":m.score(text,cancel)?,"spans":spans,"sources":m.sources()}),
+        "score":m.score(text,cancel)?,"spans":spans,"sources":m.sources(),"evidence":"stated"}),
     )
 }
 

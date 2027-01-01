@@ -85,6 +85,25 @@ PY
 
 The [Rust example](../crates/qlm-api/examples/tokenization.rs) appends to one repository and refits at each step. These are nested prefixes of ten cycling lines. They illustrate the mechanism and deliberately reuse text between fit and check. They cannot establish generalisation. Among the displayed keys, `un` first contributes at the 100-story snapshot and `ly` at 10,000. An absent key has insufficient fit evidence for a record. A recorded key can still have its contribution switched off. Each snapshot bounds when a decision was first seen.
 
+### 5. Check the saved evidence and withdraw a word source
+
+```bash
+"$lex" tokenization verify "$tour/overlap.db" --pin "$saved" --view text
+head=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["result"]["intervention"]["restored_pin"])' "$tour/run.json")
+"$lex" tokenization sources "$tour/overlap.db" --pin "$head" \
+  --withdraw prompt > "$tour/sources.json"
+python3 - "$tour/sources.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1]))["result"]
+assert r["parent"] != r["pin"]
+print([(s["name"], s["contributes"]) for s in r["sources"]])
+PY
+```
+
+Opening a revision takes its stored evidence as stated. `verify` refits the saved stories and fails, naming the first difference, unless the stored counts, measurements and contributions equal the refit. Run it on any repository you did not fit yourself. Every other report says `"evidence": "stated"`. Only `verify` says `"replayed"`, for the revision it was given, and nothing in the repository records that a check ran.
+
+The word half of the predictor is five named sources. `history-0` to `history-3` look up the partial word with that many preceding words. `prompt` repeats what followed the same address earlier in your own prefix. Each has a record in the graph with a measurement and a standing. `sources` lists them, and `--withdraw` or `--restore` publishes a new revision from the one you name. A change must name the latest revision of the repository. Step 2 withdrew and restored a span, so the latest revision is its `restored_pin`. An older pin is refused as a stale parent. Withdrawing a source leaves its measurement in place and stops its vote. Restoring it returns every probability exactly.
+
 ## How a span earns a vote
 
 The first 80% of stories, rounded down, supply candidate byte suffixes of length 1–16 with at least four occurrences. On the remaining stories the learner compares the probability of the actual next byte or stop against an estimate from the shorter suffixes that passed the same screen. It sums the base-two logarithms of the probability ratios. The threshold is **at least two checks and more than one bit saved**. A common phrase can add almost nothing if its shorter ending already predicts the next byte well. Deployment uses counts from the whole lesson. Repeated checks from the same story need not be independent.
