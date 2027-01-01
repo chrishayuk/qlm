@@ -26,6 +26,8 @@ pub struct Rule {
     /// The partial word plus preceding whole words used as historical addresses.
     pub word_contexts: usize,
     pub word_lookup_bytes: usize,
+    /// Word starts a context needs before it is stored and votes.
+    pub minimum_word_count: u32,
     /// Most held-out stories, taken in order from the fit boundary, that measure a word source.
     pub source_check_stories: usize,
 }
@@ -44,6 +46,7 @@ impl Rule {
             span_weight: 0.5,
             word_contexts: 4,
             word_lookup_bytes: MAX_WORD_LOOKUP_BYTES,
+            minimum_word_count: 2,
             source_check_stories: 128,
         }
     }
@@ -68,6 +71,7 @@ impl Rule {
             || !unit(self.span_weight)
             || self.word_contexts > 16
             || !(1..=MAX_WORD_LOOKUP_BYTES).contains(&self.word_lookup_bytes)
+            || self.minimum_word_count == 0
             || self.source_check_stories > super::MAX_STORIES
         {
             return Err(Error::Rejected("invalid predictor rule".into()));

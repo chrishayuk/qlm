@@ -2,7 +2,9 @@
 
 **Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
 
-**Current definition `lexical-native-v5`.** It states each span by its first byte and a link to its parent, identifies spans by the inventory slot they were admitted at and derives contribution from the stated evidence under the stated rule. Predictions, counts and proposals equal v4. The synthetic ladder was regenerated under v5 and differs from v4 only in its pins and storage. Statements below about v4 hold for v5.
+**Current definition `lexical-native-v6`.** It stores each word context reached at least twice as a graph node, with its byte, its following counts and a link to the context it extends, and stops contexts reached once from voting. Opening reads no story text to predict. Predictions change, by the measured amount: every row and offer equals the v5 text index with contexts reached once excluded. The control records, public fixture, synthetic ladder and conformance reference were regenerated under v6, and each difference is reported where it is used.
+
+**Introduced with `lexical-native-v5`.** It states each span by its first byte and a link to its parent, identifies spans by the inventory slot they were admitted at and derives contribution from the stated evidence under the stated rule. Predictions, counts and proposals equal v4. The synthetic ladder was regenerated under v5 and differs from v4 only in its pins and storage. Statements below about v4 hold for v5.
 
 **Introduced with `lexical-native-v4`.** It adds the word and prompt sources to the graph and leaves every prediction as it was under v3. The control records, public fixture and synthetic ladder were regenerated under v4 and differ from v3 only in their pins. Statements below about v3 measurements hold for v4.
 
@@ -31,7 +33,7 @@ A stronger claim would need a separate decision bound to the producer, consumer,
 
 The [Rust diagnostic](../crates/qlm-api/examples/lexical_qualification.rs) fits 100 stories of 128 ASCII bytes for each seed from 1 through 64. The two null generators draw letters a–h independently with uniform or inverse-rank frequencies. The positive control follows an eight-letter cycle with random starting points. Stories have fixed lengths and an explicit stop, so boundary effects and frequency estimation can still matter.
 
-The first 80 stories supply candidates. The next 20 supply checks. A key counts once per fit even if it occurs many times. The table aggregates the [192 fit records](../scripts/qualify/lexical/controls.jsonl), refitted under v3. Under v2 the retained counts were 3,743, 4,379 and 1,024. Recorded and retained counts are split by key length in each record.
+The first 80 stories supply candidates. The next 20 supply checks. A key counts once per fit even if it occurs many times. The table aggregates the [192 fit records](../scripts/qualify/lexical/controls.jsonl), refitted under v3 and again under v6, with every retained and recorded count unchanged. Under v2 the retained counts were 3,743, 4,379 and 1,024. Recorded and retained counts are split by key length in each record.
 
 | Corpus | Fits retaining any span | Retained / recorded keys | Fits retaining `a` | Helped / hurt on further draws |
 | --- | ---: | ---: | ---: | ---: |
@@ -39,7 +41,7 @@ The first 80 stories supply candidates. The next 20 supply checks. A key counts 
 | Inverse rank | 64/64 | 4,685 / 116,898 | 42 | 32 / 10 |
 | Cycle | 64/64 | 1,026 / 8,192 | 64 | 64 / 0 |
 
-For an exploratory follow-up we fixed the key `a`. Wherever retained, we withdrew only that key, scored 20 further stories from seed + 10,000 with and without it, then restored it. “Helped” counts fits where enabling it reduced total bits across the 20 stories. The enabled key saved 1.28 bits across 30,720 uniform bytes, 12.87 across 107,520 inverse-rank bytes and 177.28 across 163,840 cycle bytes, including stop costs. Cycle strings can recur exactly. These conditional totals measure a single intervention and cannot estimate the contribution of all spans.
+For an exploratory follow-up we fixed the key `a`. Wherever retained, we withdrew only that key, scored 20 further stories from seed + 10,000 with and without it, then restored it. “Helped” counts fits where enabling it reduced total bits across the 20 stories. The enabled key saved 1.13 bits across 30,720 uniform bytes (1.28 under v5), 12.89 across 107,520 inverse-rank bytes (12.87) and 177.28 across 163,840 cycle bytes, including stop costs. Cycle strings can recur exactly. These conditional totals measure a single intervention and cannot estimate the contribution of all spans.
 
 Many candidates compete on a small check set. The four-occurrence minimum, two-check minimum, one-bit threshold, 16-byte span limit, 128-byte lookup bound, equal blend and 1e-8 floor are supplied choices. Neither the repeating [teaching fixture](../examples/data/vocabulary.txt) nor these controls justify their values. A replacement rule needs independent calibration, a matched simpler predictor and a new confirmation population.
 
@@ -169,7 +171,7 @@ python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
 
-The [public combination fixture](../scripts/qualify/lexical/public.json) was refitted under v3. Under v5 only its pin changed, and it was regenerated. The full arm and the shuffled arm differ from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.77587 (0.82377 under v2) versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. It passes 144 of 9,442 recorded keys, against 136 under v2. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
+The [public combination fixture](../scripts/qualify/lexical/public.json) was refitted under v3. Under v5 only its pin changed. Under v6 the word half changed and the fixture was regenerated. The full arm and the shuffled arm differ from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. Under v6 the full learner scores 0.77427 (0.77587 under v5, 0.82377 under v2) versus 0.63597 for all recorded keys and 0.62287 for words and prompt alone. It passes 144 of 9,442 recorded keys, as under v5, against 136 under v2. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
 
 ## External inputs and limits
 

@@ -21,6 +21,9 @@ const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
 const SOURCES: Id = 6;
+// The empty word context, with the counts of every word start. Its ordered
+// uses name every stored context.
+const WORDS: Id = 7;
 // Two adjacent IDs per word source: its definition, then its evidence.
 const SOURCE: Id = 100;
 // Every span identity has this bit set. No other identity reaches it.
@@ -31,6 +34,12 @@ const SPANS: Id = 1 << 60;
 fn span_id(slot: usize) -> Id {
     SPANS + 2 * slot as Id
 }
+// Every word context identity lies between these two. A context's identity is
+// the slot it was admitted at, and says nothing about its bytes.
+const CONTEXTS: Id = 1 << 59;
+fn context_id(slot: usize) -> Id {
+    CONTEXTS + slot as Id
+}
 mod bulk;
 mod projection;
 mod publication;
@@ -38,7 +47,7 @@ mod publication;
 // predictor node carries every supplied parameter, and each word and prompt
 // source is a definition with its own measured evidence and standing.
 // The version also participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v5/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v6/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -52,7 +61,7 @@ fn node(id: Id, label: &str, properties: &[(&str, Value)]) -> Result<Body> {
 }
 fn dependency(owner: Id, slot: Id, target: Id, role: &str) -> Result<EdgeDecl> {
     // Membership uses name targets, so insertion never changes a sibling's identity.
-    let id = if owner == INVENTORY || owner == FACTS {
+    let id = if owner == INVENTORY || owner == FACTS || owner == WORDS {
         target * 4
     } else {
         owner * 4 + slot + 1
@@ -90,6 +99,10 @@ fn predictor(rule: &Rule, version: &str) -> Result<Body> {
                 "source_check_stories",
                 Value::Uint(rule.source_check_stories as u64),
             ),
+            (
+                "minimum_word_count",
+                Value::Uint(rule.minimum_word_count.into()),
+            ),
         ],
     )
 }
@@ -124,6 +137,7 @@ fn read_rule(g: &Graph) -> Result<Rule> {
         word_contexts: size("word_contexts")?,
         word_lookup_bytes: size("word_lookup_bytes")?,
         source_check_stories: size("source_check_stories")?,
+        minimum_word_count: count("minimum_word_count")?,
     };
     exact(g, RULE, predictor(&rule, VERSION)?)?;
     Ok(rule)
@@ -145,6 +159,7 @@ fn roots(rule: &Rule) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
                 dependency(ROOT, 0, RULE, "Predictor")?,
                 dependency(ROOT, 1, INVENTORY, "Retained")?,
                 dependency(ROOT, 2, SOURCES, "WordEvidence")?,
+                dependency(ROOT, 3, WORDS, "WordContexts")?,
             ],
         ),
         (
@@ -339,6 +354,7 @@ fn live(path: &Path, pin: &str) -> Result<(Repository, knotrail::Pin)> {
 pub(super) struct Snapshot {
     pub corpus: Corpus,
     pub span: Span,
+    pub words: crate::words::Words,
     pub disabled: Vec<Vec<u8>>,
     pub sources: Vec<SourceEvidence>,
     pub rule: Rule,
@@ -387,10 +403,12 @@ fn observations(g: &Graph, cancel: Cancel) -> Result<(Corpus, Rule)> {
 fn snapshot(g: &Graph, cancel: Cancel) -> Result<Snapshot> {
     let (corpus, rule) = observations(g, cancel)?;
     let (span, disabled) = projection::load(g, corpus.len(), &rule, cancel)?;
+    let words = projection::load_words(g, &rule, cancel)?;
     let sources = projection::load_sources(g, &rule)?;
     Ok(Snapshot {
         corpus,
         span,
+        words,
         disabled,
         sources,
         rule,
@@ -611,10 +629,11 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v5/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v6/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [
+            "lexical-native-v5/log2-libm-0.2.16",
             "lexical-native-v4/log2-libm-0.2.16",
             "lexical-native-v3/log2-libm-0.2.16",
             "lexical-native-v2/log2-libm-0.2.16",

@@ -83,7 +83,7 @@ fn project(p: &[u8], d: &mut Distribution, floor: f64) {
 
 // Return the partial word, then its suffixes with the preceding whole-word
 // addresses. No delimiter beyond the current prefix is visible.
-fn word_keys(p: &[u8], contexts: usize) -> impl Iterator<Item = &[u8]> {
+pub(super) fn word_keys(p: &[u8], contexts: usize) -> impl Iterator<Item = &[u8]> {
     let mut end = p.len();
     let mut done = false;
     std::iter::from_fn(move || {
@@ -149,9 +149,8 @@ impl Mode {
     }
 }
 struct Predictor<'a> {
-    corpus: &'a Corpus,
     span: &'a Span,
-    words: &'a compact::Starts,
+    words: &'a crate::words::Words,
     rule: &'a Rule,
     mode: Mode,
     mask: Option<&'a [bool]>,
@@ -191,7 +190,7 @@ impl Predictor<'_> {
             Mode::Longest => trie.apply(p, &mut d, Select::Longest, None, rule),
             Mode::Words | Mode::Prompt | Mode::Joint | Mode::Disabled | Mode::All => {
                 for (key, _) in keys.iter().zip(self.sources).filter(|x| *x.1) {
-                    self.words.apply(self.corpus.text(), key, &mut d, rule);
+                    self.words.apply(key, &mut d, rule);
                 }
                 if self.sources[rule.word_contexts] {
                     prompt.blend(&mut d, rule.smoothing);
@@ -325,7 +324,7 @@ pub(super) fn measure_sources(
     let fit = rule.fit_stories;
     let panel = fit..corpus.len().min(fit + rule.source_check_stories);
     let head = corpus.prefix(fit);
-    let words = compact::Starts::new(&head, cancel)?;
+    let words = crate::words::Words::build(&head, rule, false, cancel)?.words;
     let span = Span {
         trie: compact::Trie::from_graph(0, 0),
         base: *base,
@@ -333,7 +332,6 @@ pub(super) fn measure_sources(
     };
     let every = vec![true; rule.word_contexts + 1];
     let reader = Predictor {
-        corpus: &head,
         span: &span,
         words: &words,
         rule,
@@ -355,7 +353,7 @@ pub(super) fn measure_sources(
                 let (keys, prompt) = cursor.parts();
                 let mut without = *base;
                 for key in keys.iter().take(candidate) {
-                    words.apply(head.text(), key, &mut without, rule);
+                    words.apply(key, &mut without, rule);
                 }
                 let mut with = without;
                 let seen = if candidate == rule.word_contexts {
@@ -363,7 +361,7 @@ pub(super) fn measure_sources(
                     prompt.n > 0
                 } else {
                     keys.get(candidate)
-                        .is_some_and(|key| words.apply(head.text(), key, &mut with, rule))
+                        .is_some_and(|key| words.apply(key, &mut with, rule))
                 };
                 if seen {
                     let y = bytes.get(i).map_or(EOS, |&b| b as usize);
@@ -510,7 +508,6 @@ fn validate_prefix(prefix: &[u8]) -> Result<()> {
 impl Model {
     fn predictor(&self, mode: Mode) -> Predictor<'_> {
         Predictor {
-            corpus: &self.corpus,
             span: &self.span,
             words: &self.words,
             rule: &self.rule,

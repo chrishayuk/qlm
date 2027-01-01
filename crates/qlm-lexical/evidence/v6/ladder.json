@@ -1,0 +1,1561 @@
+{
+  "machine": "Darwin 27.0.0 arm64\nrustc 1.98.0 (88d9e12ae 2026-08-18)\nbinary: rustc\ncommit-hash: 88d9e12ae178fab0fb5cc050a94da85685d449ea\ncommit-date: 2026-08-18\nhost: aarch64-apple-darwin\nrelease: 1.98.0\nLLVM version: 22.1.8\nba8e3db863d4393d9855f0fc8bd9fbf2cfa2f819\nmachdep.cpu.brand_string: Apple M3 Max\nhw.memsize: 137438953472\nhw.ncpu: 16\n",
+  "profiles": [
+    {
+      "evaluate": {
+        "bytes_per_observed_word_identity": 20999.641791044774,
+        "bytes_per_qualified_key": 13399.771428571428,
+        "discover_and_publish_candidates_s": 28780.41620349875,
+        "held_sha256": "58192e765139352ba6ca6d53fb69dc1d3bb3300b95b4833ceee37188e165293d",
+        "identities": 134,
+        "peak_bytes": 9027584,
+        "pin": "402e7ce33edbfc007012e11095329eb99ed704b1d4aeb9a6484d694409aad493",
+        "quality": {
+          "bpb": {
+            "all": 1.9617758465307114,
+            "charged": 1.9396495094543849,
+            "disabled": 2.2364299478932232,
+            "fourgram": 2.312528254852731,
+            "full": 1.7994135067705246,
+            "marginal": 4.652808724314708,
+            "prompt": 1.9428552415362128,
+            "shuffled": 2.0036081615625307,
+            "uniform": 7.615552956306329
+          },
+          "bytes": 3647,
+          "charged_keys": 83,
+          "coverage_and_hit": [
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ]
+          ],
+          "full_vs_disabled": {
+            "gross_gain_bits": 1593.7989607744803,
+            "gross_loss_bits": 0.0
+          },
+          "proposals": {
+            "covered": 58,
+            "first_ns": 312542,
+            "mass_top1": 58,
+            "novel": 6,
+            "novel_covered": 0,
+            "novel_top1": 0,
+            "offered": 320,
+            "p50_ns": 282041,
+            "p95_ns": 315875
+          },
+          "scored_events_s": 709554.5313020431,
+          "stories": 64,
+          "story_bits": [
+            218.42447148448696,
+            81.81178886706067,
+            87.14456328636624,
+            92.2540159348944,
+            86.76167488069133,
+            133.45902725222578,
+            83.8163418789363,
+            91.57698824326184,
+            93.43186006438978,
+            87.24973636175828,
+            129.96919193551685,
+            168.07883459238593,
+            85.61029134912268,
+            83.93730230436802,
+            78.51889011228809,
+            135.8246462909362,
+            83.85910480356173,
+            86.47260930117069,
+            83.35883844644391,
+            86.75566916548456,
+            134.2137618357014,
+            79.3577221595948,
+            164.73589028531742,
+            89.62116484381693,
+            86.18050977904004,
+            130.4274430515715,
+            83.42491300203235,
+            91.26462391609823,
+            86.81664905643424,
+            81.65331303146591,
+            129.96919193551685,
+            84.99145962132704,
+            85.19989756837968,
+            164.51022694286053,
+            79.12552811027817,
+            135.8246462909362,
+            82.67605064031311,
+            83.96312998354742,
+            81.69488339593332,
+            85.00555986752809,
+            134.2137618357014,
+            82.34233536030757,
+            87.00873312413401,
+            92.77196995323834,
+            163.05413317413195,
+            130.4274430515715,
+            80.57543363940843,
+            88.67348494103615,
+            88.41164764837296,
+            83.34217501192815,
+            129.96919193551685,
+            86.11326646708142,
+            85.79040901254604,
+            84.55314353914518,
+            79.53978968445477,
+            216.10404269098225,
+            85.31620596406349,
+            86.68234985703809,
+            83.96060994220517,
+            87.45597896653109,
+            134.2137618357014,
+            79.53435678929476,
+            84.24607974873214,
+            89.18834314593707
+          ]
+        }
+      },
+      "fit": {
+        "bytes": 6396,
+        "bytes_per_story": 28139.52,
+        "bytes_s": 43251.772095295586,
+        "fit_ns": 147878334,
+        "n": 100,
+        "panel": "synthetic-v1",
+        "peak_bytes": 19267584,
+        "persisted_bytes": 2813952,
+        "pin": "402e7ce33edbfc007012e11095329eb99ed704b1d4aeb9a6484d694409aad493",
+        "sha256": "12a7cefdc7a1ab72dcb74662fdb81528c49c3331cc87136cbe6a1cfd752176a7"
+      },
+      "open": {
+        "candidates": 4256,
+        "peak_bytes": 8945664,
+        "pin": "402e7ce33edbfc007012e11095329eb99ed704b1d4aeb9a6484d694409aad493",
+        "qualified": 210,
+        "reopen_ns": 20935375
+      }
+    },
+    {
+      "evaluate": {
+        "bytes_per_observed_word_identity": 37672.054421768706,
+        "bytes_per_qualified_key": 13949.098236775819,
+        "discover_and_publish_candidates_s": 40846.24414832971,
+        "held_sha256": "58192e765139352ba6ca6d53fb69dc1d3bb3300b95b4833ceee37188e165293d",
+        "identities": 147,
+        "peak_bytes": 10665984,
+        "pin": "29ea01dd1346a33eb23f2bcb6e697afc09a81c4ac8e47a3b2c0f4e33c65dc732",
+        "quality": {
+          "bpb": {
+            "all": 2.3475259782775626,
+            "charged": 1.932995365659816,
+            "disabled": 2.234904514876854,
+            "fourgram": 2.9092655121833437,
+            "full": 1.971986208357501,
+            "marginal": 4.6689934137701625,
+            "prompt": 2.3074777148719727,
+            "shuffled": 2.2807508744045557,
+            "uniform": 7.615552956306329
+          },
+          "bytes": 3647,
+          "charged_keys": 230,
+          "coverage_and_hit": [
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ]
+          ],
+          "full_vs_disabled": {
+            "gross_gain_bits": 989.0063017109223,
+            "gross_loss_bits": 30.14323783484474
+          },
+          "proposals": {
+            "covered": 58,
+            "first_ns": 313334,
+            "mass_top1": 58,
+            "novel": 6,
+            "novel_covered": 0,
+            "novel_top1": 0,
+            "offered": 320,
+            "p50_ns": 275208,
+            "p95_ns": 313708
+          },
+          "scored_events_s": 797671.3413517466,
+          "stories": 64,
+          "story_bits": [
+            233.48107260199458,
+            88.28772431790945,
+            88.7950393953062,
+            99.3590006708821,
+            91.90182252317597,
+            152.1537429833935,
+            88.48496990274836,
+            99.67244946796899,
+            92.42191472812368,
+            88.31372433781004,
+            149.28721563003458,
+            175.851187540436,
+            91.86926874896153,
+            89.75533913926685,
+            88.5639446840887,
+            164.06487407215735,
+            92.78791672590833,
+            89.29330589879594,
+            88.78379769341218,
+            100.3188229073944,
+            155.6285722022204,
+            88.5114537038708,
+            166.57229271945306,
+            100.0043714615089,
+            92.17823029527644,
+            152.17600010811964,
+            88.76412295593374,
+            99.74232987422516,
+            92.40749234084808,
+            88.38411166935414,
+            151.91385578420196,
+            99.48120465992403,
+            92.20889403445005,
+            166.92311518812505,
+            87.94456580780805,
+            163.40595348667375,
+            91.83701841108248,
+            88.21092979004477,
+            87.63154456229627,
+            99.22335789756951,
+            155.57827901324345,
+            88.27939981604868,
+            88.52615046925695,
+            99.58802975971182,
+            169.91303624645008,
+            152.12574103275517,
+            88.46744937767694,
+            99.62783236712121,
+            92.50321593521554,
+            88.55198588661872,
+            151.91385578420196,
+            99.63455972121281,
+            92.35923864135837,
+            89.21948853987021,
+            88.11234237305217,
+            241.26861550705854,
+            91.92797767515455,
+            88.25806661963664,
+            87.84230178026098,
+            99.47750854494387,
+            155.57184889670032,
+            88.40790617319036,
+            88.53788284143779,
+            99.54443795487546
+          ]
+        }
+      },
+      "fit": {
+        "bytes": 63904,
+        "bytes_per_story": 5537.792,
+        "bytes_s": 307992.7299179778,
+        "fit_ns": 207485417,
+        "n": 1000,
+        "panel": "synthetic-v1",
+        "peak_bytes": 30277632,
+        "persisted_bytes": 5537792,
+        "pin": "29ea01dd1346a33eb23f2bcb6e697afc09a81c4ac8e47a3b2c0f4e33c65dc732",
+        "sha256": "2616993f62f7010c6d97415459eb40889c4741eb74c6c5a1038bedf4ea911c8a"
+      },
+      "open": {
+        "candidates": 8475,
+        "peak_bytes": 9863168,
+        "pin": "29ea01dd1346a33eb23f2bcb6e697afc09a81c4ac8e47a3b2c0f4e33c65dc732",
+        "qualified": 397,
+        "reopen_ns": 35776958
+      },
+      "vs_previous_profile": {
+        "losses": 0,
+        "repairs": 0
+      }
+    },
+    {
+      "evaluate": {
+        "bytes_per_observed_word_identity": 65786.77551020408,
+        "bytes_per_qualified_key": 23878.162962962964,
+        "discover_and_publish_candidates_s": 31347.66724803973,
+        "held_sha256": "58192e765139352ba6ca6d53fb69dc1d3bb3300b95b4833ceee37188e165293d",
+        "identities": 147,
+        "peak_bytes": 16072704,
+        "pin": "3e3dbbd0f967e2035e844e92d90806e0b5de0090dc3bae79d1cfbd42c1bcc684",
+        "quality": {
+          "bpb": {
+            "all": 2.5259545623046473,
+            "charged": 2.2329614201480448,
+            "disabled": 2.2628345757843933,
+            "fourgram": 3.4847733345003085,
+            "full": 2.232944263610592,
+            "marginal": 4.698182755809354,
+            "prompt": 2.461352305519488,
+            "shuffled": 2.449713236359418,
+            "uniform": 7.615552956306329
+          },
+          "bytes": 3647,
+          "charged_keys": 372,
+          "coverage_and_hit": [
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ]
+          ],
+          "full_vs_disabled": {
+            "gross_gain_bits": 325.2083123210598,
+            "gross_loss_bits": 216.19834382320204
+          },
+          "proposals": {
+            "covered": 58,
+            "first_ns": 317875,
+            "mass_top1": 58,
+            "novel": 6,
+            "novel_covered": 0,
+            "novel_top1": 0,
+            "offered": 320,
+            "p50_ns": 278416,
+            "p95_ns": 313292
+          },
+          "scored_events_s": 793393.7304577888,
+          "stories": 64,
+          "story_bits": [
+            253.11437154081452,
+            101.28834633817985,
+            101.43774895860619,
+            114.55481922229535,
+            104.54182026737234,
+            174.79854351034945,
+            100.7939853571481,
+            114.42254954037756,
+            104.77121617919121,
+            101.05413709558971,
+            171.75216288293691,
+            187.60078079981872,
+            104.66977771422879,
+            101.83061884474375,
+            101.38886100273022,
+            189.13647715180537,
+            105.471705123992,
+            101.76381389779877,
+            101.41611396133212,
+            115.2467695362503,
+            178.3429174838516,
+            101.20604938465371,
+            175.8099235868887,
+            114.49298527451421,
+            104.54269432436462,
+            174.79011899205153,
+            100.77202666753006,
+            114.31555637890114,
+            104.80011097021813,
+            100.94721583387394,
+            174.40411522163961,
+            114.18016013492411,
+            105.17564520383127,
+            176.04401674339454,
+            100.84491589948121,
+            188.35841930294174,
+            104.49945137358822,
+            100.97213629304656,
+            100.4543383467998,
+            114.38083228116176,
+            178.28115761278846,
+            101.06264816509557,
+            101.10888932480955,
+            114.20621733214031,
+            179.19180602513154,
+            174.72819996963142,
+            100.74190885625154,
+            114.18527009213474,
+            104.86364610687426,
+            100.8751495043976,
+            174.4012357313693,
+            114.31177578045757,
+            105.0536546234425,
+            101.22456570835536,
+            100.77745500251524,
+            263.1170053920076,
+            104.49838538629112,
+            100.92733579290834,
+            100.51625164860407,
+            114.40259601649993,
+            178.2888923958697,
+            101.03954950386736,
+            101.1045934042661,
+            114.25129138889926
+          ]
+        }
+      },
+      "fit": {
+        "bytes": 638781,
+        "bytes_per_story": 967.0656,
+        "bytes_s": 1522528.4544076996,
+        "fit_ns": 419552750,
+        "n": 10000,
+        "panel": "synthetic-v1",
+        "peak_bytes": 54509568,
+        "persisted_bytes": 9670656,
+        "pin": "3e3dbbd0f967e2035e844e92d90806e0b5de0090dc3bae79d1cfbd42c1bcc684",
+        "sha256": "257fb24ea90c2ab2bf1ad2a4db10b4f84a3ffb8752bf17acf093cb8977d37c04"
+      },
+      "open": {
+        "candidates": 13152,
+        "peak_bytes": 13074432,
+        "pin": "3e3dbbd0f967e2035e844e92d90806e0b5de0090dc3bae79d1cfbd42c1bcc684",
+        "qualified": 405,
+        "reopen_ns": 75459250
+      },
+      "vs_previous_profile": {
+        "losses": 0,
+        "repairs": 0
+      }
+    },
+    {
+      "evaluate": {
+        "bytes_per_observed_word_identity": 168083.04761904763,
+        "bytes_per_qualified_key": 60411.26650366748,
+        "discover_and_publish_candidates_s": 4869.382556049664,
+        "held_sha256": "58192e765139352ba6ca6d53fb69dc1d3bb3300b95b4833ceee37188e165293d",
+        "identities": 147,
+        "peak_bytes": 62980096,
+        "pin": "dec4428dcbd6d89e1d7323443625a820f14f83dd48daf09b4080aa9a833d4a58",
+        "quality": {
+          "bpb": {
+            "all": 2.6812841936365066,
+            "charged": 2.4774681693351113,
+            "disabled": 2.290105676091301,
+            "fourgram": 3.9909691079136493,
+            "full": 2.4774682110072117,
+            "marginal": 4.725772639639734,
+            "prompt": 2.610356130268581,
+            "shuffled": 2.62952753946369,
+            "uniform": 7.615552956306329
+          },
+          "bytes": 3647,
+          "charged_keys": 376,
+          "coverage_and_hit": [
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ],
+            [
+              true,
+              true
+            ]
+          ],
+          "full_vs_disabled": {
+            "gross_gain_bits": 2.979146720174498,
+            "gross_loss_bits": 686.2903115585029
+          },
+          "proposals": {
+            "covered": 58,
+            "first_ns": 282959,
+            "mass_top1": 58,
+            "novel": 6,
+            "novel_covered": 0,
+            "novel_top1": 0,
+            "offered": 320,
+            "p50_ns": 268041,
+            "p95_ns": 308000
+          },
+          "scored_events_s": 425990.6895034103,
+          "stories": 64,
+          "story_bits": [
+            272.166495900316,
+            114.35597050977202,
+            114.49166381468966,
+            124.91809729938637,
+            117.37887814187046,
+            197.12403568528967,
+            113.84111896435454,
+            124.63052937147198,
+            117.76401845815442,
+            114.14581122541048,
+            194.19075858269312,
+            194.79172988813045,
+            117.50948763734834,
+            114.86378481048632,
+            114.59328795107346,
+            208.76780763471504,
+            118.1922092365355,
+            114.82355948325514,
+            114.54613491607215,
+            125.32110146786442,
+            200.49081546456088,
+            114.33025093185267,
+            185.8841131635665,
+            124.91653093003931,
+            117.37616838582724,
+            197.1241749152449,
+            113.8098494135522,
+            124.62684196404206,
+            117.74932446507994,
+            114.12127915818249,
+            196.8459927327976,
+            124.47170236318755,
+            117.8980508449275,
+            185.99117126692454,
+            114.052041637318,
+            207.9783116034277,
+            117.37211048746249,
+            114.03819970359572,
+            113.72187474118797,
+            124.57573009364909,
+            200.42792739211544,
+            114.03428259262017,
+            114.23311897676979,
+            124.59836669510537,
+            188.98488808297597,
+            197.0611136167555,
+            113.74076629491962,
+            124.55865261984425,
+            117.74113269196604,
+            114.01742153994542,
+            196.8459927327976,
+            124.51083759651485,
+            117.87763031932334,
+            114.31365148813566,
+            114.07187478873503,
+            279.65395371273394,
+            117.34070170670492,
+            114.03437306621058,
+            113.70478634073721,
+            124.57288110765063,
+            200.42792739211544,
+            114.0173615544526,
+            114.18084064240665,
+            124.58506734644959
+          ]
+        }
+      },
+      "fit": {
+        "bytes": 6388744,
+        "bytes_per_story": 247.08208,
+        "bytes_s": 2365361.8148317332,
+        "fit_ns": 2700958458,
+        "n": 100000,
+        "panel": "synthetic-v1",
+        "peak_bytes": 164200448,
+        "persisted_bytes": 24708208,
+        "pin": "dec4428dcbd6d89e1d7323443625a820f14f83dd48daf09b4080aa9a833d4a58",
+        "sha256": "c7c3c226ab1273319fbcebd60439d067c9e3286db280845c77e68620fa1b95f5"
+      },
+      "open": {
+        "candidates": 13152,
+        "peak_bytes": 45924352,
+        "pin": "dec4428dcbd6d89e1d7323443625a820f14f83dd48daf09b4080aa9a833d4a58",
+        "qualified": 409,
+        "reopen_ns": 374068750
+      },
+      "vs_previous_profile": {
+        "losses": 0,
+        "repairs": 0
+      }
+    }
+  ]
+}
