@@ -184,7 +184,7 @@ fn intervention_and_append_preserve_prior_pins() -> Result<()> {
     let off = Model::open(&path, &b)?;
     assert_ne!(off.predict(p)?, before);
     assert_eq!(off.predict(b"unrelated!")?, m.predict(b"unrelated!")?);
-    assert_eq!(off.withdrawn(), Some(span.key.as_slice()));
+    assert_eq!(off.withdrawals(), std::slice::from_ref(&span.key));
     assert!(off.score_controls(&docs, 17, &|| false).is_err());
     let e = off.evidence(&span.key).unwrap();
     assert!(e.passes_screen && !e.contributes);
@@ -371,24 +371,24 @@ fn cancelled_root_is_retryable_and_malformed_dependency_fails_closed() -> Result
     .is_err());
     assert!(!second.exists());
     assert_eq!(Model::build(&second, &docs)?, a);
-    let mut repo = Repository::open(&path, Durability::Device).map_err(err)?;
-    let head = repo.head("lexical").map_err(err)?.unwrap();
-    let store = repo.load(Verify::Now).map_err(err)?;
+    let mut repo = Repository::open(&path, Durability::Device).map_err(storage)?;
+    let head = repo.head("lexical").map_err(storage)?.unwrap();
+    let store = repo.load(Verify::Now).map_err(storage)?;
     let edge = EdgeDecl {
         id: 200001,
         target: 1,
         port: 0,
         weight: 0.5,
-        body: Body::new("Uses", 2, &[]).map_err(err)?,
+        body: Body::new("Uses", 2, &[]).map_err(storage)?,
     };
-    let c = commit(&store, &[head], &[Edit::SetRow(2, vec![edge])]).map_err(err)?;
-    let raw = repo.publish("lexical", &c, &[]).map_err(err)?;
+    let c = commit(&store, &[head], &[Edit::SetRow(2, vec![edge])]).map_err(storage)?;
+    let raw = repo.publish("lexical", &c, &[]).map_err(storage)?;
     // Release the writer before testing a cold open, including on Windows.
     drop(repo);
     let bad = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
     assert_eq!(
-        Model::open(&path, &bad).err().as_deref(),
-        Some("changed dependency")
+        Model::open(&path, &bad).err(),
+        Some(Error::Rejected("changed dependency".into()))
     );
     assert_eq!(Model::open(&path, &a)?.stories(), docs);
     Ok(())
@@ -399,17 +399,17 @@ fn cancelled_root_is_retryable_and_malformed_dependency_fails_closed() -> Result
 fn census(path: &std::path::Path, pin: &str) -> Result<([u8; 32], usize, usize)> {
     use knotrail::ordered2::{Durability, Repository, Verify};
     use std::collections::BTreeSet;
-    let repo = Repository::open(path, Durability::Device).map_err(err)?;
-    let store = repo.load(Verify::Now).map_err(err)?;
-    let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
-    let nodes = g.nodes().map_err(err)?;
+    let repo = Repository::open(path, Durability::Device).map_err(storage)?;
+    let store = repo.load(Verify::Now).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    let nodes = g.nodes().map_err(storage)?;
     let declared = nodes.iter().map(|n| n.id).collect::<BTreeSet<_>>();
     let mut pending = vec![4];
     let mut seen = BTreeSet::new();
     let mut uses = BTreeSet::new();
     while let Some(id) = pending.pop() {
         if seen.insert(id) {
-            for edge in g.row(id).map_err(err)?.uses() {
+            for edge in g.row(id).map_err(storage)?.uses() {
                 assert!(uses.insert(edge.id));
                 pending.push(edge.target);
             }
@@ -417,7 +417,7 @@ fn census(path: &std::path::Path, pin: &str) -> Result<([u8; 32], usize, usize)>
     }
     assert_eq!(seen, declared);
     assert_eq!(
-        g.counts().map_err(err)?,
+        g.counts().map_err(storage)?,
         (seen.len() as u64, uses.len() as u64)
     );
     let count = |label: &str| nodes.iter().filter(|n| n.record.label == label).count();
@@ -519,20 +519,20 @@ fn refuses_orphan_even_with_valid_graph_and_unchanged_evidence() -> Result<()> {
     let path = temp.path();
     let docs = fixture();
     let good = Model::build(&path, &docs)?;
-    let mut repo = Repository::open(&path, Durability::Device).map_err(err)?;
-    let head = repo.head("lexical").map_err(err)?.unwrap();
-    let store = repo.load(Verify::Now).map_err(err)?;
+    let mut repo = Repository::open(&path, Durability::Device).map_err(storage)?;
+    let head = repo.head("lexical").map_err(storage)?.unwrap();
+    let store = repo.load(Verify::Now).map_err(storage)?;
     let orphan = Edit::PutNode(
         9123,
-        Body::new("Raw", 9123, &[("data", Value::Bytes(b"unused"))]).map_err(err)?,
+        Body::new("Raw", 9123, &[("data", Value::Bytes(b"unused"))]).map_err(storage)?,
     );
-    let c = commit(&store, &[head], &[orphan]).map_err(err)?;
-    let raw = repo.publish("lexical", &c, &[]).map_err(err)?;
+    let c = commit(&store, &[head], &[orphan]).map_err(storage)?;
+    let raw = repo.publish("lexical", &c, &[]).map_err(storage)?;
     // Release the writer before testing a cold open, including on Windows.
     drop(repo);
     let bad = raw.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let reason = Model::open(&path, &bad).err().expect("accepted orphan");
-    assert!(reason.contains("unreachable"), "{reason}");
+    assert!(reason.to_string().contains("unreachable"), "{reason}");
     assert!(Model::append(&path, &bad, &docs).is_err());
     assert_eq!(Model::open(&path, &good)?.stories(), docs);
     Ok(())
@@ -602,48 +602,120 @@ fn withdrawals_follow_identity_through_screen_changes_and_append() -> Result<()>
     let f = Model::set_span(&db, &e, b"un", true)?;
     let restored = Model::open(&db, &f)?;
     let fresh = db.with_extension("fresh");
-    let clean = Model::build(&fresh, restored.stories())?;
+    let grown: Vec<_> = restored.stories().into_iter().map(str::to_owned).collect();
+    let clean = Model::build(&fresh, &grown)?;
     assert_eq!(census(&db, &f)?, census(&fresh, &clean)?);
     assert_ne!(back.predict(b"un")?, restored.predict(b"un")?);
     assert_eq!(Model::open(&db, &b)?.withdrawals(), dormant.withdrawals());
     Ok(())
 }
 
-// Test-only fingerprint of the original ordered evidence at 5d0161a4.
-// Read the new model through its public interface. Never persist or load this buffer.
+// Independent statement of the screen. Enumerate every context from the raw
+// stories by increasing length, keep one running estimate per held-out event
+// and let only a passing key replace it. Shares no code with the fit.
 #[test]
-fn native_evidence_matches_frozen_digest() -> Result<()> {
+fn naive_enumeration_reproduces_every_recorded_measurement() -> Result<()> {
+    use std::collections::{BTreeMap, HashMap};
+    let mut docs = fixture();
+    docs.extend(
+        include_str!("../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(40)
+            .map(str::to_owned),
+    );
     let t = Scratch::new();
     let path = t.path();
-    let pin = Model::build(&path, &fixture())?;
+    let pin = Model::build(&path, &docs)?;
     let m = Model::open(&path, &pin)?;
-    let mut keys = std::collections::BTreeMap::new();
-    for (i, d) in m.stories().iter().enumerate() {
-        for j in 1..=d.len() {
-            for e in m.spans_at(i, j)? {
-                keys.insert(e.key.clone(), e);
+    Model::verify(&path, &pin, &|| false)?;
+    let rule = *m.rule();
+    assert_eq!(rule, Rule::standard(docs.len()));
+    // One event per byte and one stop per story, in observation order.
+    let events = |range: std::ops::Range<usize>| {
+        let mut out = vec![];
+        for (story, doc) in docs.iter().enumerate().take(range.end).skip(range.start) {
+            let bytes = doc.as_bytes();
+            for i in 0..=bytes.len() {
+                out.push((story, i, bytes.get(i).map_or(256, |&b| b as usize)));
             }
         }
-    }
-    assert_eq!(keys.len(), m.inventory().0);
-    let mut receipt = vec![];
-    for e in keys.values() {
-        receipt.push(e.key.len() as u8);
-        receipt.extend(&e.key);
-        receipt.extend(e.train.to_le_bytes());
-        receipt.extend(e.checks.to_le_bytes());
-        receipt.extend(e.gain.to_le_bytes());
-        receipt.push(e.passes_screen as u8);
-    }
-    assert_eq!(
-        graph::digest(&receipt),
-        "ed4d13078b66a8edbb22fee3330124657aa9d5046287511b008cfb9bb59819ac"
+        out
+    };
+    let (fit, held) = (
+        events(0..rule.fit_stories),
+        events(rule.fit_stories..docs.len()),
     );
+    let estimate = |hist: &BTreeMap<usize, u32>, p: f64, y: usize| {
+        let n: u32 = hist.values().sum();
+        let den = f64::from(n) + hist.len() as f64 * rule.smoothing;
+        (1. - f64::from(n) / den) * p + f64::from(*hist.get(&y).unwrap_or(&0)) / den
+    };
+    let mut marginal = BTreeMap::new();
+    for &(_, _, y) in &fit {
+        *marginal.entry(y).or_insert(0) += 1;
+    }
+    let mut running: Vec<f64> = held
+        .iter()
+        .map(|&(_, _, y)| estimate(&marginal, 1. / 257., y))
+        .collect();
+    let context = |story: usize, i: usize, k: usize| {
+        (i >= k).then(|| docs[story].as_bytes()[i - k..i].to_vec())
+    };
+    let (mut recorded, mut passing) = (0, 0);
+    for k in 1..=rule.maximum_bytes {
+        let mut train: HashMap<Vec<u8>, BTreeMap<usize, u32>> = HashMap::new();
+        for &(story, i, y) in &fit {
+            if let Some(key) = context(story, i, k) {
+                *train.entry(key).or_default().entry(y).or_insert(0) += 1;
+            }
+        }
+        let mut checks: HashMap<Vec<u8>, Vec<usize>> = HashMap::new();
+        for (at, &(story, i, _)) in held.iter().enumerate() {
+            if let Some(key) = context(story, i, k) {
+                checks.entry(key).or_default().push(at);
+            }
+        }
+        for (key, hist) in train {
+            let support: u32 = hist.values().sum();
+            let stated = m.evidence(&key);
+            if support < rule.minimum_train {
+                assert_eq!(stated, None);
+                continue;
+            }
+            let at = checks.remove(&key).unwrap_or_default();
+            let moved: Vec<_> = at
+                .iter()
+                .map(|&e| estimate(&hist, running[e], held[e].2))
+                .collect();
+            let mut gain = 0.;
+            for (&e, new) in at.iter().zip(&moved) {
+                gain += libm::log2(new / running[e]);
+            }
+            let passes = at.len() >= rule.minimum_checks as usize && gain > rule.gain_above_bits;
+            if passes {
+                for (&e, new) in at.iter().zip(&moved) {
+                    running[e] = *new;
+                }
+                passing += 1;
+            }
+            recorded += 1;
+            let stated = stated.expect("recorded key");
+            assert_eq!(
+                (stated.train, stated.checks as usize, stated.passes_screen),
+                (support, at.len(), passes),
+                "{key:?}"
+            );
+            assert_eq!(stated.gain.to_bits(), gain.to_bits(), "{key:?}");
+        }
+    }
+    assert_eq!(m.inventory(), (recorded, passing));
+    assert!(passing > 0 && passing < recorded);
     Ok(())
 }
 
 #[test]
-fn verified_model_edits_match_cold_edits_and_reject_stale_requests() -> Result<()> {
+fn standing_edits_match_a_second_repository_and_reject_stale_requests() -> Result<()> {
     let a = Scratch::new();
     let path = a.path();
     let cold = a.0.join("second");
@@ -653,16 +725,22 @@ fn verified_model_edits_match_cold_edits_and_reject_stale_requests() -> Result<(
     let model = Model::open(&path, &pin)?;
     let edit: &[(&[u8], bool)] = &[(b"da", false), (b"a", false)];
     let run = &|| false;
-    assert!(model.edit_verified(&path, &[], run).is_err());
-    assert!(model.edit_verified(&path, &[(b"a", true)], run).is_err());
-    assert!(model.edit_verified(&path, &[(b"xxx", false)], run).is_err());
-    assert!(model.edit_verified(&path, edit, &|| true).is_err());
-    let child = model.edit_verified(&path, edit, run)?;
+    let set = |pin: &str, edit: &[(&[u8], bool)]| Model::set_spans_with(&path, pin, edit, run);
+    assert_eq!(set(&pin, &[]), Err(Error::Budget("change budget")));
+    let refused = Err(Error::Request("invalid authority change"));
+    assert_eq!(set(&pin, &[(b"a", true)]), refused);
+    assert_eq!(set(&pin, &[(b"xxx", false)]), refused);
+    assert_eq!(
+        Model::set_spans_with(&path, &pin, edit, &|| true),
+        Err(Error::Cancelled)
+    );
+    let child = set(&pin, edit)?;
     assert_eq!(child, Model::set_spans_with(&cold, &pin, edit, run)?);
-    assert!(model.edit_verified(&path, edit, run).is_err());
+    assert_eq!(set(&pin, edit), Err(Error::Stale));
     let changed = Model::open(&path, &child)?;
     assert_eq!(changed.withdrawals().len(), 2);
-    let restored = changed.edit_verified(&path, &[(b"da", true), (b"a", true)], run)?;
+    Model::verify(&path, &child, run)?;
+    let restored = set(&child, &[(b"da", true), (b"a", true)])?;
     let fresh = Model::open(&path, &restored)?;
     for doc in &docs {
         for i in 0..=doc.len() {

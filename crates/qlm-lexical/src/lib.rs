@@ -1,5 +1,5 @@
-//! Research-only lexical representation. A verified graph revision is authoritative.
-//! The byte trie, word index and prompt counts are disposable projections.
+//! Research-only lexical representation. A pinned graph revision is authoritative.
+//! The byte trie, word index and prompt counts are disposable projections of it.
 #![forbid(unsafe_code)]
 use serde::Serialize;
 use std::{
@@ -9,18 +9,20 @@ use std::{
 mod audit;
 pub use audit::{Audit, Witness};
 mod compact;
+mod error;
 mod graph;
 mod probability;
+mod rule;
+pub use error::Error;
+use error::{rejected, storage};
+use probability::Counts;
 pub use probability::{ControlScores, Distribution, EOS};
-use probability::{Counts, MAX};
-pub type Result<T> = std::result::Result<T, String>;
+pub use rule::Rule;
+pub type Result<T> = std::result::Result<T, Error>;
 pub type Cancel<'a> = &'a dyn Fn() -> bool;
-fn err(e: impl std::fmt::Debug) -> String {
-    format!("{e:?}")
-}
 fn check(cancel: Cancel) -> Result<()> {
     if cancel() {
-        Err("cancelled".into())
+        Err(Error::Cancelled)
     } else {
         Ok(())
     }
@@ -95,194 +97,144 @@ pub struct Proposal {
 }
 struct Span {
     trie: compact::Trie,
-    keys: Vec<Vec<u8>>,
     base: Distribution,
     marginal: Counts,
 }
 pub struct Model {
     pin: String,
-    docs: Vec<String>,
+    corpus: compact::Corpus,
     span: Span,
     words: compact::Starts,
     disabled: Vec<Vec<u8>>,
+    rule: Rule,
 }
-pub const MAX_STORIES: usize = 100000;
+pub const MAX_STORIES: usize = 100_000;
 pub const MAX_STORY_BYTES: usize = 8192;
 pub const MAX_PREFIX_BYTES: usize = 16384;
 pub const MAX_GENERATED_BYTES: usize = 8192;
+/// Longest recorded suffix key.
+pub const MAX_SPAN_BYTES: usize = 16;
+/// Standing changes in one commit.
+pub const MAX_CHANGES: usize = 65536;
+/// Held-out occurrences one explicit key audit may return.
+pub const MAX_AUDIT_WITNESSES: usize = 65536;
+/// Story bytes, counting one separator per story.
+const MAX_OBSERVATION_BYTES: usize = 160_000_000;
+const MAX_WORDS: usize = 24_000_000;
+/// Suffix index nodes, including the root.
+const MAX_TRIE_NODES: usize = 40_000_000;
+const MAX_WORD_LOOKUP_BYTES: usize = 128;
 
-fn validate(docs: &[String], cancel: Cancel) -> Result<()> {
-    check(cancel)?;
-    if docs.is_empty() || docs.len() > MAX_STORIES {
-        return Err("story count budget".into());
-    }
-    let mut bytes = 0;
-    let mut words = 0;
-    for doc in docs {
-        check(cancel)?;
-        if doc.len() > MAX_STORY_BYTES {
-            return Err("story byte budget".into());
-        }
-        bytes += doc.len() + 1;
-        words += doc.split_ascii_whitespace().count();
-        if bytes > 160_000_000 || words > 24_000_000 {
-            return Err("observation budget".into());
-        }
-    }
-    Ok(())
-}
 impl Model {
     pub fn build(path: &Path, stories: &[String]) -> Result<String> {
         Self::build_with(path, stories, &|| false)
     }
+    /// Fit the standard rule and publish the first revision.
     pub fn build_with(path: &Path, stories: &[String], cancel: Cancel) -> Result<String> {
         if path.exists() {
-            return Err("destination exists".into());
+            return Err(Error::Request("destination exists"));
         }
-        Self::write(path, None, stories, cancel)
-    }
-    fn write(
-        path: &Path,
-        parent: Option<&str>,
-        stories: &[String],
-        cancel: Cancel,
-    ) -> Result<String> {
-        validate(stories, cancel)?;
-        let span = compact::build(stories, cancel)?;
-        graph::raw_save(path, stories, &span, parent, cancel)
+        let corpus = compact::Corpus::new(stories, cancel)?;
+        let rule = Rule::standard(corpus.len());
+        let fit = compact::build(&corpus, &rule, cancel)?;
+        graph::create(path, &corpus, &fit, &rule, cancel)
     }
     pub fn open(path: &Path, pin: &str) -> Result<Self> {
         Self::open_with(path, pin, &|| false)
     }
-    /// Recover the observed head after interruption. Replays the same verified
-    /// snapshot as an explicit pin. Writes still compare against the live head.
+    /// Recover the observed head after interruption. Writes still compare
+    /// against the live head.
     pub fn open_head(path: &Path, cancel: Cancel) -> Result<Self> {
         check(cancel)?;
         Self::open_with(path, &graph::head(path)?, cancel)
     }
+    /// Build the predictor from the pinned declarations alone. The schema,
+    /// types, totals and reachability are checked. The stored evidence is
+    /// taken as stated. Use verify to compare it with a replay.
     pub fn open_with(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
         let graph::Snapshot {
-            docs,
+            corpus,
             span,
             disabled,
-        } = graph::verified(path, pin, cancel)?;
-        let words = compact::Starts::new(&docs, cancel)?;
+            rule,
+        } = graph::open(path, pin, cancel)?;
+        let words = compact::Starts::new(&corpus, cancel)?;
         Ok(Self {
             pin: pin.to_owned(),
-            docs,
+            corpus,
             span,
             words,
             disabled,
+            rule,
         })
+    }
+    /// Refit the pinned stories under the pinned rule and refuse unless every
+    /// count, measurement and contribution equals the stored declaration.
+    /// Standing is a decision, not a measurement, and is not replayed.
+    pub fn verify(path: &Path, pin: &str, cancel: Cancel) -> Result<()> {
+        graph::verify(path, pin, cancel)
     }
     pub fn append(path: &Path, pin: &str, additional: &[String]) -> Result<String> {
         Self::append_with(path, pin, additional, &|| false)
     }
+    /// Refit the extended stories under the parent's rule. Measurements are
+    /// republished from the observations. Standing is kept.
     pub fn append_with(
         path: &Path,
         pin: &str,
         additional: &[String],
         cancel: Cancel,
     ) -> Result<String> {
-        validate(additional, cancel)?;
-        let graph::Snapshot { mut docs, .. } = graph::verified(path, pin, cancel)?;
-        if docs.len() + additional.len() > MAX_STORIES {
-            return Err("story count budget".into());
-        }
-        docs.extend_from_slice(additional);
-        Self::write(path, Some(pin), &docs, cancel)
+        compact::Corpus::new(additional, cancel)?;
+        graph::append(path, pin, additional, cancel)
     }
     pub fn set_span(path: &Path, pin: &str, key: &[u8], enabled: bool) -> Result<String> {
-        Self::set_span_with(path, pin, key, enabled, &|| false)
+        Self::set_spans_with(path, pin, &[(key, enabled)], &|| false)
     }
-    pub fn set_span_with(
-        path: &Path,
-        pin: &str,
-        key: &[u8],
-        enabled: bool,
-        cancel: Cancel,
-    ) -> Result<String> {
-        Self::set_spans_with(path, pin, &[(key, enabled)], cancel)
-    }
-    /// One atomic commit. A key may occur once, and every request must change standing.
+    /// One atomic commit against the live head. A key may occur once, and
+    /// every request must change standing. Only touched declarations are read.
     pub fn set_spans_with(
         path: &Path,
         pin: &str,
         changes: &[(&[u8], bool)],
         cancel: Cancel,
     ) -> Result<String> {
-        Self::check_request(changes, cancel)?;
-        let snapshot = graph::verified(path, pin, cancel)?;
-        Self::check_standing(&snapshot.span, &snapshot.disabled, changes, cancel)?;
-        graph::switch(path, pin, changes, cancel)
-    }
-    /// Change standing against this fully audited immutable revision. Only
-    /// touched Core objects are hashed again. A stale live head is rejected.
-    /// The resulting revision still requires a full audit before prediction.
-    pub fn edit_verified(
-        &self,
-        path: &Path,
-        changes: &[(&[u8], bool)],
-        cancel: Cancel,
-    ) -> Result<String> {
-        Self::check_request(changes, cancel)?;
-        Self::check_standing(&self.span, &self.disabled, changes, cancel)?;
-        graph::switch(path, &self.pin, changes, cancel)
-    }
-    fn check_request(changes: &[(&[u8], bool)], cancel: Cancel) -> Result<()> {
-        if !(1..=65536).contains(&changes.len()) {
-            return Err("change budget".into());
+        if !(1..=MAX_CHANGES).contains(&changes.len()) {
+            return Err(Error::Budget("change budget"));
         }
         let mut seen = std::collections::BTreeSet::new();
         for &(key, _) in changes {
             check(cancel)?;
-            if key.is_empty() || key.len() > MAX || !seen.insert(key) {
-                return Err("invalid or duplicate key".into());
+            if key.is_empty() || key.len() > MAX_SPAN_BYTES || !seen.insert(key) {
+                return Err(Error::Request("invalid or duplicate key"));
             }
         }
-        Ok(())
-    }
-    fn check_standing(
-        span: &Span,
-        disabled: &[Vec<u8>],
-        changes: &[(&[u8], bool)],
-        cancel: Cancel,
-    ) -> Result<()> {
-        for &(key, enable) in changes {
-            check(cancel)?;
-            let withdrawn = disabled.binary_search_by(|k| k.as_slice().cmp(key)).is_ok();
-            if enable != withdrawn || span.trie.evidence(key).is_none() {
-                return Err("invalid authority change".into());
-            }
-        }
-        Ok(())
+        graph::switch(path, pin, changes, cancel)
     }
     pub fn pin(&self) -> &str {
         &self.pin
     }
-    pub fn stories(&self) -> &[String] {
-        &self.docs
+    /// The parameters this revision declares. They drive every computation.
+    pub fn rule(&self) -> &Rule {
+        &self.rule
+    }
+    /// The ordered observations, borrowed from the single stored copy.
+    pub fn stories(&self) -> Vec<&str> {
+        self.corpus.stories().collect()
     }
     /// All withdrawn keys, in byte order.
     pub fn withdrawals(&self) -> &[Vec<u8>] {
         &self.disabled
     }
-    /// First withdrawn key, if any. Use withdrawals for the complete set.
-    pub fn withdrawn(&self) -> Option<&[u8]> {
-        self.disabled.first().map(Vec::as_slice)
-    }
     fn story(&self, i: usize) -> Result<&[u8]> {
-        self.docs
-            .get(i)
-            .map(|s| s.as_bytes())
-            .ok_or_else(|| "unknown story".into())
+        self.corpus.bytes(i).ok_or(Error::Request("unknown story"))
     }
     pub fn occurrence(&self, story: usize, start: usize, end: usize) -> Result<Occurrence> {
         let bytes = self
             .story(story)?
             .get(start..end)
             .filter(|x| !x.is_empty())
-            .ok_or("invalid occurrence")?;
+            .ok_or(Error::Request("invalid occurrence"))?;
         Ok(Occurrence {
             story,
             start,
@@ -293,14 +245,14 @@ impl Model {
     }
     pub fn resolve(&self, occ: &Occurrence) -> Result<&[u8]> {
         if self.occurrence(occ.story, occ.start, occ.end)? != *occ {
-            return Err("occurrence mismatch".into());
+            return Err(Error::Request("occurrence mismatch"));
         }
         Ok(&self.story(occ.story)?[occ.start..occ.end])
     }
     /// Inspect whole-word addresses in an untrained prompt, using byte offsets.
     pub fn prompt_words(&self, prompt: &str) -> Result<Vec<PromptWord>> {
         if prompt.len() > MAX_PREFIX_BYTES {
-            return Err("prefix byte budget".into());
+            return Err(Error::Budget("prefix byte budget"));
         }
         let p = prompt.as_bytes();
         let prompt_identity = graph::digest(p);
@@ -319,13 +271,16 @@ impl Model {
             .collect()
     }
     pub fn spans_at(&self, story: usize, end: usize) -> Result<Vec<Evidence>> {
-        let p = self.story(story)?.get(..end).ok_or("span endpoint")?;
-        Ok((1..=end.min(MAX))
+        let p = self
+            .story(story)?
+            .get(..end)
+            .ok_or(Error::Request("span endpoint"))?;
+        Ok((1..=end.min(self.rule.maximum_bytes))
             .filter_map(|n| self.span.trie.evidence(&p[end - n..]))
             .collect())
     }
     pub fn evidence(&self, key: &[u8]) -> Option<Evidence> {
-        if key.is_empty() || key.len() > MAX {
+        if key.is_empty() || key.len() > self.rule.maximum_bytes {
             return None;
         }
         self.span.trie.evidence(key)
@@ -345,6 +300,11 @@ fn byte_ranges(p: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
         (i > start).then_some((start, i))
     })
 }
+
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<Model>()
+};
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,59 @@
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 3.5s, or reduce sample count to 10.
+acquisition/ingest_discover_qualify_publish
+                        time:   [223.27 ms 282.44 ms 375.76 ms]
+                        thrpt:  [10.136 KiB/s 13.485 KiB/s 17.058 KiB/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high severe
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 2.3s, or reduce sample count to 10.
+acquisition/cold_reconstruct_all_candidates
+                        time:   [116.14 ms 134.51 ms 152.20 ms]
+                        thrpt:  [28.135 Kelem/s 31.834 Kelem/s 36.869 Kelem/s]
+acquisition/identity_materialisation
+                        time:   [62.153 µs 80.703 µs 94.682 µs]
+                        thrpt:  [95.055 Kelem/s 111.52 Kelem/s 144.80 Kelem/s]
+Found 2 outliers among 12 measurements (16.67%)
+  1 (8.33%) low mild
+  1 (8.33%) high mild
+acquisition/independent_qualification_audit
+                        time:   [171.01 µs 192.41 µs 219.45 µs]
+                        thrpt:  [4.5568 Kelem/s 5.1973 Kelem/s 5.8476 Kelem/s]
+
+prediction/next_byte    time:   [3.6271 µs 5.3156 µs 7.3337 µs]
+                        thrpt:  [136.36 Kelem/s 188.13 Kelem/s 275.70 Kelem/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high severe
+prediction/retrieve_candidates
+                        time:   [407.17 µs 544.30 µs 742.03 µs]
+                        thrpt:  [1.3477 Kelem/s 1.8372 Kelem/s 2.4560 Kelem/s]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+prediction/novel_utf8_4 time:   [11.828 µs 13.523 µs 15.610 µs]
+                        thrpt:  [250.24 KiB/s 288.86 KiB/s 330.26 KiB/s]
+Found 3 outliers among 12 measurements (25.00%)
+  2 (16.67%) low mild
+  1 (8.33%) high mild
+prediction/novel_utf8_16
+                        time:   [35.831 µs 44.268 µs 50.110 µs]
+                        thrpt:  [311.81 KiB/s 352.96 KiB/s 436.07 KiB/s]
+prediction/novel_utf8_64
+                        time:   [124.92 µs 171.09 µs 215.19 µs]
+                        thrpt:  [290.44 KiB/s 365.30 KiB/s 500.33 KiB/s]
+prediction/novel_utf8_256
+                        time:   [610.04 µs 741.67 µs 848.61 µs]
+                        thrpt:  [294.60 KiB/s 337.08 KiB/s 409.81 KiB/s]
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 8.7s, or reduce sample count to 10.
+persistence/append      time:   [192.01 ms 210.67 ms 230.20 ms]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 3.6s, or reduce sample count to 10.
+persistence/withdraw    time:   [24.794 ms 28.665 ms 33.243 ms]
+Found 1 outliers among 12 measurements (8.33%)
+  1 (8.33%) high mild
+
+Warning: Unable to complete 12 samples in 1.0s. You may wish to increase target time to 3.4s, or reduce sample count to 10.
+persistence/restore     time:   [25.876 ms 30.125 ms 34.796 ms]
+

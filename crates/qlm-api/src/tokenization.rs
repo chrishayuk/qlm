@@ -88,13 +88,13 @@ mod tests {
                 })
                 .unwrap_err();
             assert!(
-                reason.contains("cancelled") && reason.contains(&expected),
+                reason.to_string().contains("cancelled") && reason.to_string().contains(&expected),
                 "{reason}"
             );
             assert!(Model::open_head(&db, &|| true).is_err());
             let tip = Model::open_head(&db, run)?;
             assert_eq!(tip.pin(), expected);
-            assert_eq!(tip.withdrawn().is_some(), withdrawn);
+            assert_eq!(!tip.withdrawals().is_empty(), withdrawn);
             assert!(Model::append(&db, &parent, &docs[..1], run).is_err());
             let restored = if withdrawn {
                 Model::set_span(&db, tip.pin(), b"un", true, run)?
@@ -163,7 +163,7 @@ mod tests {
         );
         let off = Model::set_span(path, &pin, b"un", false, stop)?;
         let mid = Model::open(path, &off, stop)?;
-        assert_eq!(mid.withdrawn(), Some(b"un".as_slice()));
+        assert_eq!(mid.withdrawals(), [b"un".to_vec()]);
         assert_ne!(mid.predict(b"un")?, m.predict(b"un")?);
         assert!(Model::append(path, &pin, &held, stop).is_err());
         let change = m.compare(&mid, &held, stop)?;

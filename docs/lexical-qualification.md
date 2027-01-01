@@ -2,6 +2,8 @@
 
 **Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
 
+**Current definition `lexical-native-v3`.** The screen now compares a key with the shorter suffixes that passed, the predictor node declares every supplied parameter, and opening a revision takes its stored evidence as stated while `verify` replays it. The control records, public fixture, statistical study and synthetic ladder below were rerun under v3 and say so. The natural-corpus tables were measured at `5d0161a4` and have not been rerun. The [v3 study](../crates/qlm-lexical/STATISTICS.md#deployed-comparator-lexical-native-v3) found the change of comparator does not reduce false admissions.
+
 **Experimental only.** The graph replay checks pass locally on Apple silicon. The current rule admits spans on every independent-letter corpus tested. Retention alone cannot establish that the learner discovered a useful dependency.
 
 ## What does a retained span authorise?
@@ -25,15 +27,15 @@ A stronger claim would need a separate decision bound to the producer, consumer,
 
 The [Rust diagnostic](../crates/qlm-api/examples/lexical_qualification.rs) fits 100 stories of 128 ASCII bytes for each seed from 1 through 64. The two null generators draw letters a–h independently with uniform or inverse-rank frequencies. The positive control follows an eight-letter cycle with random starting points. Stories have fixed lengths and an explicit stop, so boundary effects and frequency estimation can still matter.
 
-The first 80 stories supply candidates. The next 20 supply checks. A key counts once per fit even if it occurs many times. The table aggregates the [192 fit records](../scripts/qualify/lexical/controls.jsonl). Recorded and retained counts are split by key length in each record.
+The first 80 stories supply candidates. The next 20 supply checks. A key counts once per fit even if it occurs many times. The table aggregates the [192 fit records](../scripts/qualify/lexical/controls.jsonl), refitted under v3. Under v2 the retained counts were 3,743, 4,379 and 1,024. Recorded and retained counts are split by key length in each record.
 
 | Corpus | Fits retaining any span | Retained / recorded keys | Fits retaining `a` | Helped / hurt on further draws |
 | --- | ---: | ---: | ---: | ---: |
-| Uniform | 64/64 | 3,743 / 98,068 | 12 | 6 / 6 |
-| Inverse rank | 64/64 | 4,379 / 116,898 | 42 | 30 / 12 |
-| Cycle | 64/64 | 1,024 / 8,192 | 64 | 64 / 0 |
+| Uniform | 64/64 | 3,768 / 98,068 | 12 | 6 / 6 |
+| Inverse rank | 64/64 | 4,685 / 116,898 | 42 | 32 / 10 |
+| Cycle | 64/64 | 1,026 / 8,192 | 64 | 64 / 0 |
 
-For an exploratory follow-up we fixed the key `a`. Wherever retained, we withdrew only that key, scored 20 further stories from seed + 10,000 with and without it, then restored it. “Helped” counts fits where enabling it reduced total bits across the 20 stories. The enabled key saved 1.19 bits across 30,720 uniform bytes, 13.23 across 107,520 inverse-rank bytes and 177.28 across 163,840 cycle bytes, including stop costs. Cycle strings can recur exactly. These conditional totals measure a single intervention and cannot estimate the contribution of all spans.
+For an exploratory follow-up we fixed the key `a`. Wherever retained, we withdrew only that key, scored 20 further stories from seed + 10,000 with and without it, then restored it. “Helped” counts fits where enabling it reduced total bits across the 20 stories. The enabled key saved 1.28 bits across 30,720 uniform bytes, 12.87 across 107,520 inverse-rank bytes and 177.28 across 163,840 cycle bytes, including stop costs. Cycle strings can recur exactly. These conditional totals measure a single intervention and cannot estimate the contribution of all spans.
 
 Many candidates compete on a small check set. The four-occurrence minimum, two-check minimum, one-bit threshold, 16-byte span limit, 128-byte lookup bound, equal blend and 1e-8 floor are supplied choices. Neither the repeating [teaching fixture](../examples/data/vocabulary.txt) nor these controls justify their values. A replacement rule needs independent calibration, a matched simpler predictor and a new confirmation population.
 
@@ -82,7 +84,7 @@ The [independent recount](../scripts/qualify/lexical/uniform.json) found 304,644
 
 The [independent lexical study](../crates/qlm-lexical/STATISTICS.md) fixes a family of overlapping candidates per world, separate random streams for calibration, confirmation and future stories, and explicit populations with known dependencies. A false discovery is defined relative to the planted incremental relationship. Its mean proportion is calculated across entire worlds, counting a world with no admissions as zero. Frequency estimation, boundaries and smoothing can change coding cost even without a planted relationship.
 
-In the [canonical replication](../crates/qlm-lexical/evidence/canonical/statistics.json), all 64 independent uniform and all 64 harmonic worlds contained false admissions under the current rule. Mean false discovery proportions were 32.04% for order two, 86.75% for common plants and 88.62% for rare plants. The original rule recovered 463/512 rare plants. The count penalty showed no false admissions in those samples but found only 168/512 rare plants. The independently calibrated maximum recovered 369/512 and made false admissions in 4/64 harmonic, 4/64 permutation, 7/64 order-two and 1/64 common worlds. It made none in the 64 uniform or 64 rare worlds. Both alternative screens recovered every order-two and common plant.
+Under v3 every null world still contains false admissions, and the order-two mean false discovery proportion rose from 32.04% to 46.94%. The figures in this paragraph are the v2 run. In the [canonical replication](../crates/qlm-lexical/evidence/canonical/statistics.json), all 64 independent uniform and all 64 harmonic worlds contained false admissions under the current rule. Mean false discovery proportions were 32.04% for order two, 86.75% for common plants and 88.62% for rare plants. The original rule recovered 463/512 rare plants. The count penalty showed no false admissions in those samples but found only 168/512 rare plants. The independently calibrated maximum recovered 369/512 and made false admissions in 4/64 harmonic, 4/64 permutation, 7/64 order-two and 1/64 common worlds. It made none in the 64 uniform or 64 rare worlds. Both alternative screens recovered every order-two and common plant.
 
 The span checks share outcomes with their shorter suffixes. Qualification uses a separate slice from discovery, but the final predictor re-estimates counts on both. These dependencies prevent treating suffix hits as independent replications. Learn pairs the final scores by story. Choosing a policy on these results would require fresh evidence before deployment. No alternative is promoted.
 
@@ -116,7 +118,7 @@ python3 -B "$s/verify.py" "$BASE" target/release/qlm > "$d/default.json"
 cmp "$s/lifecycle.json" "$d/default.json"
 ```
 
-The [public combination fixture](../scripts/qualify/lexical/public.json) uses the native pin here. Only the pin differs from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.82377 versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
+The [public combination fixture](../scripts/qualify/lexical/public.json) was refitted under v3. The full arm and the shuffled arm differ from [the original receipt](https://github.com/chrishayuk/qlm/blob/5d0161a48ac21c2092b014fef49d4ab4594c7415/scripts/qualify/lexical/public.json). It holds out every eleventh combination of supplied names, actions and objects, starting at zero. It trains on 454 combinations and scores 46. The full learner scores 0.77587 (0.82377 under v2) versus 0.63757 for all recorded keys and 0.62640 for words and prompt alone. It passes 144 of 9,442 recorded keys, against 136 under v2. This small adverse example exercises every arm without private text. Run the separate [calibration and confirmation procedure](../crates/qlm-lexical/STATISTICS.md) for the independent synthetic families.
 
 ## External inputs and limits
 

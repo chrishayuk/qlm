@@ -26,16 +26,14 @@ fn external_panel_must_be_pinned_and_separate() -> Fallible<()> {
 fn pinned_smoke_profile_reproduces_before_timing() -> Fallible<()> {
     use qlm_lexical::Model;
     let report: serde_json::Value =
-        serde_json::from_str(include_str!("../evidence/canonical/ladder.json"))?;
+        serde_json::from_str(include_str!("../evidence/v3/ladder.json"))?;
     let row = &report["profiles"][0];
     let (panel, sha) = panel::load(100, &[])?;
     assert_eq!(sha, row["fit"]["sha256"]);
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("model.db");
     let pin = Model::build(&path, &panel.train)?;
-    let pins: serde_json::Value =
-        serde_json::from_str(include_str!("../evidence/native-pins.json"))?;
-    assert_eq!(pin, pins["100"]);
+    assert_eq!(pin, row["fit"]["pin"]);
     let m = Model::open(&path, &pin)?;
     let (keys, qualified) = m.inventory();
     assert_eq!(keys, row["open"]["candidates"]);

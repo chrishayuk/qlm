@@ -1,9 +1,9 @@
 //! Opt-in lexical baseline. The default Foundation model is unchanged.
 //! All operations read one pinned graph. Editing a graph yields a new pin.
 pub use qlm_lexical::{
-    Audit, Cancel, Distribution, Evidence, Generation, Occurrence, PromptWord, Proposal, Result,
-    Score, Source, Stop, Witness, EOS, MAX_GENERATED_BYTES, MAX_PREFIX_BYTES, MAX_STORIES,
-    MAX_STORY_BYTES,
+    Audit, Cancel, Distribution, Error, Evidence, Generation, Occurrence, PromptWord, Proposal,
+    Result, Rule, Score, Source, Stop, Witness, EOS, MAX_GENERATED_BYTES, MAX_PREFIX_BYTES,
+    MAX_SPAN_BYTES, MAX_STORIES, MAX_STORY_BYTES,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -14,8 +14,14 @@ impl Model {
     pub fn fit(path: &Path, stories: &[String], cancel: Cancel) -> Result<String> {
         qlm_lexical::Model::build_with(path, stories, cancel)
     }
+    /// Build the predictor from the pinned declarations. The stored evidence
+    /// is taken as stated. Call verify to compare it with a replay.
     pub fn open(path: &Path, pin: &str, cancel: Cancel) -> Result<Self> {
         qlm_lexical::Model::open_with(path, pin, cancel).map(Self)
+    }
+    /// Refit the pinned stories under the pinned rule and refuse any difference.
+    pub fn verify(path: &Path, pin: &str, cancel: Cancel) -> Result<()> {
+        qlm_lexical::Model::verify(path, pin, cancel)
     }
     /// Verify the current revision for recovery without changing its authority.
     pub fn open_head(path: &Path, cancel: Cancel) -> Result<Self> {
@@ -31,7 +37,7 @@ impl Model {
         enabled: bool,
         cancel: Cancel,
     ) -> Result<String> {
-        qlm_lexical::Model::set_span_with(path, parent, key, enabled, cancel)
+        qlm_lexical::Model::set_spans_with(path, parent, &[(key, enabled)], cancel)
     }
     /// Apply all withdrawals and restorations together against one parent.
     pub fn set_spans(
@@ -48,8 +54,12 @@ impl Model {
     pub fn pin(&self) -> &str {
         self.0.pin()
     }
-    pub fn stories(&self) -> &[String] {
+    pub fn stories(&self) -> Vec<&str> {
         self.0.stories()
+    }
+    /// The parameters this revision declares and computes with.
+    pub fn rule(&self) -> &Rule {
+        self.0.rule()
     }
     pub fn occurrence(&self, story: usize, start: usize, end: usize) -> Result<Occurrence> {
         self.0.occurrence(story, start, end)
@@ -72,10 +82,6 @@ impl Model {
     pub fn spans_at(&self, story: usize, end: usize) -> Result<Vec<Evidence>> {
         self.0.spans_at(story, end)
     }
-    /// First withdrawn key. See withdrawals for the complete set.
-    pub fn withdrawn(&self) -> Option<&[u8]> {
-        self.0.withdrawn()
-    }
     pub fn predict(&self, prefix: &[u8]) -> Result<Distribution> {
         self.0.predict(prefix)
     }
@@ -97,27 +103,27 @@ impl Model {
     /// Execute a reversible intervention on one prefix at the current head.
     /// Each publication is separate. After publication an error includes the last known pin. Recover with open_head.
     pub fn probe_span(&self, path: &Path, key: &str, stop: Cancel) -> Result<Value> {
-        if key.is_empty() || key.len() > 16 {
-            return Err("invalid span length".into());
+        if key.is_empty() || key.len() > MAX_SPAN_BYTES {
+            return Err(Error::Request("invalid span length"));
         }
         if stop() {
-            return Err("cancelled".into());
+            return Err(Error::Cancelled);
         }
         let before = self.predict(key.as_bytes())?;
         if !self.evidence(key.as_bytes()).is_some_and(|e| e.contributes) {
             return Ok(json!({"key":key,"status":"unavailable"}));
         }
         let off = Self::set_span(path, self.pin(), key.as_bytes(), false, stop)?;
-        let after_off = |e: String| format!("{e} (withdrawal published at {off})");
+        let after_off = |e: Error| Error::Other(format!("{e} (withdrawal published at {off})"));
         let mid = Self::open(path, &off, stop)
             .and_then(|m| m.predict(key.as_bytes()))
             .map_err(after_off)?;
         let on = Self::set_span(path, &off, key.as_bytes(), true, stop).map_err(after_off)?;
         let restored = Self::open(path, &on, stop)
             .and_then(|m| m.predict(key.as_bytes()))
-            .map_err(|e| format!("{e} (restoration published at {on})"))?;
+            .map_err(|e| Error::Other(format!("{e} (restoration published at {on})")))?;
         if before.map(f64::to_bits) != restored.map(f64::to_bits) {
-            return Err(format!("restoration mismatch at {on}"));
+            return Err(Error::Other(format!("restoration mismatch at {on}")));
         }
         Ok(
             json!({"key":key,"status":"restored","withdrawn_pin":off,"restored_pin":on,
@@ -128,7 +134,7 @@ impl Model {
     /// The caller provides the same raw inputs to both frozen predictors.
     pub fn compare(&self, other: &Self, stories: &[String], cancel: Cancel) -> Result<Comparison> {
         if stories.is_empty() || stories.len() > MAX_STORIES {
-            return Err("comparison story count".into());
+            return Err(Error::Budget("comparison story count"));
         }
         let mut left = Vec::with_capacity(stories.len());
         let mut right = Vec::with_capacity(stories.len());
@@ -219,7 +225,7 @@ impl Model {
             ("full", rows.iter().map(|r| &r.full).collect()),
         ] {
             if cancel() {
-                return Err("cancelled".into());
+                return Err(Error::Cancelled);
             }
             arms.insert(name.into(), measure(values)?);
         }

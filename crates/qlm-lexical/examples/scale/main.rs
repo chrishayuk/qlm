@@ -187,20 +187,15 @@ fn check_reference(row: &Value) -> Fallible<()> {
     if row["fit"]["panel"] != "synthetic-v1" {
         return Ok(());
     }
-    let reference: Value =
-        serde_json::from_str(include_str!("../../evidence/canonical/ladder.json"))?;
+    let reference: Value = serde_json::from_str(include_str!("../../evidence/v3/ladder.json"))?;
     let expected = reference["profiles"]
         .as_array()
         .unwrap()
         .iter()
         .find(|x| x["fit"]["n"] == row["fit"]["n"])
         .ok_or("profile missing")?;
-    let pins: Value = serde_json::from_str(include_str!("../../evidence/native-pins.json"))?;
-    let n = row["fit"]["n"].to_string();
-    if row["fit"]["pin"].as_str().is_none() || row["fit"]["pin"] != pins[&n] {
-        return Err("native graph pin mismatch".into());
-    }
     for field in [
+        "/fit/pin",
         "/fit/sha256",
         "/open/candidates",
         "/open/qualified",

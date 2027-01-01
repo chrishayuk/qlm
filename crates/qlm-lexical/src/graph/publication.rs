@@ -4,59 +4,64 @@ use super::*;
 
 pub(super) fn changes(
     g: &Graph,
-    docs: &[String],
-    span: &Span,
+    corpus: &Corpus,
+    fit: &Fit,
+    rule: &Rule,
     cancel: Cancel,
 ) -> Result<Vec<Edit>> {
+    let span = &fit.span;
     let mut edits = vec![];
-    for (id, body, _) in roots(docs.len() * 4 / 5)? {
-        if Body::from(g.get(id).map_err(err)?.record) != body {
+    for (id, body, _) in roots(rule)? {
+        if Body::from(g.get(id).map_err(storage)?.record) != body {
             edits.push(Edit::PutNode(id, body));
         }
     }
     edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
-    let start = g.row(FACTS).map_err(err)?.uses().len();
-    if docs.len() <= start {
-        return Err("expected additional stories".into());
+    let start = g.row(FACTS).map_err(storage)?.uses().len();
+    if corpus.len() <= start {
+        return Err(Error::Request("expected additional stories"));
     }
-    for (i, text) in docs.iter().enumerate().skip(start) {
+    for (i, text) in corpus.stories().enumerate().skip(start) {
         check(cancel)?;
         let id = STORY + i as Id;
         edits.push(Edit::PutNode(id, story(id, text)?));
         let edge = dependency(FACTS, 0, id, "Observed")?;
         edits.push(Edit::InsertEdge(FACTS, i, edge));
     }
-    let previous = g.row(INVENTORY).map_err(err)?;
-    if span.keys.len() < previous.uses().len() {
-        return Err("append lost retained key".into());
+    let previous = g.row(INVENTORY).map_err(storage)?;
+    if fit.keys.len() < previous.uses().len() {
+        return Err(rejected("append lost retained key"));
     }
     let mut new = BTreeSet::new();
-    for (slot, key) in span.keys.iter().enumerate() {
+    for (slot, key) in fit.keys.iter().enumerate() {
         check(cancel)?;
         let id = address(key);
-        let e = span.trie.evidence(key).ok_or("missing evidence")?;
+        let e = span
+            .trie
+            .evidence(key)
+            .ok_or(Error::Request("unknown span"))?;
         let proof = projection::measurement(id, &e, span.trie.counts(key)?)?;
         if let Some(member) = previous.uses().get(slot) {
             if member.target != id {
-                return Err("append moved retained key".into());
+                return Err(rejected("append moved retained key"));
             }
-            let old = g.get(id).map_err(err)?;
+            let old = g.get(id).map_err(storage)?;
             if old.record.get("key") != Some(Value::Bytes(key)) {
-                return Err("span address collision".into());
+                return Err(rejected("span address collision"));
             }
             // The key, shorter comparator, population reference and standing
             // are stable. Recompute the screen only through the refit above.
-            if Body::from(g.get(id + 1).map_err(err)?.record) != proof {
+            if Body::from(g.get(id + 1).map_err(storage)?.record) != proof {
                 edits.push(Edit::PutNode(id + 1, proof));
                 let gate = dependency(id, 1, RULE, role(&e))?;
-                if g.edge(gate.id).map_err(err)?.declaration() != gate {
+                if g.edge(gate.id).map_err(storage)?.declaration() != gate {
                     edits.push(Edit::ReplaceEdge(gate));
                 }
             }
             continue;
         }
-        if !new.insert(id) || g.occurrence(id).map_err(err)?.is_some() {
-            return Err("span address collision".into());
+        if !new.insert(id) || g.occurrence(id).map_err(storage)?.is_some() {
+            return Err(rejected("span address collision"));
         }
         edits.push(Edit::InsertEdge(
             INVENTORY,
@@ -78,7 +83,7 @@ mod tests {
 
     #[test]
     fn append_publishes_only_changed_declarations() -> Result<()> {
-        let dir = tempfile::tempdir().map_err(err)?;
+        let dir = tempfile::tempdir().map_err(storage)?;
         let path = dir.path().join("db");
         let mut docs: Vec<String> = include_str!("../../fixtures/authority.txt")
             .lines()
@@ -96,38 +101,42 @@ mod tests {
             .enumerate()
         {
             docs.extend_from_slice(extra);
-            let repo = Repository::open(&path, Durability::Device).map_err(err)?;
-            let store = repo.load(Verify::Now).map_err(err)?;
+            let repo = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = repo.load(Verify::Now).map_err(storage)?;
             drop(repo);
-            let graph = knotrail_learn::replay::reopen(&store, &parent).map_err(err)?;
-            let span = compact::build(&docs, run)?;
-            let edits = changes(&graph, &docs, &span, run)?;
+            let graph = knotrail_learn::replay::reopen(&store, &parent).map_err(storage)?;
+            let corpus = Corpus::new(&docs, run)?;
+            let rule = read_rule(&graph)?.refit(corpus.len());
+            let span = compact::build(&corpus, &rule, run)?;
+            let edits = changes(&graph, &corpus, &span, &rule, run)?;
             let mut puts = BTreeSet::new();
             let mut added = 0;
-            let prior_len = graph.row(INVENTORY).map_err(err)?.uses().len();
+            let prior_len = graph.row(INVENTORY).map_err(storage)?.uses().len();
             for edit in &edits {
                 match edit {
                     Edit::PutNode(id, body) => {
                         assert!(puts.insert(*id));
-                        if let Some(old) = graph.occurrence(*id).map_err(err)? {
+                        if let Some(old) = graph.occurrence(*id).map_err(storage)? {
                             assert_ne!(&Body::from(old.record), body);
                         }
                     }
                     Edit::ReplaceEdge(e) => {
                         assert_eq!(e.target, RULE);
-                        assert_ne!(graph.edge(e.id).map_err(err)?.declaration(), *e);
+                        assert_ne!(graph.edge(e.id).map_err(storage)?.declaration(), *e);
                     }
                     Edit::InsertEdge(INVENTORY, slot, e) => {
                         assert_eq!(*slot, prior_len + added);
-                        assert!(graph.occurrence(e.target).map_err(err)?.is_none());
+                        assert!(graph.occurrence(e.target).map_err(storage)?.is_none());
                         added += 1;
                     }
                     Edit::InsertEdge(owner, slot, e) => {
                         assert_eq!(*owner, FACTS);
                         assert_eq!(e.target, STORY + *slot as Id);
-                        assert!(graph.occurrence(e.target).map_err(err)?.is_none());
+                        assert!(graph.occurrence(e.target).map_err(storage)?.is_none());
                     }
-                    Edit::SetRow(id, _) => assert!(graph.occurrence(*id).map_err(err)?.is_none()),
+                    Edit::SetRow(id, _) => {
+                        assert!(graph.occurrence(*id).map_err(storage)?.is_none())
+                    }
                     _ => panic!("unexpected removal on append"),
                 }
             }
@@ -142,9 +151,9 @@ mod tests {
             let clean = Model::build(&fresh, &docs)?;
             let expected = Model::set_span(&fresh, &clean, b"un", false)?;
             let state = |p: &Path, pin: &str| -> Result<_> {
-                let db = Repository::open(p, Durability::Device).map_err(err)?;
-                let s = db.load(Verify::Now).map_err(err)?;
-                let g = knotrail_learn::replay::reopen(&s, pin).map_err(err)?;
+                let db = Repository::open(p, Durability::Device).map_err(storage)?;
+                let s = db.load(Verify::Now).map_err(storage)?;
+                let g = knotrail_learn::replay::reopen(&s, pin).map_err(storage)?;
                 Ok(g.state())
             };
             assert_eq!(state(&path, &next)?, state(&fresh, &expected)?);

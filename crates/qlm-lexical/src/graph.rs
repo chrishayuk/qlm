@@ -1,5 +1,8 @@
 //! A language schema over native ordered2 declarations. No secondary model format.
-use super::{check, compact, err, Cancel, Counts, Evidence, Result, Span};
+use super::{
+    check, compact, rejected, storage, Cancel, Counts, Error, Evidence, Result, Rule, Span,
+};
+use compact::{Corpus, Fit};
 use knotrail::{
     ordered2::{commit, Body, Durability, EdgeDecl, Edit, Graph, Repository, Store, Value, Verify},
     Id,
@@ -16,9 +19,10 @@ const BASE: Id = 5;
 mod bulk;
 mod projection;
 mod publication;
-// The inventory is ordered by fourth fit occurrence. The version also
+// The screen compares each key with the shorter suffixes that passed, and the
+// predictor node carries every supplied parameter. The version also
 // participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v2/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v3/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -30,11 +34,14 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 // The full spelling is checked independently. Never alias keys on a collision.
 // Two adjacent IDs per key. Each node has space for four stable use identities.
 fn address(key: &[u8]) -> Id {
-    let prefix = u64::from_be_bytes(knotrail::pin(key)[..8].try_into().unwrap());
+    let pin = knotrail::pin(key);
+    let prefix = u64::from_be_bytes([
+        pin[0], pin[1], pin[2], pin[3], pin[4], pin[5], pin[6], pin[7],
+    ]);
     (1 << 60) | ((prefix >> 5) << 1)
 }
 fn node(id: Id, label: &str, properties: &[(&str, Value)]) -> Result<Body> {
-    Body::new(label, id, properties).map_err(err)
+    Body::new(label, id, properties).map_err(storage)
 }
 fn dependency(owner: Id, slot: Id, target: Id, role: &str) -> Result<EdgeDecl> {
     // Membership uses name targets, so insertion never changes a sibling's identity.
@@ -51,25 +58,69 @@ fn dependency(owner: Id, slot: Id, target: Id, role: &str) -> Result<EdgeDecl> {
         body: node(owner, role, &[])?,
     })
 }
-fn predictor(split: usize, version: &str) -> Result<Body> {
+fn predictor(rule: &Rule, version: &str) -> Result<Body> {
     node(
         RULE,
         "SuffixPredictor",
         &[
             ("version", Value::Text(version)),
-            ("fit_stories", Value::Uint(split as u64)),
-            ("minimum_train", Value::Uint(4)),
-            ("minimum_checks", Value::Uint(2)),
-            ("gain_above_bits", Value::Float(1.)),
-            ("maximum_bytes", Value::Uint(super::MAX as u64)),
+            ("fit_numerator", Value::Uint(rule.fit_numerator)),
+            ("fit_denominator", Value::Uint(rule.fit_denominator)),
+            ("fit_stories", Value::Uint(rule.fit_stories as u64)),
+            ("minimum_train", Value::Uint(rule.minimum_train.into())),
+            ("minimum_checks", Value::Uint(rule.minimum_checks.into())),
+            ("gain_above_bits", Value::Float(rule.gain_above_bits)),
+            ("maximum_bytes", Value::Uint(rule.maximum_bytes as u64)),
+            ("smoothing", Value::Float(rule.smoothing)),
+            ("floor", Value::Float(rule.floor)),
+            ("span_weight", Value::Float(rule.span_weight)),
+            ("word_contexts", Value::Uint(rule.word_contexts as u64)),
+            (
+                "word_lookup_bytes",
+                Value::Uint(rule.word_lookup_bytes as u64),
+            ),
         ],
     )
 }
-fn roots(split: usize) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
+// The declared parameters are the ones every computation uses.
+fn read_rule(g: &Graph) -> Result<Rule> {
+    let record = g.get(RULE).map_err(storage)?.record;
+    if record.get("version") != Some(Value::Text(VERSION)) {
+        return Err(Error::Unsupported { expected: VERSION });
+    }
+    let invalid = || rejected("invalid predictor rule");
+    let uint = |name| match record.get(name) {
+        Some(Value::Uint(v)) => Ok(v),
+        _ => Err(invalid()),
+    };
+    let float = |name| match record.get(name) {
+        Some(Value::Float(v)) => Ok(v),
+        _ => Err(invalid()),
+    };
+    let size = |name| usize::try_from(uint(name)?).map_err(|_| invalid());
+    let count = |name| u32::try_from(uint(name)?).map_err(|_| invalid());
+    let rule = Rule {
+        fit_numerator: uint("fit_numerator")?,
+        fit_denominator: uint("fit_denominator")?,
+        fit_stories: size("fit_stories")?,
+        minimum_train: count("minimum_train")?,
+        minimum_checks: count("minimum_checks")?,
+        gain_above_bits: float("gain_above_bits")?,
+        maximum_bytes: size("maximum_bytes")?,
+        smoothing: float("smoothing")?,
+        floor: float("floor")?,
+        span_weight: float("span_weight")?,
+        word_contexts: size("word_contexts")?,
+        word_lookup_bytes: size("word_lookup_bytes")?,
+    };
+    exact(g, RULE, predictor(&rule, VERSION)?)?;
+    Ok(rule)
+}
+fn roots(rule: &Rule) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
     Ok(vec![
         (
             RULE,
-            predictor(split, VERSION)?,
+            predictor(rule, VERSION)?,
             vec![
                 dependency(RULE, 0, FACTS, "TrainedOn")?,
                 dependency(RULE, 1, BASE, "Background")?,
@@ -123,13 +174,13 @@ fn role(e: &Evidence) -> &'static str {
     }
 }
 fn exact(g: &Graph, id: Id, body: Body) -> Result<()> {
-    if Body::from(g.get(id).map_err(err)?.record) != body {
-        return Err(format!("invalid native properties at {id}"));
+    if Body::from(g.get(id).map_err(storage)?.record) != body {
+        return Err(rejected(format!("invalid native properties at {id}")));
     }
     Ok(())
 }
 fn row(g: &Graph, id: Id, expected: &[EdgeDecl]) -> Result<()> {
-    let actual = g.row(id).map_err(err)?;
+    let actual = g.row(id).map_err(storage)?;
     if actual.uses().len() != expected.len()
         || actual
             .uses()
@@ -138,102 +189,88 @@ fn row(g: &Graph, id: Id, expected: &[EdgeDecl]) -> Result<()> {
             .enumerate()
             .any(|(i, (e, want))| e.slot != i || e.owner != id || e.declaration() != *want)
     {
-        return Err("changed dependency".into());
+        return Err(rejected("changed dependency"));
     }
     Ok(())
 }
-fn checked_keys(span: &Span, cancel: Cancel) -> Result<Vec<EdgeDecl>> {
+fn checked_keys(keys: &[Vec<u8>], cancel: Cancel) -> Result<Vec<EdgeDecl>> {
     let mut seen = BTreeSet::new();
-    let mut membership = Vec::with_capacity(span.keys.len());
-    for key in &span.keys {
+    let mut membership = Vec::with_capacity(keys.len());
+    for key in keys {
         check(cancel)?;
         let id = address(key);
         if !seen.insert(id) {
-            return Err("span address collision".into());
+            return Err(rejected("span address collision"));
         }
         membership.push(dependency(INVENTORY, 0, id, "Records")?);
     }
     Ok(membership)
 }
-pub(super) fn raw_save(
+fn publish(repo: &mut Repository, c: &knotrail::ordered2::Commit) -> Result<String> {
+    Ok(hex(repo.publish(LEX, c, &[]).map_err(storage)?))
+}
+pub(super) fn create(
     path: &Path,
-    docs: &[String],
-    span: &Span,
-    parent: Option<&str>,
+    corpus: &Corpus,
+    fit: &Fit,
+    rule: &Rule,
     cancel: Cancel,
 ) -> Result<String> {
     check(cancel)?;
-    let (repo, head, store) = if parent.is_some() {
-        let r = Repository::open(path, Durability::Device).map_err(err)?;
-        let h = r.head(LEX).map_err(err)?;
-        if h.map(hex).as_deref() != parent {
-            return Err("stale append".into());
-        }
-        let store = r.load(Verify::Now).map_err(err)?;
-        (Some(r), h, store)
-    } else {
-        if path.exists() {
-            return Err("destination exists".into());
-        }
-        (None, None, Store::new())
-    };
-    let c = if let Some(pin) = parent {
-        let prior = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
-        let edits = publication::changes(&prior, docs, span, cancel)?;
-        check(cancel)?;
-        commit(&store, head.as_slice(), &edits).map_err(err)?
-    } else {
-        bulk::initial(&store, docs, span, cancel)?
-    };
+    let c = bulk::initial(&Store::new(), corpus, fit, rule, cancel)?;
+    // The repository appears only after the last cancellation check.
     check(cancel)?;
-    let mut repo = match repo {
-        Some(r) => r,
-        None => Repository::create(path, Durability::Device).map_err(err)?,
-    };
-    Ok(hex(repo.publish(LEX, &c, &[]).map_err(err)?))
+    if path.exists() {
+        return Err(Error::Request("destination exists"));
+    }
+    let mut repo = Repository::create(path, Durability::Device).map_err(storage)?;
+    publish(&mut repo, &c)
+}
+fn repository(path: &Path) -> Result<(Repository, knotrail::Pin)> {
+    if !path.is_file() {
+        return Err(Error::Request("missing repository"));
+    }
+    let repo = Repository::open(path, Durability::Device).map_err(storage)?;
+    let head = repo
+        .head(LEX)
+        .map_err(storage)?
+        .ok_or(Error::Request("missing head"))?;
+    Ok((repo, head))
 }
 pub(super) fn head(path: &Path) -> Result<String> {
-    if !path.is_file() {
-        return Err("missing repository".into());
+    Ok(hex(repository(path)?.1))
+}
+// One load of the repository history for each operation.
+fn live(path: &Path, pin: &str) -> Result<(Repository, knotrail::Pin)> {
+    let (repo, head) = repository(path)?;
+    if hex(head) != pin {
+        return Err(Error::Stale);
     }
-    Repository::open(path, Durability::Device)
-        .map_err(err)?
-        .head(LEX)
-        .map_err(err)?
-        .map(hex)
-        .ok_or_else(|| "missing head".into())
+    Ok((repo, head))
 }
 pub(super) struct Snapshot {
-    pub docs: Vec<String>,
+    pub corpus: Corpus,
     pub span: Span,
     pub disabled: Vec<Vec<u8>>,
+    pub rule: Rule,
 }
-pub(super) fn verified(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapshot> {
+// Ordered observations and the declared rule, with every root checked.
+fn observations(g: &Graph, cancel: Cancel) -> Result<(Corpus, Rule)> {
     check(cancel)?;
-    if !path.is_file() {
-        return Err("missing repository".into());
-    }
-    let r = Repository::open(path, Durability::Device).map_err(err)?;
-    r.head(LEX).map_err(err)?.ok_or("missing head")?;
-    let store = r.load(Verify::Now).map_err(err)?;
-    let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
-    check(cancel)?;
-    if g.get(RULE).map_err(err)?.record.get("version") != Some(Value::Text(VERSION)) {
-        return Err(format!("unsupported lexical format, expected {VERSION}"));
-    }
-    exact(&g, FACTS, node(FACTS, "Observations", &[])?)?;
-    exact(&g, INVENTORY, node(INVENTORY, "Inventory", &[])?)?;
-    let observed = g.row(FACTS).map_err(err)?;
+    let rule = read_rule(g)?;
+    exact(g, FACTS, node(FACTS, "Observations", &[])?)?;
+    exact(g, INVENTORY, node(INVENTORY, "Inventory", &[])?)?;
+    let observed = g.row(FACTS).map_err(storage)?;
     let n = observed.uses().len();
     if !(1..=super::MAX_STORIES).contains(&n) {
-        return Err("story budget".into());
+        return Err(rejected("story budget"));
     }
-    for (id, body, edges) in roots(n * 4 / 5)? {
-        exact(&g, id, body)?;
-        row(&g, id, &edges)?;
+    rule.check(n)?;
+    for (id, body, edges) in roots(&rule)? {
+        exact(g, id, body)?;
+        row(g, id, &edges)?;
     }
-    let mut docs = Vec::with_capacity(n);
-    let mut bytes = 0;
+    let mut corpus = Corpus::empty();
     for (i, edge) in observed.uses().iter().enumerate() {
         check(cancel)?;
         let id = STORY + i as Id;
@@ -241,28 +278,69 @@ pub(super) fn verified(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapsho
             || edge.slot != i
             || edge.declaration() != dependency(FACTS, 0, id, "Observed")?
         {
-            return Err("changed observation order".into());
+            return Err(rejected("changed observation order"));
         }
-        let Some(Value::Text(text)) = g.get(id).map_err(err)?.record.get("text") else {
-            return Err("missing text".into());
+        let Some(Value::Text(text)) = g.get(id).map_err(storage)?.record.get("text") else {
+            return Err(rejected("missing text"));
         };
-        bytes += text.len() + 1;
-        if text.len() > super::MAX_STORY_BYTES || bytes > 160_000_000 {
-            return Err("observation budget".into());
-        }
-        exact(&g, id, story(id, text)?)?;
-        docs.push(text.to_owned());
+        exact(g, id, story(id, text)?)?;
+        corpus.push(text)?;
     }
-    super::validate(&docs, cancel)?;
-    let (span, disabled) = projection::load(&g, n, cancel)?;
-    // Independent verification can reject the revision. Its temporary counts
-    // and decisions cannot feed execution.
-    projection::audit(&g, &docs, cancel)?;
+    Ok((corpus, rule))
+}
+fn snapshot(g: &Graph, cancel: Cancel) -> Result<Snapshot> {
+    let (corpus, rule) = observations(g, cancel)?;
+    let (span, disabled) = projection::load(g, corpus.len(), &rule, cancel)?;
     Ok(Snapshot {
-        docs,
+        corpus,
         span,
         disabled,
+        rule,
     })
+}
+fn pinned<T>(
+    path: &Path,
+    pin: &str,
+    cancel: Cancel,
+    read: impl FnOnce(&Graph) -> Result<T>,
+) -> Result<T> {
+    check(cancel)?;
+    let (repo, _) = repository(path)?;
+    let store = repo.load(Verify::Now).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    check(cancel)?;
+    read(&g)
+}
+pub(super) fn open(path: &Path, pin: &str, cancel: Cancel) -> Result<Snapshot> {
+    pinned(path, pin, cancel, |g| snapshot(g, cancel))
+}
+pub(super) fn verify(path: &Path, pin: &str, cancel: Cancel) -> Result<()> {
+    pinned(path, pin, cancel, |g| {
+        let found = snapshot(g, cancel)?;
+        projection::replay(g, &found.corpus, &found.rule, cancel)
+    })
+}
+pub(super) fn append(
+    path: &Path,
+    pin: &str,
+    additional: &[String],
+    cancel: Cancel,
+) -> Result<String> {
+    check(cancel)?;
+    let (mut repo, head) = live(path, pin)?;
+    let store = repo.load(Verify::Now).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    let Snapshot {
+        mut corpus, rule, ..
+    } = snapshot(&g, cancel)?;
+    corpus.extend(additional, cancel)?;
+    let rule = rule.refit(corpus.len());
+    let fit = compact::build(&corpus, &rule, cancel)?;
+    let edits = publication::changes(&g, &corpus, &fit, &rule, cancel)?;
+    check(cancel)?;
+    let c = commit(&store, &[head], &edits).map_err(storage)?;
+    check(cancel)?;
+    publish(&mut repo, &c)
 }
 pub(super) fn switch(
     path: &Path,
@@ -270,22 +348,23 @@ pub(super) fn switch(
     changes: &[(&[u8], bool)],
     cancel: Cancel,
 ) -> Result<String> {
-    let mut repo = Repository::open(path, Durability::Device).map_err(err)?;
-    let tip = repo.head(LEX).map_err(err)?.ok_or("missing head")?;
-    if hex(tip) != pin {
-        return Err("stale parent".into());
-    }
-    let store = repo.load(Verify::OnRead).map_err(err)?;
-    let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
+    let (mut repo, tip) = live(path, pin)?;
+    let store = repo.load(Verify::OnRead).map_err(storage)?;
+    let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+    read_rule(&g)?;
+    let refused = Error::Request("invalid authority change");
     let mut edits = vec![];
     for &(key, on) in changes {
         check(cancel)?;
         let id = address(key);
-        exact(&g, id, identity(id, key)?)?;
+        let known = g.occurrence(id).map_err(storage)?;
+        if known.is_none_or(|n| n.record.get("key") != Some(Value::Bytes(key))) {
+            return Err(refused);
+        }
         let before = dependency(id, 2, RULE, if on { "Withdrawn" } else { "Permitted" })?;
-        let current = g.edge(before.id).map_err(err)?;
+        let current = g.edge(before.id).map_err(storage)?;
         if current.owner != id || current.slot != 2 || current.declaration() != before {
-            return Err("standing mismatch".into());
+            return Err(refused);
         }
         edits.push(Edit::ReplaceEdge(dependency(
             id,
@@ -295,9 +374,9 @@ pub(super) fn switch(
         )?));
     }
     check(cancel)?;
-    let c = commit(&store, &[tip], &edits).map_err(err)?;
+    let c = commit(&store, &[tip], &edits).map_err(storage)?;
     check(cancel)?;
-    Ok(hex(repo.publish(LEX, &c, &[]).map_err(err)?))
+    publish(&mut repo, &c)
 }
 
 #[cfg(test)]
@@ -307,7 +386,7 @@ mod tests {
 
     #[test]
     fn public_graph_exposes_stable_keys_and_typed_measurements() -> Result<()> {
-        let d = tempfile::tempdir().map_err(err)?;
+        let d = tempfile::tempdir().map_err(storage)?;
         let path = d.path().join("facts");
         let stories: Vec<_> = include_str!("../fixtures/authority.txt")
             .lines()
@@ -319,12 +398,12 @@ mod tests {
         let b = Model::set_span(&path, &a, b"un", false)?;
         let c = Model::set_span(&path, &b, b"un", true)?;
         let next = Model::append(&path, &c, &stories)?;
-        let r = Repository::open(&path, Durability::Device).map_err(err)?;
-        let store = r.load(Verify::Now).map_err(err)?;
+        let r = Repository::open(&path, Durability::Device).map_err(storage)?;
+        let store = r.load(Verify::Now).map_err(storage)?;
         let mut seen = None;
         for pin in [&a, &b, &c, &next] {
-            let g = knotrail_learn::replay::reopen(&store, pin).map_err(err)?;
-            let nodes = g.nodes().map_err(err)?;
+            let g = knotrail_learn::replay::reopen(&store, pin).map_err(storage)?;
+            let nodes = g.nodes().map_err(storage)?;
             let find = |key: &[u8]| {
                 nodes
                     .iter()
@@ -333,7 +412,7 @@ mod tests {
                     .id
             };
             let id = find(b"un");
-            let edges = g.row(id).map_err(err)?;
+            let edges = g.row(id).map_err(storage)?;
             let [evidence, gate, standing] = edges.uses() else {
                 panic!()
             };
@@ -343,20 +422,20 @@ mod tests {
             );
             let ids = (id, evidence.target, evidence.id, gate.id);
             assert_eq!(seen.get_or_insert(ids), &ids);
-            let proof = g.get(evidence.target).map_err(err)?.record;
+            let proof = g.get(evidence.target).map_err(storage)?.record;
             assert_eq!(proof.label, "SpanEvidence");
             let factor = if pin == &next { 2 } else { 1 };
             assert_eq!(proof.get("train"), Some(Value::Uint(40 * factor)));
             assert_eq!(proof.get("checks"), Some(Value::Uint(10 * factor)));
             assert!(matches!(proof.get("gain_bits"),Some(Value::Float(v)) if v>1.));
-            let prior = g.row(evidence.target).map_err(err)?.uses()[1].target;
-            assert_eq!(prior, g.row(find(b"n")).map_err(err)?.uses()[0].target);
+            let prior = g.row(evidence.target).map_err(storage)?.uses()[1].target;
+            assert_eq!(prior, g.row(find(b"n")).map_err(storage)?.uses()[0].target);
             assert_eq!(
-                g.get(STORY).map_err(err)?.record.get("text"),
+                g.get(STORY).map_err(storage)?.record.get("text"),
                 Some(Value::Text(&stories[0]))
             );
             assert_eq!(
-                g.get(STORY + 10).map_err(err)?.record.get("text"),
+                g.get(STORY + 10).map_err(storage)?.record.get("text"),
                 Some(Value::Text(&stories[0]))
             );
         }
@@ -366,27 +445,37 @@ mod tests {
     fn incompatible_format_refuses_reads_and_changes_before_projection() -> Result<()> {
         // Only the declaration changes. Even a graph with a matching inventory
         // and valid evidence cannot stand in for another format.
-        let d = tempfile::tempdir().map_err(err)?;
+        let d = tempfile::tempdir().map_err(storage)?;
         let path = d.path().join("version");
         let docs = vec!["aaaaa".to_owned(); 20];
         let good = Model::build(&path, &docs)?;
-        let expected = "unsupported lexical format, expected lexical-native-v2/log2-libm-0.2.16";
-        for version in ["lexical-native-v1/log2-libm-0.2.16", "future", ""] {
-            let mut r = Repository::open(&path, Durability::Device).map_err(err)?;
-            let store = r.load(Verify::Now).map_err(err)?;
-            let edit = Edit::PutNode(RULE, predictor(docs.len() * 4 / 5, version)?);
-            let c = commit(&store, &[r.head(LEX).map_err(err)?.unwrap()], &[edit]).map_err(err)?;
-            let bad = hex(r.publish(LEX, &c, &[]).map_err(err)?);
+        let expected = Error::Unsupported { expected: VERSION };
+        assert_eq!(
+            expected.to_string(),
+            "unsupported lexical format, expected lexical-native-v3/log2-libm-0.2.16"
+        );
+        let rule = Rule::standard(docs.len());
+        for version in [
+            "lexical-native-v2/log2-libm-0.2.16",
+            "lexical-native-v1/log2-libm-0.2.16",
+            "future",
+            "",
+        ] {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let edit = Edit::PutNode(RULE, predictor(&rule, version)?);
+            let c = commit(&store, &[r.head(LEX).map_err(storage)?.unwrap()], &[edit])
+                .map_err(storage)?;
+            let bad = hex(r.publish(LEX, &c, &[]).map_err(storage)?);
             drop(r);
-            assert_eq!(Model::open(&path, &bad).err().as_deref(), Some(expected));
+            let run = &|| false;
+            assert_eq!(Model::open(&path, &bad).err(), Some(expected.clone()));
+            assert_eq!(Model::open_head(&path, run).err(), Some(expected.clone()));
+            assert_eq!(Model::verify(&path, &bad, run), Err(expected.clone()));
+            assert_eq!(Model::append(&path, &bad, &docs), Err(expected.clone()));
             assert_eq!(
-                Model::open_head(&path, &|| false).err().as_deref(),
-                Some(expected)
-            );
-            assert_eq!(Model::append(&path, &bad, &docs).unwrap_err(), expected);
-            assert_eq!(
-                Model::set_span(&path, &bad, b"a", false).unwrap_err(),
-                expected
+                Model::set_span(&path, &bad, b"a", false),
+                Err(expected.clone())
             );
             assert_eq!(head(&path)?, bad);
             assert_eq!(Model::open(&path, &good)?.pin(), good);
@@ -394,7 +483,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn tampered_counts_parents_and_roles_fail_closed() -> Result<()> {
+    fn malformed_counts_parents_and_roles_fail_closed() -> Result<()> {
         let docs = vec!["aaaaa".to_owned(); 20];
         let id = address(b"aa");
         let mut wrong = provenance(id, b"aa")?;
@@ -415,15 +504,16 @@ mod tests {
             Edit::SetRow(id + 1, wrong),
             Edit::SetRow(id, links(id, "Promoted", false)?),
         ] {
-            let d = tempfile::tempdir().map_err(err)?;
+            let d = tempfile::tempdir().map_err(storage)?;
             let path = d.path().join("db");
             let good = Model::build(&path, &docs)?;
-            let mut r = Repository::open(&path, Durability::Device).map_err(err)?;
-            let store = r.load(Verify::Now).map_err(err)?;
-            let c = commit(&store, &[r.head(LEX).map_err(err)?.unwrap()], &[edit]).map_err(err)?;
-            let bad = hex(r.publish(LEX, &c, &[]).map_err(err)?);
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let c = commit(&store, &[r.head(LEX).map_err(storage)?.unwrap()], &[edit])
+                .map_err(storage)?;
+            let bad = hex(r.publish(LEX, &c, &[]).map_err(storage)?);
             drop(r);
-            assert!(Model::open(&path, &bad).is_err());
+            assert!(matches!(Model::open(&path, &bad), Err(Error::Rejected(_))));
             Model::open(&path, &good)?;
         }
         Ok(())

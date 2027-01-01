@@ -36,23 +36,36 @@ fn main() -> Result<()> {
         incumbent.insert(key.clone(), before.evidence(key).ok_or("old key")?);
     }
     let start = Instant::now();
-    let mut changed = BTreeSet::new();
+    let mut touched = BTreeSet::new();
     for raw in [&old, &docs[99]] {
         for len in 1..=16 {
             for window in raw.as_bytes().windows(len) {
                 if keys.contains(window) {
-                    changed.insert(window);
+                    touched.insert(window);
                 }
             }
         }
     }
-    let mut gains = 0;
-    let mut losses = 0;
-    for key in &changed {
+    // A key is compared with the shorter suffixes that passed. When one of
+    // those decisions flips, every recorded extension is measured again.
+    let mut order: Vec<_> = keys.iter().collect();
+    order.sort_by_key(|k| k.len());
+    let mut flipped = BTreeSet::new();
+    let (mut gains, mut losses, mut reconsidered, mut inherited) = (0, 0, 0, 0);
+    for key in order {
+        let extends = (1..key.len()).any(|i| flipped.contains(&key[i..]));
+        if !touched.contains(key.as_slice()) && !extends {
+            continue;
+        }
+        reconsidered += 1;
+        inherited += usize::from(!touched.contains(key.as_slice()));
         let e = after.audit(key, 65536)?.evidence;
-        let was = incumbent.get_mut(*key).unwrap();
+        let was = incumbent.get_mut(key).unwrap();
         gains += usize::from(!was.passes_screen && e.passes_screen);
         losses += usize::from(was.passes_screen && !e.passes_screen);
+        if was.passes_screen != e.passes_screen {
+            flipped.insert(key.as_slice());
+        }
         *was = e;
     }
     let selective_us = start.elapsed().as_micros();
@@ -63,7 +76,7 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        serde_json::json!({"before":before.pin(),"after":after.pin(),"candidates":keys.len(),"reconsidered":changed.len(),"avoided":keys.len()-changed.len(),"gains":gains,"losses":losses,"selective_audit_us":selective_us,"full_audit_us":start.elapsed().as_micros()})
+        serde_json::json!({"before":before.pin(),"after":after.pin(),"candidates":keys.len(),"reconsidered":reconsidered,"through_shorter_suffix":inherited,"avoided":keys.len()-reconsidered,"gains":gains,"losses":losses,"selective_audit_us":selective_us,"full_audit_us":start.elapsed().as_micros()})
     );
     Ok(())
 }

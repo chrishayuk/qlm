@@ -1,4 +1,4 @@
-//! Only this projection feeds the byte predictor. The audit returns no model data.
+//! Only this projection feeds the byte predictor. The replay returns no model data.
 use super::*;
 
 // Each continuation is a native unsigned property. Event 256 is end of story.
@@ -32,44 +32,55 @@ pub(super) fn measurement(id: Id, e: &Evidence, cells: &[(u16, u32)]) -> Result<
 }
 fn read_counts(g: &Graph, id: Id) -> Result<Counts> {
     let mut counts = Counts::default();
-    for (name, value) in g.get(id).map_err(err)?.record.properties() {
+    let most = super::super::MAX_OBSERVATION_BYTES as u64;
+    for (name, value) in g.get(id).map_err(storage)?.record.properties() {
         if let Some(event) = name.strip_prefix("next_") {
-            let y: usize = event.parse().map_err(err)?;
-            let Value::Uint(n) = value else {
-                return Err("invalid count".into());
+            let (Ok(y), Value::Uint(n)) = (event.parse::<usize>(), value) else {
+                return Err(rejected("invalid count"));
             };
-            if y > super::super::EOS || !(1..=160_000_000).contains(&n) {
-                return Err("count range".into());
+            if y > super::super::EOS || !(1..=most).contains(&n) {
+                return Err(rejected("count range"));
             }
-            counts.n = counts.n.checked_add(n as u32).ok_or("count overflow")?;
+            counts.n = counts
+                .n
+                .checked_add(n as u32)
+                .ok_or_else(|| rejected("count overflow"))?;
             counts.cells.push((y, n as u32));
         }
     }
-    if counts.n == 0 || counts.n > 160_000_000 || counts.cells.len() > 257 {
-        return Err("invalid histogram".into());
+    if counts.n == 0 || u64::from(counts.n) > most || counts.cells.len() > 257 {
+        return Err(rejected("invalid histogram"));
     }
     Ok(counts)
 }
-pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec<u8>>)> {
-    let inventory = g.row(INVENTORY).map_err(err)?;
+/// The only source of the byte predictor: stated counts, contribution and standing.
+pub(super) fn load(
+    g: &Graph,
+    n: usize,
+    rule: &Rule,
+    cancel: Cancel,
+) -> Result<(Span, Vec<Vec<u8>>)> {
+    let inventory = g.row(INVENTORY).map_err(storage)?;
     let k = inventory.uses().len() as Id;
-    if k >= 40_000_000 || g.counts().map_err(err)? != (5 + n as Id + 2 * k, 4 + n as Id + 6 * k) {
-        return Err("unreachable or unexpected graph declarations".into());
+    if k >= super::super::MAX_TRIE_NODES as Id
+        || g.counts().map_err(storage)? != (5 + n as Id + 2 * k, 4 + n as Id + 6 * k)
+    {
+        return Err(rejected("unreachable or unexpected graph declarations"));
     }
     let marginal = read_counts(g, BASE)?;
     let mut probabilities = [1. / 257.; 257];
-    marginal.blend(&mut probabilities);
+    marginal.blend(&mut probabilities, rule.smoothing);
     let mut trie = compact::Trie::from_graph();
     let mut disabled = vec![];
     let mut order = Vec::with_capacity(k as usize);
     for edge in inventory.uses() {
         check(cancel)?;
         let id = edge.target;
-        let Some(Value::Bytes(key)) = g.get(id).map_err(err)?.record.get("key") else {
-            return Err("missing key".into());
+        let Some(Value::Bytes(key)) = g.get(id).map_err(storage)?.record.get("key") else {
+            return Err(rejected("missing key"));
         };
-        if key.is_empty() || key.len() > super::super::MAX || id != address(key) {
-            return Err("invalid key".into());
+        if key.is_empty() || key.len() > rule.maximum_bytes || id != address(key) {
+            return Err(rejected("invalid key"));
         }
         order.push((key, id));
     }
@@ -85,31 +96,34 @@ pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec
     for (key, id) in order {
         check(cancel)?;
         exact(g, id, identity(id, key)?)?;
-        let uses = g.row(id).map_err(err)?;
+        let uses = g.row(id).map_err(storage)?;
         let [proof, contribution, standing] = uses.uses() else {
-            return Err("missing span inputs".into());
+            return Err(rejected("missing span inputs"));
         };
         let active = match contribution.record.label {
             "Contributes" => true,
             "FrequencyOnly" => false,
-            _ => return Err("invalid contribution".into()),
+            _ => return Err(rejected("invalid contribution")),
         };
         let withheld = match standing.record.label {
             "Withdrawn" => true,
             "Permitted" => false,
-            _ => return Err("invalid standing".into()),
+            _ => return Err(rejected("invalid standing")),
         };
         row(g, id, &links(id, contribution.record.label, withheld)?)?;
         row(g, proof.target, &provenance(id, key)?)?;
-        let r = g.get(proof.target).map_err(err)?.record;
+        let r = g.get(proof.target).map_err(storage)?.record;
         let (Some(Value::Uint(train)), Some(Value::Uint(checks)), Some(Value::Float(gain))) =
             (r.get("train"), r.get("checks"), r.get("gain_bits"))
         else {
-            return Err("untyped evidence".into());
+            return Err(rejected("untyped evidence"));
         };
         let counts = read_counts(g, proof.target)?;
-        if train.checked_add(checks) != Some(counts.n.into()) || train < 4 {
-            return Err("invalid totals".into());
+        if train.checked_add(checks) != Some(counts.n.into())
+            || train < rule.minimum_train.into()
+            || !gain.is_finite()
+        {
+            return Err(rejected("invalid totals"));
         }
         if withheld {
             disabled.push(key.to_vec());
@@ -130,7 +144,6 @@ pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec
     disabled.sort_unstable();
     Ok((
         Span {
-            keys: Vec::new(),
             trie,
             base: probabilities,
             marginal,
@@ -139,72 +152,128 @@ pub(super) fn load(g: &Graph, n: usize, cancel: Cancel) -> Result<(Span, Vec<Vec
     ))
 }
 
-pub(super) fn audit(g: &Graph, docs: &[String], cancel: Cancel) -> Result<()> {
-    let rebuilt = compact::build(docs, cancel)?;
-    exact(g, BASE, base(&rebuilt.marginal)?)?;
-    let members = checked_keys(&rebuilt, cancel)?;
-    row(g, INVENTORY, &members)?;
+/// Refit the observations under the declared rule and compare every
+/// measurement. The refit is discarded and never feeds a predictor.
+pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<()> {
+    let differs = |what: &str| rejected(format!("replay mismatch: {what}"));
+    let rebuilt = compact::build(corpus, rule, cancel)?;
+    exact(g, BASE, base(&rebuilt.span.marginal)?).map_err(|_| differs("marginal counts"))?;
+    let members = checked_keys(&rebuilt.keys, cancel)?;
+    row(g, INVENTORY, &members).map_err(|_| differs("inventory"))?;
     for (key, member) in rebuilt.keys.iter().zip(members) {
         check(cancel)?;
         let id = member.target;
-        let e = rebuilt.trie.evidence(key).ok_or("missing evidence")?;
-        exact(g, id + 1, measurement(id, &e, rebuilt.trie.counts(key)?)?)?;
-        if g.row(id)
-            .map_err(err)?
-            .uses()
-            .get(1)
-            .map(|u| u.record.label)
-            != Some(role(&e))
-        {
-            return Err("screen replay mismatch".into());
+        let trie = &rebuilt.span.trie;
+        let e = trie.evidence(key).ok_or_else(|| differs("inventory"))?;
+        let named = |what: &str| differs(&format!("{what} of key {}", hex_key(key)));
+        exact(g, id + 1, measurement(id, &e, trie.counts(key)?)?).map_err(|_| named("evidence"))?;
+        let stated = g.row(id).map_err(storage)?;
+        if stated.uses().get(1).map(|u| u.record.label) != Some(role(&e)) {
+            return Err(named("contribution"));
         }
     }
     Ok(())
+}
+fn hex_key(key: &[u8]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Model;
-    // Counterfactual projection for validation only. Public reopening must
-    // independently detect tampered evidence before it can serve predictions.
+    // Stated counts, contribution and rule parameters drive the public
+    // predictor. Each edit is an ordinary Core commit and is reversible.
     #[test]
-    fn authoritative_counts_and_contribution_cause_the_prediction() -> Result<()> {
-        let d = tempfile::tempdir().map_err(err)?;
-        let path = d.path().join("counterfactual");
+    fn stated_evidence_and_rule_cause_the_prediction_and_replay_reports_edits() -> Result<()> {
+        let run = &|| false;
         let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
             .lines()
             .cycle()
             .take(100)
             .map(str::to_owned)
             .collect();
-        let pin = Model::build(&path, &docs)?;
-        let mut actual = Model::open(&path, &pin)?;
-        let before = actual.predict(b"un")?;
-        let sham = actual.predict(b"n")?;
         let id = address(b"un");
-        let e = actual.evidence(b"un").unwrap();
-        for edit in [
-            Edit::PutNode(
-                id + 1,
-                measurement(id, &e, &[(b'Z' as u16, e.train + e.checks)])?,
-            ),
-            Edit::SetRow(id, links(id, "FrequencyOnly", false)?),
-        ] {
-            let r = Repository::open(&path, Durability::Device).map_err(err)?;
-            let mut store = r.load(Verify::Now).map_err(err)?;
-            let head = r.head(LEX).map_err(err)?.unwrap();
-            let revision = commit(&store, &[head], &[edit])
-                .map_err(err)?
-                .admit(&mut store)
-                .map_err(err)?;
-            let g = Graph::open(&store, revision).map_err(err)?;
-            actual.span = load(&g, docs.len(), &|| false)?.0;
-            assert_ne!(actual.predict(b"un")?, before);
-            assert_eq!(actual.predict(b"n")?, sham);
-            assert!(audit(&g, &docs, &|| false).is_err());
+        for case in 0..4 {
+            let d = tempfile::tempdir().map_err(storage)?;
+            let path = d.path().join("counterfactual");
+            let pin = Model::build(&path, &docs)?;
+            Model::verify(&path, &pin, run)?;
+            let original = Model::open(&path, &pin)?;
+            let before = original.predict(b"un")?.map(f64::to_bits);
+            let sham = original.predict(b"n")?.map(f64::to_bits);
+            let e = original.evidence(b"un").unwrap();
+            assert!(e.contributes);
+            let mut rule = *original.rule();
+            let stated = original.span.trie.counts(b"un")?;
+            // The edit, its inverse, whether an unrelated prefix moves and
+            // whether a replay under the declared rule still agrees.
+            let (edit, inverse, local, replays) = match case {
+                0 => (
+                    Edit::PutNode(
+                        id + 1,
+                        measurement(id, &e, &[(b'Z' as u16, e.train + e.checks)])?,
+                    ),
+                    Edit::PutNode(id + 1, measurement(id, &e, stated)?),
+                    true,
+                    false,
+                ),
+                1 => (
+                    Edit::SetRow(id, links(id, "FrequencyOnly", false)?),
+                    Edit::SetRow(id, links(id, "Contributes", false)?),
+                    true,
+                    false,
+                ),
+                2 => {
+                    rule.span_weight = 0.25;
+                    (
+                        Edit::PutNode(RULE, predictor(&rule, VERSION)?),
+                        Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
+                        false,
+                        true,
+                    )
+                }
+                _ => {
+                    rule.gain_above_bits = 1e6;
+                    (
+                        Edit::PutNode(RULE, predictor(&rule, VERSION)?),
+                        Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
+                        false,
+                        false,
+                    )
+                }
+            };
+            let publish = |edit: Edit| -> Result<String> {
+                let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+                let store = r.load(Verify::Now).map_err(storage)?;
+                let head = r.head(LEX).map_err(storage)?.unwrap();
+                let c = commit(&store, &[head], &[edit]).map_err(storage)?;
+                Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+            };
+            let changed = publish(edit)?;
+            let m = Model::open(&path, &changed)?;
+            assert_eq!(m.rule(), &rule);
+            // A declared threshold describes the fit. It does not rescreen.
+            assert_eq!(m.predict(b"un")?.map(f64::to_bits) != before, case != 3);
+            assert_eq!(
+                m.predict(b"n")?.map(f64::to_bits) == sham,
+                local || case == 3
+            );
+            let verdict = Model::verify(&path, &changed, run);
+            assert_eq!(verdict.is_ok(), replays, "{verdict:?}");
+            if !replays {
+                assert!(matches!(verdict, Err(Error::Rejected(_))));
+            }
+            let restored = publish(inverse)?;
+            Model::verify(&path, &restored, run)?;
+            let back = Model::open(&path, &restored)?;
+            assert_eq!(back.predict(b"un")?.map(f64::to_bits), before);
+            assert_eq!(back.predict(b"n")?.map(f64::to_bits), sham);
+            assert_eq!(
+                Model::open(&path, &pin)?.predict(b"un")?.map(f64::to_bits),
+                before
+            );
         }
-        assert_eq!(Model::open(&path, &pin)?.predict(b"un")?, before);
         Ok(())
     }
 }
