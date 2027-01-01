@@ -143,7 +143,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     result["invention"] = invent(&m, &word, stop)?;
     if let Some(key) = key {
         if m.evidence(key.as_bytes()).is_some_and(|e| e.checks <= 64) {
-            result["audit"] = json!(m.audit(key.as_bytes(), 64, stop)?);
+            let mut audit = json!(m.audit(key.as_bytes(), 64, stop)?);
+            name_contexts(&mut audit, &m.stories())?;
+            result["audit"] = audit;
         }
         result["intervention"] = m.probe_span(path, &key, stop)?;
     }
@@ -154,6 +156,64 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         "{}",
         json!({"schema":"qlm.tokenization.v1","result":result})
     );
+    Ok(())
+}
+
+/// Each check gains the text it sits in: from the start of the word where the
+/// match begins to the end of the word holding the predicted byte. ASCII
+/// whitespace bounds it, so the slice never splits a UTF-8 scalar.
+fn name_contexts(audit: &mut Value, stories: &[&str]) -> Result<()> {
+    for w in audit["witnesses"].as_array_mut().ok_or("missing checks")? {
+        let at = |k: &str| w["occurrence"][k].as_u64().map(|n| n as usize);
+        let (story, start, end) = (at("story"), at("start"), at("end"));
+        let text = story.and_then(|i| stories.get(i)).ok_or("missing story")?;
+        let (start, end) = (start.ok_or("missing start")?, end.ok_or("missing end")?);
+        let bytes = text.as_bytes();
+        if start > end || end > bytes.len() {
+            return Err("check outside its story".into());
+        }
+        let space = |b: &u8| b.is_ascii_whitespace();
+        let from = bytes[..start].iter().rposition(space).map_or(0, |i| i + 1);
+        let to = bytes[end..]
+            .iter()
+            .position(space)
+            .map_or(bytes.len(), |i| end + i);
+        w["context"] = json!(&text[from..to]);
+    }
+    Ok(())
+}
+
+fn show_checks(key: &Value, audit: &Value) -> Result<()> {
+    let m = &audit["matched"];
+    println!(
+        "Checks behind {key} · {} better, {} worse · net {:+.4} bits over the shorter suffixes that passed",
+        m["improved"],
+        m["degraded"],
+        m["net"].as_f64().ok_or("missing net gain")?
+    );
+    for w in audit["witnesses"].as_array().ok_or("missing checks")? {
+        let (prior, with) = (
+            w["prior"].as_f64().ok_or("missing prior")?,
+            w["candidate"].as_f64().ok_or("missing candidate")?,
+        );
+        let next = match w["next"].as_u64().ok_or("missing next byte")? {
+            256 => "stop".to_string(),
+            b @ 33..=126 => format!("{:?}", (b as u8 as char).to_string()),
+            b => format!("byte {b:02x}"),
+        };
+        println!(
+            "  story {:<6} {:<16} next {next:<6} {:>5.1}% → {:>5.1}%  {}",
+            w["occurrence"]["story"].as_u64().ok_or("missing story")? + 1,
+            w["context"].to_string(),
+            100.0 * prior,
+            100.0 * with,
+            match with.partial_cmp(&prior) {
+                Some(std::cmp::Ordering::Greater) => "better",
+                Some(std::cmp::Ordering::Less) => "worse",
+                _ => "same",
+            }
+        );
+    }
     Ok(())
 }
 
@@ -240,6 +300,9 @@ fn show(r: &Value) -> Result<()> {
                 x["before"] != x["withdrawn"]
             );
             println!("  Restored revision {}", x["restored_pin"]);
+        }
+        if let Some(audit) = r.get("audit") {
+            show_checks(&x["key"], audit)?;
         }
     }
     show_sources(r)?;
