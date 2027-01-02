@@ -67,6 +67,10 @@ pub(super) fn changes(
             edits.push(Edit::PutNode(id + 1, proof));
         }
     }
+    let blend = projection::mixture(&fit.mixture, rule)?;
+    if Body::from(g.get(MIXTURE).map_err(storage)?.record) != blend {
+        edits.push(Edit::PutNode(MIXTURE, blend));
+    }
     let start = g.row(FACTS).map_err(storage)?.uses().len();
     if corpus.len() <= start {
         return Err(Error::Request("expected additional stories"));

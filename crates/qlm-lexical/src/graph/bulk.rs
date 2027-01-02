@@ -44,6 +44,11 @@ pub(super) fn initial(
             .collect::<Result<_>>()?,
     ));
     headers.extend(source_rows(rule, &fit.sources)?);
+    headers.push((
+        MIXTURE,
+        projection::mixture(&fit.mixture, rule)?,
+        projection::mixture_provenance()?,
+    ));
     headers.sort_unstable_by_key(|r| r.0);
     let stories = corpus.stories().enumerate().map(|(i, text)| {
         check(cancel)?;

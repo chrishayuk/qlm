@@ -42,6 +42,14 @@ pub struct Rule {
     pub story_power: f64,
     pub story_discount: f64,
     pub story_shortest: usize,
+    /// The two halves are blended by deleted interpolation: a model fitted on
+    /// the fit stories predicts the check stories, each event falls in one of
+    /// `mixture_levels` × `mixture_levels` cells by the largest probability of
+    /// each half, and EM runs `mixture_iterations` times on the weight of each
+    /// cell with at least `mixture_minimum` events. Other cells keep `span_weight`.
+    pub mixture_levels: usize,
+    pub mixture_minimum: u32,
+    pub mixture_iterations: u32,
 }
 impl Rule {
     pub fn standard(stories: usize) -> Self {
@@ -67,6 +75,9 @@ impl Rule {
             story_power: 0.5,
             story_discount: 0.5,
             story_shortest: 2,
+            mixture_levels: 16,
+            mixture_minimum: 30,
+            mixture_iterations: 60,
         }
     }
     /// The same rule after growth. The boundary never moves backwards.
@@ -100,6 +111,9 @@ impl Rule {
             || !(self.story_power.is_finite() && (0. ..=2.).contains(&self.story_power))
             || !unit(self.story_discount)
             || !(1..=MAX_SPAN_BYTES).contains(&self.story_shortest)
+            || !(1..=64).contains(&self.mixture_levels)
+            || self.mixture_minimum == 0
+            || !(1..=1000).contains(&self.mixture_iterations)
         {
             return Err(Error::Rejected("invalid predictor rule".into()));
         }

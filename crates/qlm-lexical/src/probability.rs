@@ -143,6 +143,125 @@ fn apply_story(d: &mut Distribution, story: &[Counts], totals: &[u32], rule: &Ru
         }
     }
 }
+/// How the word and span halves are blended. Each event falls in a cell by
+/// the largest probability of each half, and each cell has its own weight of
+/// the span half, measured by deleted interpolation on the check stories.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Mixture {
+    pub(crate) weights: Vec<f64>,
+    /// Check events measured in each cell. Cells with fewer than the rule's
+    /// minimum keep the supplied weight.
+    pub(crate) events: Vec<u64>,
+}
+impl Mixture {
+    /// Every cell at the supplied weight, as before any measurement.
+    pub(crate) fn supplied(rule: &Rule) -> Self {
+        let n = rule.mixture_levels * rule.mixture_levels;
+        Self {
+            weights: vec![rule.span_weight; n],
+            events: vec![0; n],
+        }
+    }
+    fn cell(rule: &Rule, words: &Distribution, spans: &Distribution) -> usize {
+        let l = rule.mixture_levels;
+        let level = |d: &Distribution| {
+            let top = d.iter().copied().fold(0., f64::max);
+            ((top * l as f64) as usize).min(l - 1)
+        };
+        level(words) * l + level(spans)
+    }
+}
+/// Each check event's cell and the probability each half gave it.
+type Measured = Vec<(u32, f64, f64)>;
+fn measure_halves(m: &Predictor<'_>, stories: &[&str]) -> Result<Measured> {
+    let mut out = vec![];
+    for text in stories {
+        let b = text.as_bytes();
+        let mut cursor = Cursor::new(m, &[], &|| false)?;
+        for i in 0..=b.len() {
+            let (keys, prompt) = cursor.parts();
+            let (w, s) = m.halves(&cursor.text, &keys, &prompt, &cursor.story());
+            let y = b.get(i).map_or(EOS, |&c| c as usize);
+            out.push((Mixture::cell(m.rule, &w, &s) as u32, w[y], s[y]));
+            if i < b.len() {
+                cursor.push(b[i]);
+            }
+        }
+    }
+    Ok(out)
+}
+/// Deleted interpolation (Jelinek and Mercer). A model counted on the fit
+/// stories alone, under the same rule with its own boundary, predicts every
+/// check story. EM then gives each cell the span weight that maximises the
+/// likelihood of the check events in it. The final model counts every story,
+/// so the weights are measured one step away from where they are used, as
+/// deleted interpolation always is.
+pub(super) fn calibrate(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Mixture> {
+    let mut mixture = Mixture::supplied(rule);
+    let n = rule.fit_stories;
+    if n == 0 || n >= corpus.len() {
+        return Ok(mixture);
+    }
+    let sub = corpus.prefix(n);
+    let inner = Rule {
+        fit_stories: (n as u128 * u128::from(rule.fit_numerator) / u128::from(rule.fit_denominator))
+            as usize,
+        ..*rule
+    };
+    let fit = compact::fit(&sub, &inner, cancel)?;
+    let active: Vec<bool> = fit.sources.iter().map(|s| s.contributes).collect();
+    let supplied = Mixture::supplied(rule);
+    let m = Predictor {
+        span: &fit.span,
+        words: &fit.words.words,
+        rule: &inner,
+        mode: Mode::Joint,
+        mask: None,
+        sources: &active,
+        mixture: &supplied,
+    };
+    let held: Vec<&str> = corpus.stories().skip(n).collect();
+    check(cancel)?;
+    // Stories are independent, so threads score them apart and the events
+    // are joined in story order: the result does not depend on the threads.
+    let threads = std::thread::available_parallelism().map_or(1, |x| x.get().min(8));
+    let chunk = held.len().div_ceil(threads).max(1);
+    let parts: Vec<Result<Measured>> = std::thread::scope(|scope| {
+        let m = &m;
+        let jobs: Vec<_> = held
+            .chunks(chunk)
+            .map(|c| scope.spawn(move || measure_halves(m, c)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| {
+                j.join()
+                    .unwrap_or(Err(Error::Request("calibration failed")))
+            })
+            .collect()
+    });
+    let mut events = vec![];
+    for part in parts {
+        events.extend(part?);
+    }
+    check(cancel)?;
+    for &(c, _, _) in &events {
+        mixture.events[c as usize] += 1;
+    }
+    for _ in 0..rule.mixture_iterations {
+        let mut share = vec![0.; mixture.weights.len()];
+        for &(c, w, s) in &events {
+            let l = mixture.weights[c as usize];
+            let a = l * s;
+            share[c as usize] += a / (a + (1. - l) * w);
+        }
+        for (c, total) in share.into_iter().enumerate() {
+            if mixture.events[c] >= u64::from(rule.mixture_minimum) {
+                mixture.weights[c] = total / mixture.events[c] as f64;
+            }
+        }
+    }
+    Ok(mixture)
+}
 // Only earlier observations can contribute. A repeated spelling can have
 // multiple witnesses. A single longest matching key is used for local votes.
 fn local(p: &[u8], keys: &[&[u8]]) -> Counts {
@@ -197,6 +316,7 @@ struct Predictor<'a> {
     mask: Option<&'a [bool]>,
     /// Which word sources vote, in blending order. The last is the prompt.
     sources: &'a [bool],
+    mixture: &'a Mixture,
 }
 impl Predictor<'_> {
     /// Stateless reference. Each call rereads the whole prefix.
@@ -220,6 +340,49 @@ impl Predictor<'_> {
         };
         self.combine(p, &keys, &prompt, story)
     }
+    /// The word half and the span half, each projected, for the modes that blend them.
+    fn halves(
+        &self,
+        p: &[u8],
+        keys: &[&[u8]],
+        prompt: &Counts,
+        story: &[Counts],
+    ) -> (Distribution, Distribution) {
+        let rule = self.rule;
+        let trie = &self.span.trie;
+        let mut d = self.span.base;
+        for (key, _) in keys.iter().zip(self.sources).filter(|x| *x.1) {
+            self.words.apply(key, &mut d, rule);
+        }
+        if self.sources[rule.word_contexts] {
+            prompt.blend(&mut d, rule.smoothing);
+        }
+        let mut s = self.span.base;
+        match self.mode {
+            Mode::All => trie.apply(p, &mut s, Select::Recorded, None, rule),
+            // Without spans the estimate is that of the empty context alone.
+            _ => {
+                s.fill(1. / 257.);
+                let marginal: Vec<(u16, u32)> = self
+                    .span
+                    .marginal
+                    .cells
+                    .iter()
+                    .map(|&(y, n)| (y as u16, n))
+                    .collect();
+                let voting = if self.mode == Mode::Joint {
+                    Vote::Mask(self.mask)
+                } else {
+                    Vote::None
+                };
+                let totals = trie.kneser_ney(p, &mut s, &marginal, voting, rule);
+                apply_story(&mut s, story, &totals, rule);
+            }
+        }
+        project(p, &mut d, rule.floor);
+        project(p, &mut s, rule.floor);
+        (d, s)
+    }
     fn combine(&self, p: &[u8], keys: &[&[u8]], prompt: &Counts, story: &[Counts]) -> Distribution {
         let rule = self.rule;
         let trie = &self.span.trie;
@@ -237,42 +400,23 @@ impl Predictor<'_> {
             Mode::Frequency => trie.apply(p, &mut d, Select::Recorded, None, rule),
             Mode::Utility => trie.apply(p, &mut d, Select::Screened, None, rule),
             Mode::Longest => trie.apply(p, &mut d, Select::Longest, None, rule),
-            Mode::Words | Mode::Prompt | Mode::Joint | Mode::Disabled | Mode::All => {
+            Mode::Words | Mode::Prompt => {
                 for (key, _) in keys.iter().zip(self.sources).filter(|x| *x.1) {
                     self.words.apply(key, &mut d, rule);
                 }
                 if self.sources[rule.word_contexts] {
                     prompt.blend(&mut d, rule.smoothing);
                 }
-                if self.mode != Mode::Words && self.mode != Mode::Prompt {
-                    let mut s = self.span.base;
-                    match self.mode {
-                        Mode::All => trie.apply(p, &mut s, Select::Recorded, None, rule),
-                        // Without spans the estimate is that of the empty context alone.
-                        Mode::Joint | Mode::Disabled => {
-                            s.fill(1. / 257.);
-                            let marginal: Vec<(u16, u32)> = self
-                                .span
-                                .marginal
-                                .cells
-                                .iter()
-                                .map(|&(y, n)| (y as u16, n))
-                                .collect();
-                            let voting = if self.mode == Mode::Joint {
-                                Vote::Mask(self.mask)
-                            } else {
-                                Vote::None
-                            };
-                            let totals = trie.kneser_ney(p, &mut s, &marginal, voting, rule);
-                            apply_story(&mut s, story, &totals, rule);
-                        }
-                        _ => (),
-                    }
-                    let w = rule.span_weight;
-                    for (x, q) in d.iter_mut().zip(s) {
-                        *x = *x * (1. - w) + q * w
-                    }
+            }
+            // Both halves are distributions over the legal outcomes with the
+            // floor, so their blend is one too.
+            Mode::Joint | Mode::Disabled | Mode::All => {
+                let (w, s) = self.halves(p, keys, prompt, story);
+                let l = self.mixture.weights[Mixture::cell(rule, &w, &s)];
+                for (x, (a, b)) in d.iter_mut().zip(w.iter().zip(s)) {
+                    *x = a * (1. - l) + b * l;
                 }
+                return d;
             }
         }
         project(p, &mut d, rule.floor);
@@ -437,6 +581,7 @@ pub(super) fn measure_sources(
         mode: Mode::Prompt,
         mask: None,
         sources: &every,
+        mixture: &Mixture::supplied(rule),
     };
     let mut out = vec![];
     for candidate in 0..=rule.word_contexts {
@@ -613,6 +758,7 @@ impl Model {
             mode,
             mask: None,
             sources: &self.active_sources,
+            mixture: &self.mixture,
         }
     }
     /// Byte events 0..255 plus EOS. An unfinished scalar permits only legal continuations.

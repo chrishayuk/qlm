@@ -537,8 +537,17 @@ pub(super) struct Fit {
     pub(super) sources: Vec<SourceEvidence>,
     /// Every word context the whole corpus gives, in admission order.
     pub(super) words: crate::words::Fit,
+    /// How the halves are blended, measured on the check stories.
+    pub(super) mixture: crate::probability::Mixture,
 }
+/// The counts, the screen and the word sources, then the blend measured on them.
 pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit> {
+    let mut fit = fit(corpus, rule, cancel)?;
+    fit.mixture = probability::calibrate(corpus, rule, cancel)?;
+    Ok(fit)
+}
+/// Everything but the blend, which keeps the supplied weight.
+pub(super) fn fit(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit> {
     rule.check(corpus.len())?;
     let text = corpus.text();
     let split = corpus.offset(rule.fit_stories);
@@ -596,6 +605,7 @@ pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit>
     }
     let words = crate::words::Words::build(corpus, rule, true, cancel)?;
     Ok(Fit {
+        mixture: crate::probability::Mixture::supplied(rule),
         keys,
         sources,
         words,

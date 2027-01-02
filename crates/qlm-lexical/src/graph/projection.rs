@@ -1,5 +1,6 @@
 //! Only this projection feeds the byte predictor. The replay returns no model data.
 use super::*;
+use crate::probability::Mixture;
 use compact::Stated;
 use std::{
     cmp::Reverse,
@@ -631,8 +632,8 @@ pub(super) fn load(
     if k >= super::super::MAX_TRIE_NODES as Id
         || g.counts().map_err(storage)?
             != (
-                7 + n as Id + 2 * k + 2 * s + c,
-                6 + n as Id + 5 * k + 6 * s + 2 * c,
+                8 + n as Id + 2 * k + 2 * s + c,
+                8 + n as Id + 5 * k + 6 * s + 2 * c,
             )
     {
         return Err(rejected("unreachable or unexpected graph declarations"));
@@ -697,6 +698,54 @@ pub(super) fn load(
     ))
 }
 
+/// The check events measured in each cell that had any, and the weight of
+/// each cell with the rule's minimum. Other cells take the supplied weight.
+pub(super) fn mixture(m: &Mixture, rule: &Rule) -> Result<Body> {
+    let minimum = u64::from(rule.mixture_minimum);
+    let mut named = vec![];
+    for (c, &n) in m.events.iter().enumerate().filter(|x| *x.1 > 0) {
+        if n >= minimum {
+            named.push((format!("weight_{c}"), Value::Float(m.weights[c])));
+        }
+        named.push((format!("events_{c}"), Value::Uint(n)));
+    }
+    let props: Vec<_> = named.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    node(MIXTURE, "Blend", &props)
+}
+pub(super) fn mixture_provenance() -> Result<Vec<EdgeDecl>> {
+    Ok(vec![dependency(MIXTURE, 0, FACTS, "MeasuredOn")?])
+}
+/// The stated blend. A cell with fewer events than the rule's minimum takes
+/// the supplied weight, one with enough states its own, and a weight outside
+/// 0 to 1 is refused.
+pub(super) fn load_mixture(g: &Graph, rule: &Rule) -> Result<Mixture> {
+    row(g, MIXTURE, &mixture_provenance()?)?;
+    let mut m = Mixture::supplied(rule);
+    let cells = m.weights.len();
+    let invalid = || rejected("invalid blend");
+    let record = g.get(MIXTURE).map_err(storage)?.record;
+    let mut weighted = vec![false; cells];
+    for (name, value) in record.properties() {
+        let (kind, cell) = name.split_once('_').ok_or_else(invalid)?;
+        let c: usize = cell.parse().map_err(|_| invalid())?;
+        if c >= cells {
+            return Err(invalid());
+        }
+        match (kind, value) {
+            ("weight", Value::Float(w)) if (0. ..=1.).contains(&w) => {
+                m.weights[c] = w;
+                weighted[c] = true;
+            }
+            ("events", Value::Uint(n)) if n > 0 => m.events[c] = n,
+            _ => return Err(invalid()),
+        }
+    }
+    if (0..cells).any(|c| weighted[c] != (m.events[c] >= u64::from(rule.mixture_minimum))) {
+        return Err(invalid());
+    }
+    exact(g, MIXTURE, mixture(&m, rule)?)?;
+    Ok(m)
+}
 /// The word sources as stated: definition, typed evidence, contribution and standing.
 pub(super) fn load_sources(g: &Graph, rule: &Rule) -> Result<Vec<SourceEvidence>> {
     let mut found = vec![];
@@ -776,6 +825,7 @@ pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) ->
         exact(g, id, context(id, byte, cells)?).map_err(|_| named())?;
         row(g, id, &extends(id, words.parent_slot[node as usize])?).map_err(|_| named())?;
     }
+    exact(g, MIXTURE, mixture(&rebuilt.mixture, rule)?).map_err(|_| differs("blend"))?;
     for (index, e) in rebuilt.sources.iter().enumerate() {
         let id = source_id(index);
         let named = |what: &str| differs(&format!("{what} of source {}", e.name));
@@ -1114,6 +1164,97 @@ mod tests {
         }
         Ok(())
     }
+    // The blend is stated evidence. An edit to one cell's weight moves the
+    // predictions in that cell, replay reports it, and restoring it restores
+    // every answer. A blend that breaks the rule is refused at open.
+    #[test]
+    fn stated_blend_causes_the_prediction_and_an_invalid_one_is_refused() -> Result<()> {
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("blend");
+        let pin = Model::build(&path, &docs)?;
+        let original = Model::open(&path, &pin)?;
+        let rule = *original.rule();
+        let stated = original.mixture.clone();
+        let minimum = u64::from(rule.mixture_minimum);
+        assert!(stated.events.iter().sum::<u64>() > 0);
+        let dense = (0..stated.events.len())
+            .max_by_key(|&c| stated.events[c])
+            .unwrap();
+        assert!(stated.events[dense] >= minimum);
+        let prefixes: Vec<&[u8]> = docs[..3]
+            .iter()
+            .flat_map(|s| (0..=s.len()).map(move |i| &s.as_bytes()[..i]))
+            .collect();
+        let answers = |m: &Model| -> Result<Vec<_>> {
+            prefixes
+                .iter()
+                .map(|p| Ok(m.predict(p)?.map(f64::to_bits)))
+                .collect()
+        };
+        let before = answers(&original)?;
+        let publish = |body: Body| -> Result<String> {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let head = r.head(LEX).map_err(storage)?.unwrap();
+            let c = commit(&store, &[head], &[Edit::PutNode(MIXTURE, body)]).map_err(storage)?;
+            Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+        };
+        let mut edited = stated.clone();
+        edited.weights[dense] = 1. - stated.weights[dense];
+        let changed = publish(mixture(&edited, &rule)?)?;
+        let m = Model::open(&path, &changed)?;
+        let after = answers(&m)?;
+        assert!(before.iter().zip(&after).any(|(a, b)| a != b));
+        assert!(matches!(
+            Model::verify(&path, &changed, &|| false),
+            Err(Error::Rejected(_))
+        ));
+        let restored = publish(mixture(&stated, &rule)?)?;
+        Model::verify(&path, &restored, &|| false)?;
+        assert_eq!(answers(&Model::open(&path, &restored)?)?, before);
+        // A weight above one, a weight for a cell without enough events,
+        // and a dense cell without one.
+        let sparse = (0..stated.events.len()).find(|&c| (1..minimum).contains(&stated.events[c]));
+        let mut bodies = vec![];
+        let mut high = stated.clone();
+        high.weights[dense] = 1.5;
+        bodies.push(mixture(&high, &rule)?);
+        let mut props: Vec<(String, Value)> = vec![];
+        for (c, &n) in stated.events.iter().enumerate().filter(|x| *x.1 > 0) {
+            if n >= minimum && c != dense {
+                props.push((format!("weight_{c}"), Value::Float(stated.weights[c])));
+            }
+            props.push((format!("events_{c}"), Value::Uint(n)));
+        }
+        let named = |p: &[(String, Value)]| -> Result<Body> {
+            let v: Vec<_> = p.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+            node(MIXTURE, "Blend", &v)
+        };
+        bodies.push(named(&props)?);
+        if let Some(c) = sparse {
+            let mut extra = props.clone();
+            extra.push((
+                format!("weight_{dense}"),
+                Value::Float(stated.weights[dense]),
+            ));
+            extra.push((format!("weight_{c}"), Value::Float(0.5)));
+            bodies.push(named(&extra)?);
+        }
+        for body in bodies {
+            let broken = publish(body)?;
+            assert!(matches!(
+                Model::open(&path, &broken),
+                Err(Error::Rejected(_))
+            ));
+        }
+        Ok(())
+    }
     // Contribution follows from the stated evidence under the stated rule, so
     // an edit to either moves it. Each edit is an ordinary, reversible Core commit.
     #[test]
@@ -1173,13 +1314,16 @@ mod tests {
                         false,
                     )
                 }
+                // The supplied weight serves the cells with too few check
+                // events, and starts the measurement of the others, so the
+                // stated blend no longer replays under the edited rule.
                 2 => {
                     rule.span_weight = 0.25;
                     (
                         Edit::PutNode(RULE, predictor(&rule, VERSION)?),
                         Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
                         false,
-                        true,
+                        false,
                     )
                 }
                 // A threshold no gain reaches: no span passes the screen,

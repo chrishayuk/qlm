@@ -21,6 +21,8 @@ const INVENTORY: Id = 3;
 const ROOT: Id = 4;
 const BASE: Id = 5;
 const SOURCES: Id = 6;
+// How the two halves are blended, as measured on the check stories.
+const MIXTURE: Id = 8;
 // The empty word context, with the counts of every word start. Its ordered
 // uses name every stored context.
 const WORDS: Id = 7;
@@ -47,7 +49,7 @@ mod publication;
 // predictor node carries every supplied parameter, and each word and prompt
 // source is a definition with its own measured evidence and standing.
 // The version also participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v7/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v8/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -110,6 +112,12 @@ fn predictor(rule: &Rule, version: &str) -> Result<Body> {
             ("story_power", Value::Float(rule.story_power)),
             ("story_discount", Value::Float(rule.story_discount)),
             ("story_shortest", Value::Uint(rule.story_shortest as u64)),
+            ("mixture_levels", Value::Uint(rule.mixture_levels as u64)),
+            ("mixture_minimum", Value::Uint(rule.mixture_minimum.into())),
+            (
+                "mixture_iterations",
+                Value::Uint(rule.mixture_iterations.into()),
+            ),
         ],
     )
 }
@@ -152,6 +160,9 @@ fn read_rule(g: &Graph) -> Result<Rule> {
         story_power: float("story_power")?,
         story_discount: float("story_discount")?,
         story_shortest: size("story_shortest")?,
+        mixture_levels: size("mixture_levels")?,
+        mixture_minimum: count("mixture_minimum")?,
+        mixture_iterations: count("mixture_iterations")?,
     };
     exact(g, RULE, predictor(&rule, VERSION)?)?;
     Ok(rule)
@@ -174,6 +185,7 @@ fn roots(rule: &Rule) -> Result<Vec<(Id, Body, Vec<EdgeDecl>)>> {
                 dependency(ROOT, 1, INVENTORY, "Retained")?,
                 dependency(ROOT, 2, SOURCES, "WordEvidence")?,
                 dependency(ROOT, 3, WORDS, "WordContexts")?,
+                dependency(ROOT, 4, MIXTURE, "Blend")?,
             ],
         ),
         (
@@ -372,6 +384,7 @@ pub(super) struct Snapshot {
     pub disabled: Vec<Vec<u8>>,
     pub sources: Vec<SourceEvidence>,
     pub rule: Rule,
+    pub mixture: super::probability::Mixture,
 }
 // Ordered observations and the declared rule, with every root checked.
 fn observations(g: &Graph, cancel: Cancel) -> Result<(Corpus, Rule)> {
@@ -419,7 +432,9 @@ fn snapshot(g: &Graph, cancel: Cancel) -> Result<Snapshot> {
     let (span, disabled) = projection::load(g, corpus.len(), &rule, cancel)?;
     let words = projection::load_words(g, &rule, cancel)?;
     let sources = projection::load_sources(g, &rule)?;
+    let mixture = projection::load_mixture(g, &rule)?;
     Ok(Snapshot {
+        mixture,
         corpus,
         span,
         words,
@@ -643,7 +658,7 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v7/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v8/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [
