@@ -187,12 +187,12 @@ fn check_reference(row: &Value) -> Fallible<()> {
     if row["fit"]["panel"] != "synthetic-v1" {
         return Ok(());
     }
-    // v6 stores the word contexts and keeps only those seen twice, so its
-    // predictions are its own. The v4 and v5 records stay as they were.
-    let reference: Value = serde_json::from_str(include_str!("../../evidence/v6/ladder.json"))?;
+    // v8 blends the halves by weights measured on the check stories, so its
+    // predictions are its own. The v4 to v7 records stay as they were.
+    let reference: Value = serde_json::from_str(include_str!("../../evidence/v8/ladder.json"))?;
     let expected = reference["profiles"]
         .as_array()
-        .ok_or("v6 profiles")?
+        .ok_or("v8 profiles")?
         .iter()
         .find(|x| x["fit"]["n"] == row["fit"]["n"])
         .ok_or("profile missing")?;

@@ -106,6 +106,7 @@ pub struct Model {
     disabled: Vec<Vec<u8>>,
     sources: Vec<SourceEvidence>,
     active_sources: Vec<bool>,
+    mixture: probability::Mixture,
     rule: Rule,
 }
 pub const MAX_STORIES: usize = 100_000;
@@ -178,6 +179,7 @@ impl Model {
             sources,
             rule,
             words,
+            mixture,
         } = graph::open(path, pin, cancel)?;
         Ok(Self {
             pin: pin.to_owned(),
@@ -186,6 +188,7 @@ impl Model {
             words,
             disabled,
             active_sources: sources.iter().map(|s| s.contributes).collect(),
+            mixture,
             sources,
             rule,
         })

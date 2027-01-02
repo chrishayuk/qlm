@@ -1,5 +1,6 @@
 //! Only this projection feeds the byte predictor. The replay returns no model data.
 use super::*;
+use crate::probability::Mixture;
 use compact::Stated;
 use std::{
     cmp::Reverse,
@@ -13,8 +14,20 @@ fn histogram(
     fields: &[(&str, Value)],
     cells: impl Iterator<Item = (usize, u32)>,
 ) -> Result<Body> {
+    counted(id, label, fields, cells, std::iter::empty())
+}
+// Beside what followed, `left_y` says before how many distinct bytes the
+// context was followed by event y, which Kneser-Ney needs of shorter contexts.
+fn counted(
+    id: Id,
+    label: &str,
+    fields: &[(&str, Value)],
+    cells: impl Iterator<Item = (usize, u32)>,
+    left: impl Iterator<Item = (usize, u32)>,
+) -> Result<Body> {
     let named: Vec<_> = cells
         .map(|(y, n)| (format!("next_{y}"), Value::Uint(n.into())))
+        .chain(left.map(|(y, n)| (format!("left_{y}"), Value::Uint(n.into()))))
         .collect();
     let mut props = fields.to_vec();
     props.extend(named.iter().map(|(name, v)| (name.as_str(), *v)));
@@ -47,11 +60,18 @@ pub(super) fn extends(id: Id, parent: u32) -> Result<Vec<EdgeDecl>> {
     };
     Ok(vec![dependency(id, 0, target, "Extends")?])
 }
-pub(super) fn base(counts: &Counts) -> Result<Body> {
-    histogram(BASE, "Marginal", &[], counts.cells.iter().copied())
+pub(super) fn base(counts: &Counts, left: &[(u16, u32)]) -> Result<Body> {
+    counted(
+        BASE,
+        "Marginal",
+        &[],
+        counts.cells.iter().copied(),
+        left.iter().map(|&(y, n)| (y as usize, n)),
+    )
 }
-pub(super) fn measurement(id: Id, e: &Evidence, cells: &[(u16, u32)]) -> Result<Body> {
-    histogram(
+use compact::Counted;
+pub(super) fn measurement(id: Id, e: &Evidence, (cells, left): Counted<'_>) -> Result<Body> {
+    counted(
         id + 1,
         "SpanEvidence",
         &[
@@ -60,6 +80,7 @@ pub(super) fn measurement(id: Id, e: &Evidence, cells: &[(u16, u32)]) -> Result<
             ("gain_bits", Value::Float(e.gain)),
         ],
         cells.iter().map(|&(y, n)| (y as usize, n)),
+        left.iter().map(|&(y, n)| (y as usize, n)),
     )
 }
 // One native continuation count, or none if the property is something else.
@@ -74,6 +95,29 @@ fn read_count(name: &str, value: Value) -> Result<Option<(u16, u32)>> {
         return Err(rejected("count range"));
     }
     Ok(Some((y as u16, n as u32)))
+}
+/// Append the continuation counts of a record, checked against its counts
+/// `cells[from..]`: each names an event the record counts, at most 256 times and
+/// at most as often as the event.
+fn read_left(record: Record<'_>, cells: &[(u16, u32)], left: &mut Vec<(u16, u32)>) -> Result<()> {
+    let from = left.len();
+    for (name, value) in record.properties() {
+        let Some(event) = name.strip_prefix("left_") else {
+            continue;
+        };
+        let (Ok(y), Value::Uint(n)) = (event.parse::<u16>(), value) else {
+            return Err(rejected("invalid continuation count"));
+        };
+        let Some(&(_, c)) = cells.iter().find(|c| c.0 == y) else {
+            return Err(rejected("continuation of an uncounted event"));
+        };
+        if !(1..=256.min(u64::from(c))).contains(&n) {
+            return Err(rejected("continuation count range"));
+        }
+        left.push((y, n as u32));
+    }
+    left[from..].sort_unstable();
+    Ok(())
 }
 /// Append the counts of a record and give their total.
 fn read_counts(record: Record<'_>, cells: &mut Vec<(u16, u32)>) -> Result<u32> {
@@ -116,6 +160,7 @@ const READERS: usize = 8;
 struct Part {
     rows: Vec<Stated>,
     cells: Vec<(u16, u32)>,
+    left: Vec<(u16, u32)>,
 }
 /// The same as comparing its declaration with `dependency`, without a copy of either.
 fn depends(e: &Outgoing<'_>, owner: Id, slot: usize, target: Id, role: &str) -> Result<()> {
@@ -222,7 +267,7 @@ fn evidence(r: Record<'_>, rule: &Rule, out: &mut Part, at: usize) -> Result<()>
             ("train", Value::Uint(v)) => train = Some(v),
             ("checks", Value::Uint(v)) => checks = Some(v),
             ("gain_bits", Value::Float(v)) => gain = Some(v),
-            _ => formed &= name.starts_with("next_"),
+            _ => formed &= name.starts_with("next_") || name.starts_with("left_"),
         }
     }
     let (Some(train), Some(checks), Some(gain)) = (train, checks, gain) else {
@@ -248,6 +293,10 @@ fn evidence(r: Record<'_>, rule: &Rule, out: &mut Part, at: usize) -> Result<()>
     row.passes_screen = checks >= rule.minimum_checks.into() && gain > rule.gain_above_bits;
     row.offset = offset.try_into().map_err(storage)?;
     row.bins = (out.cells.len() - offset) as u16;
+    let left = out.left.len();
+    read_left(r, &out.cells[offset..], &mut out.left)?;
+    row.left_offset = left.try_into().map_err(storage)?;
+    row.left_bins = (out.left.len() - left) as u16;
     Ok(())
 }
 /// Read the spans in adjoining ranges of identities, one to a thread. The
@@ -583,14 +632,23 @@ pub(super) fn load(
     if k >= super::super::MAX_TRIE_NODES as Id
         || g.counts().map_err(storage)?
             != (
-                7 + n as Id + 2 * k + 2 * s + c,
-                6 + n as Id + 5 * k + 6 * s + 2 * c,
+                8 + n as Id + 2 * k + 2 * s + c,
+                8 + n as Id + 5 * k + 6 * s + 2 * c,
             )
     {
         return Err(rejected("unreachable or unexpected graph declarations"));
     }
     let mut marginal = vec![];
-    let n = read_counts(g.get(BASE).map_err(storage)?.record, &mut marginal)?;
+    let record = g.get(BASE).map_err(storage)?.record;
+    let n = read_counts(record, &mut marginal)?;
+    if record
+        .properties()
+        .any(|(name, _)| !name.starts_with("next_") && !name.starts_with("left_"))
+    {
+        return Err(rejected("invalid marginal"));
+    }
+    let mut root_left = vec![];
+    read_left(record, &marginal, &mut root_left)?;
     let marginal = Counts {
         cells: marginal.into_iter().map(|(y, n)| (y.into(), n)).collect(),
         n,
@@ -607,6 +665,7 @@ pub(super) fn load(
     });
     let cells = parts.iter().map(|p| p.cells.len()).sum();
     let mut trie = compact::Trie::from_graph(k as usize, cells);
+    trie.set_root_left(root_left);
     let mut disabled = vec![];
     let mut next = vec![0; parts.len()];
     let mut heads: BinaryHeap<_> = parts
@@ -626,7 +685,7 @@ pub(super) fn load(
         if row.withheld {
             disabled.push(row.key());
         }
-        trie.add(row, &parts[i].cells)?;
+        trie.add(row, &parts[i].cells, &parts[i].left)?;
     }
     disabled.sort_unstable();
     Ok((
@@ -639,6 +698,54 @@ pub(super) fn load(
     ))
 }
 
+/// The check events measured in each cell that had any, and the weight of
+/// each cell with the rule's minimum. Other cells take the supplied weight.
+pub(super) fn mixture(m: &Mixture, rule: &Rule) -> Result<Body> {
+    let minimum = u64::from(rule.mixture_minimum);
+    let mut named = vec![];
+    for (c, &n) in m.events.iter().enumerate().filter(|x| *x.1 > 0) {
+        if n >= minimum {
+            named.push((format!("weight_{c}"), Value::Float(m.weights[c])));
+        }
+        named.push((format!("events_{c}"), Value::Uint(n)));
+    }
+    let props: Vec<_> = named.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    node(MIXTURE, "Blend", &props)
+}
+pub(super) fn mixture_provenance() -> Result<Vec<EdgeDecl>> {
+    Ok(vec![dependency(MIXTURE, 0, FACTS, "MeasuredOn")?])
+}
+/// The stated blend. A cell with fewer events than the rule's minimum takes
+/// the supplied weight, one with enough states its own, and a weight outside
+/// 0 to 1 is refused.
+pub(super) fn load_mixture(g: &Graph, rule: &Rule) -> Result<Mixture> {
+    row(g, MIXTURE, &mixture_provenance()?)?;
+    let mut m = Mixture::supplied(rule);
+    let cells = m.weights.len();
+    let invalid = || rejected("invalid blend");
+    let record = g.get(MIXTURE).map_err(storage)?.record;
+    let mut weighted = vec![false; cells];
+    for (name, value) in record.properties() {
+        let (kind, cell) = name.split_once('_').ok_or_else(invalid)?;
+        let c: usize = cell.parse().map_err(|_| invalid())?;
+        if c >= cells {
+            return Err(invalid());
+        }
+        match (kind, value) {
+            ("weight", Value::Float(w)) if (0. ..=1.).contains(&w) => {
+                m.weights[c] = w;
+                weighted[c] = true;
+            }
+            ("events", Value::Uint(n)) if n > 0 => m.events[c] = n,
+            _ => return Err(invalid()),
+        }
+    }
+    if (0..cells).any(|c| weighted[c] != (m.events[c] >= u64::from(rule.mixture_minimum))) {
+        return Err(invalid());
+    }
+    exact(g, MIXTURE, mixture(&m, rule)?)?;
+    Ok(m)
+}
 /// The word sources as stated: definition, typed evidence, contribution and standing.
 pub(super) fn load_sources(g: &Graph, rule: &Rule) -> Result<Vec<SourceEvidence>> {
     let mut found = vec![];
@@ -684,7 +791,12 @@ pub(super) fn load_sources(g: &Graph, rule: &Rule) -> Result<Vec<SourceEvidence>
 pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<()> {
     let differs = |what: &str| rejected(format!("replay mismatch: {what}"));
     let rebuilt = compact::build(corpus, rule, cancel)?;
-    exact(g, BASE, base(&rebuilt.span.marginal)?).map_err(|_| differs("marginal counts"))?;
+    exact(
+        g,
+        BASE,
+        base(&rebuilt.span.marginal, rebuilt.span.trie.root_left())?,
+    )
+    .map_err(|_| differs("marginal counts"))?;
     if keys(g, rule, cancel)? != rebuilt.keys {
         return Err(differs("inventory"));
     }
@@ -696,7 +808,7 @@ pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) ->
         let trie = &rebuilt.span.trie;
         let e = trie.evidence(key).ok_or_else(|| differs("inventory"))?;
         let named = |what: &str| differs(&format!("{what} of key {}", hex_key(key)));
-        exact(g, id + 1, measurement(id, &e, trie.counts(key)?)?).map_err(|_| named("evidence"))?;
+        exact(g, id + 1, measurement(id, &e, trie.stated(key)?)?).map_err(|_| named("evidence"))?;
     }
     let words = &rebuilt.words;
     exact(g, WORDS, word_starts(words.words.root())?).map_err(|_| differs("word starts"))?;
@@ -713,6 +825,7 @@ pub(super) fn replay(g: &Graph, corpus: &Corpus, rule: &Rule, cancel: Cancel) ->
         exact(g, id, context(id, byte, cells)?).map_err(|_| named())?;
         row(g, id, &extends(id, words.parent_slot[node as usize])?).map_err(|_| named())?;
     }
+    exact(g, MIXTURE, mixture(&rebuilt.mixture, rule)?).map_err(|_| differs("blend"))?;
     for (index, e) in rebuilt.sources.iter().enumerate() {
         let id = source_id(index);
         let named = |what: &str| differs(&format!("{what} of source {}", e.name));
@@ -970,6 +1083,178 @@ mod tests {
         Ok(())
     }
     // Stated counts, evidence and rule parameters drive the public predictor.
+    // A span's continuation counts are stated evidence. An edit moves the
+    // predictions where the span is a shorter context and no others, replay
+    // reports it, and restoring it restores every answer. Counts that cannot
+    // describe any stories are refused at open.
+    #[test]
+    fn stated_continuations_cause_the_prediction_and_impossible_ones_are_refused() -> Result<()> {
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("continuations");
+        let pin = Model::build(&path, &docs)?;
+        let id = crate::graph::span_of(&path, &pin, b"un")?;
+        let original = Model::open(&path, &pin)?;
+        let e = original.evidence(b"un").unwrap();
+        let (cells, left) = original.span.trie.stated(b"un")?;
+        let (cells, left) = (cells.to_vec(), left.to_vec());
+        let (inside, outside) = (b"xun", b"un");
+        let before = |m: &Model| -> Result<_> {
+            Ok((
+                m.predict(inside)?.map(f64::to_bits),
+                m.predict(outside)?.map(f64::to_bits),
+            ))
+        };
+        let (at_inside, at_outside) = before(&original)?;
+        let publish = |edit: Edit| -> Result<String> {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let head = r.head(LEX).map_err(storage)?.unwrap();
+            let c = commit(&store, &[head], &[edit]).map_err(storage)?;
+            Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+        };
+        // One continuation count moved within what its count allows.
+        let mut moved = left.clone();
+        let (at, room) = moved
+            .iter()
+            .enumerate()
+            .find_map(|(i, &(y, n))| {
+                let c = cells.iter().find(|x| x.0 == y)?.1;
+                (n < c.min(256))
+                    .then_some((i, n + 1))
+                    .or((n > 1).then_some((i, n - 1)))
+            })
+            .expect("a continuation count with room");
+        moved[at].1 = room;
+        let changed = publish(Edit::PutNode(
+            id + 1,
+            measurement(id, &e, (&cells, &moved))?,
+        ))?;
+        let m = Model::open(&path, &changed)?;
+        let (inside_now, outside_now) = before(&m)?;
+        assert_ne!(inside_now, at_inside);
+        assert_eq!(outside_now, at_outside);
+        assert!(matches!(
+            Model::verify(&path, &changed, &|| false),
+            Err(Error::Rejected(_))
+        ));
+        let restored = publish(Edit::PutNode(id + 1, measurement(id, &e, (&cells, &left))?))?;
+        Model::verify(&path, &restored, &|| false)?;
+        assert_eq!(
+            before(&Model::open(&path, &restored)?)?,
+            (at_inside, at_outside)
+        );
+        // A continuation of an event the span never counted, one above its
+        // count, and none at all.
+        let absent = (0..=256u16)
+            .find(|y| !cells.iter().any(|c| c.0 == *y))
+            .unwrap();
+        let (y, c) = cells[0];
+        for bad in [vec![(absent, 1)], vec![(y, c + 1)], vec![(y, 0)]] {
+            let broken = publish(Edit::PutNode(id + 1, measurement(id, &e, (&cells, &bad))?))?;
+            assert!(
+                matches!(Model::open(&path, &broken), Err(Error::Rejected(_))),
+                "{bad:?}"
+            );
+        }
+        Ok(())
+    }
+    // The blend is stated evidence. An edit to one cell's weight moves the
+    // predictions in that cell, replay reports it, and restoring it restores
+    // every answer. A blend that breaks the rule is refused at open.
+    #[test]
+    fn stated_blend_causes_the_prediction_and_an_invalid_one_is_refused() -> Result<()> {
+        let docs: Vec<_> = include_str!("../../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(100)
+            .map(str::to_owned)
+            .collect();
+        let d = tempfile::tempdir().map_err(storage)?;
+        let path = d.path().join("blend");
+        let pin = Model::build(&path, &docs)?;
+        let original = Model::open(&path, &pin)?;
+        let rule = *original.rule();
+        let stated = original.mixture.clone();
+        let minimum = u64::from(rule.mixture_minimum);
+        assert!(stated.events.iter().sum::<u64>() > 0);
+        let dense = (0..stated.events.len())
+            .max_by_key(|&c| stated.events[c])
+            .unwrap();
+        assert!(stated.events[dense] >= minimum);
+        let prefixes: Vec<&[u8]> = docs[..3]
+            .iter()
+            .flat_map(|s| (0..=s.len()).map(move |i| &s.as_bytes()[..i]))
+            .collect();
+        let answers = |m: &Model| -> Result<Vec<_>> {
+            prefixes
+                .iter()
+                .map(|p| Ok(m.predict(p)?.map(f64::to_bits)))
+                .collect()
+        };
+        let before = answers(&original)?;
+        let publish = |body: Body| -> Result<String> {
+            let mut r = Repository::open(&path, Durability::Device).map_err(storage)?;
+            let store = r.load(Verify::Now).map_err(storage)?;
+            let head = r.head(LEX).map_err(storage)?.unwrap();
+            let c = commit(&store, &[head], &[Edit::PutNode(MIXTURE, body)]).map_err(storage)?;
+            Ok(hex(r.publish(LEX, &c, &[]).map_err(storage)?))
+        };
+        let mut edited = stated.clone();
+        edited.weights[dense] = 1. - stated.weights[dense];
+        let changed = publish(mixture(&edited, &rule)?)?;
+        let m = Model::open(&path, &changed)?;
+        let after = answers(&m)?;
+        assert!(before.iter().zip(&after).any(|(a, b)| a != b));
+        assert!(matches!(
+            Model::verify(&path, &changed, &|| false),
+            Err(Error::Rejected(_))
+        ));
+        let restored = publish(mixture(&stated, &rule)?)?;
+        Model::verify(&path, &restored, &|| false)?;
+        assert_eq!(answers(&Model::open(&path, &restored)?)?, before);
+        // A weight above one, a weight for a cell without enough events,
+        // and a dense cell without one.
+        let sparse = (0..stated.events.len()).find(|&c| (1..minimum).contains(&stated.events[c]));
+        let mut bodies = vec![];
+        let mut high = stated.clone();
+        high.weights[dense] = 1.5;
+        bodies.push(mixture(&high, &rule)?);
+        let mut props: Vec<(String, Value)> = vec![];
+        for (c, &n) in stated.events.iter().enumerate().filter(|x| *x.1 > 0) {
+            if n >= minimum && c != dense {
+                props.push((format!("weight_{c}"), Value::Float(stated.weights[c])));
+            }
+            props.push((format!("events_{c}"), Value::Uint(n)));
+        }
+        let named = |p: &[(String, Value)]| -> Result<Body> {
+            let v: Vec<_> = p.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+            node(MIXTURE, "Blend", &v)
+        };
+        bodies.push(named(&props)?);
+        if let Some(c) = sparse {
+            let mut extra = props.clone();
+            extra.push((
+                format!("weight_{dense}"),
+                Value::Float(stated.weights[dense]),
+            ));
+            extra.push((format!("weight_{c}"), Value::Float(0.5)));
+            bodies.push(named(&extra)?);
+        }
+        for body in bodies {
+            let broken = publish(body)?;
+            assert!(matches!(
+                Model::open(&path, &broken),
+                Err(Error::Rejected(_))
+            ));
+        }
+        Ok(())
+    }
     // Contribution follows from the stated evidence under the stated rule, so
     // an edit to either moves it. Each edit is an ordinary, reversible Core commit.
     #[test]
@@ -993,14 +1278,14 @@ mod tests {
             let e = original.evidence(b"un").unwrap();
             assert!(e.contributes);
             let mut rule = *original.rule();
-            let stated = original.span.trie.counts(b"un")?;
+            let stated = original.span.trie.stated(b"un")?;
             // The edit, its inverse, whether an unrelated prefix moves and
             // whether a replay under the declared rule still agrees.
             let (edit, inverse, local, replays) = match case {
                 0 => (
                     Edit::PutNode(
                         id + 1,
-                        measurement(id, &e, &[(b'Z' as u16, e.train + e.checks)])?,
+                        measurement(id, &e, (&[(b'Z' as u16, e.train + e.checks)], &[]))?,
                     ),
                     Edit::PutNode(id + 1, measurement(id, &e, stated)?),
                     true,
@@ -1029,21 +1314,26 @@ mod tests {
                         false,
                     )
                 }
+                // The supplied weight serves the cells with too few check
+                // events, and starts the measurement of the others, so the
+                // stated blend no longer replays under the edited rule.
                 2 => {
                     rule.span_weight = 0.25;
                     (
                         Edit::PutNode(RULE, predictor(&rule, VERSION)?),
                         Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
                         false,
-                        true,
+                        false,
                     )
                 }
+                // A threshold no gain reaches: no span passes the screen,
+                // and the joint prediction, which does not read it, stays.
                 _ => {
                     rule.gain_above_bits = 1e6;
                     (
                         Edit::PutNode(RULE, predictor(&rule, VERSION)?),
                         Edit::PutNode(RULE, predictor(original.rule(), VERSION)?),
-                        false,
+                        true,
                         false,
                     )
                 }
@@ -1058,9 +1348,14 @@ mod tests {
             let changed = publish(edit)?;
             let m = Model::open(&path, &changed)?;
             assert_eq!(m.rule(), &rule);
-            // A stated threshold decides with the stated evidence. Under a
-            // threshold no gain reaches, no span contributes.
-            assert_ne!(m.predict(b"un")?.map(f64::to_bits), before);
+            // A stated threshold decides the screen with the stated evidence.
+            // Under a threshold no gain reaches, no span passes it. The joint
+            // prediction moves with the counts and the rule's weights, and
+            // not with the screen, since every permitted span votes in it.
+            assert_eq!(
+                m.predict(b"un")?.map(f64::to_bits) != before,
+                case == 0 || case == 2
+            );
             assert_eq!(m.predict(b"n")?.map(f64::to_bits) == sham, local);
             assert_eq!(
                 m.evidence(b"un").unwrap().contributes,
@@ -1164,7 +1459,7 @@ mod tests {
         // Faults of form in an evidence node: a wrong label, then an extra property.
         let stated = Model::open(&path, &pin)?;
         let e = stated.evidence(b"un").unwrap();
-        let good = measurement(a, &e, stated.span.trie.counts(b"un")?)?;
+        let good = measurement(a, &e, stated.span.trie.stated(b"un")?)?;
         let mut fields = vec![
             ("train", Value::Uint(e.train.into())),
             ("checks", Value::Uint(e.checks.into())),

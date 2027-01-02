@@ -1,4 +1,4 @@
-//! The lexical-native-v6 reference for the original token004 prompts. The
+//! The lexical-native-v8 reference for the original token004 prompts. The
 //! original oracle output at a498dc74 stays beside it, with the difference report.
 use qlm_lexical::{Model, Result, Source};
 use serde::Deserialize;
@@ -14,8 +14,8 @@ fn all_reference_rows_forms_and_routes() -> Result<()> {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("model.db");
     let pin = Model::build(&path, &inputs.docs)?;
-    let rows = include_bytes!("../fixtures/v6-rows.bin");
-    let forms = include_bytes!("../fixtures/v6-proposals.bin");
+    let rows = include_bytes!("../fixtures/v8-rows.bin");
+    let forms = include_bytes!("../fixtures/v8-proposals.bin");
     assert_eq!(rows.len(), 91 * 257 * 8);
     for reverse in [false, true] {
         // Warm the cache in a second order. The answer bytes must remain identical.

@@ -30,6 +30,26 @@ pub struct Rule {
     pub minimum_word_count: u32,
     /// Most held-out stories, taken in order from the fit boundary, that measure a word source.
     pub source_check_stories: usize,
+    /// Kneser-Ney discounts of the span estimate for counts of one, two, and three or more.
+    pub discount_one: f64,
+    pub discount_two: f64,
+    pub discount_more: f64,
+    /// The story so far: each context of at least `story_shortest` bytes seen
+    /// earlier in the prefix is a draw around the span estimate, with prior
+    /// weight `story_weight` × (1 + the span's total)^`story_power` and
+    /// discount `story_discount`.
+    pub story_weight: f64,
+    pub story_power: f64,
+    pub story_discount: f64,
+    pub story_shortest: usize,
+    /// The two halves are blended by deleted interpolation: a model fitted on
+    /// the fit stories predicts the check stories, each event falls in one of
+    /// `mixture_levels` × `mixture_levels` cells by the largest probability of
+    /// each half, and EM runs `mixture_iterations` times on the weight of each
+    /// cell with at least `mixture_minimum` events. Other cells keep `span_weight`.
+    pub mixture_levels: usize,
+    pub mixture_minimum: u32,
+    pub mixture_iterations: u32,
 }
 impl Rule {
     pub fn standard(stories: usize) -> Self {
@@ -48,6 +68,16 @@ impl Rule {
             word_lookup_bytes: MAX_WORD_LOOKUP_BYTES,
             minimum_word_count: 2,
             source_check_stories: 128,
+            discount_one: 0.9,
+            discount_two: 1.5,
+            discount_more: 2.,
+            story_weight: 1.,
+            story_power: 0.5,
+            story_discount: 0.5,
+            story_shortest: 2,
+            mixture_levels: 16,
+            mixture_minimum: 30,
+            mixture_iterations: 60,
         }
     }
     /// The same rule after growth. The boundary never moves backwards.
@@ -73,6 +103,17 @@ impl Rule {
             || !(1..=MAX_WORD_LOOKUP_BYTES).contains(&self.word_lookup_bytes)
             || self.minimum_word_count == 0
             || self.source_check_stories > super::MAX_STORIES
+            // A discount above its count would leave a negative probability.
+            || !unit(self.discount_one)
+            || !(self.discount_two.is_finite() && (0. ..=2.).contains(&self.discount_two))
+            || !(self.discount_more.is_finite() && (0. ..=3.).contains(&self.discount_more))
+            || !(self.story_weight.is_finite() && self.story_weight > 0. && self.story_weight <= 1e6)
+            || !(self.story_power.is_finite() && (0. ..=2.).contains(&self.story_power))
+            || !unit(self.story_discount)
+            || !(1..=MAX_SPAN_BYTES).contains(&self.story_shortest)
+            || !(1..=64).contains(&self.mixture_levels)
+            || self.mixture_minimum == 0
+            || !(1..=1000).contains(&self.mixture_iterations)
         {
             return Err(Error::Rejected("invalid predictor rule".into()));
         }

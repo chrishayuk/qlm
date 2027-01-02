@@ -30,7 +30,11 @@ pub(super) fn initial(
     let parent = parents(&fit.keys, cancel)?;
     check(cancel)?;
     headers.push((INVENTORY, node(INVENTORY, "Inventory", &[])?, members));
-    headers.push((BASE, projection::base(&span.marginal)?, vec![]));
+    headers.push((
+        BASE,
+        projection::base(&span.marginal, span.trie.root_left())?,
+        vec![],
+    ));
     let words = &fit.words;
     headers.push((
         WORDS,
@@ -40,6 +44,11 @@ pub(super) fn initial(
             .collect::<Result<_>>()?,
     ));
     headers.extend(source_rows(rule, &fit.sources)?);
+    headers.push((
+        MIXTURE,
+        projection::mixture(&fit.mixture, rule)?,
+        projection::mixture_provenance()?,
+    ));
     headers.sort_unstable_by_key(|r| r.0);
     let stories = corpus.stories().enumerate().map(|(i, text)| {
         check(cancel)?;
@@ -59,7 +68,7 @@ pub(super) fn initial(
                 (id, identity(id, key[0])?, span_links(id, false)?),
                 (
                     id + 1,
-                    projection::measurement(id, &e, span.trie.counts(key)?)?,
+                    projection::measurement(id, &e, span.trie.stated(key)?)?,
                     provenance(id, parent[slot])?,
                 ),
             ])
