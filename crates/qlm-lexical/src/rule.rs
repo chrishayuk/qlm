@@ -42,21 +42,14 @@ pub struct Rule {
     pub story_power: f64,
     pub story_discount: f64,
     pub story_shortest: usize,
-    /// The two halves are blended log-linearly. A model fitted on the fit
-    /// stories predicts at most `mixture_stories` check stories, each event
-    /// falls in one of `mixture_levels` × `mixture_levels` cells by the largest
-    /// probability of each half, and Newton's method takes `mixture_iterations`
-    /// steps on the two exponents of each cell with at least `mixture_minimum`
-    /// events. Each step is projected on exponents of at least 0 that sum to
-    /// at most `mixture_sharpest`, so no cell is sharper than the halves'
-    /// product raised to it. Other cells keep 1 − `span_weight` and `span_weight`.
+    /// The two halves are blended by deleted interpolation: a model fitted on
+    /// the fit stories predicts the check stories, each event falls in one of
+    /// `mixture_levels` × `mixture_levels` cells by the largest probability of
+    /// each half, and EM runs `mixture_iterations` times on the weight of each
+    /// cell with at least `mixture_minimum` events. Other cells keep `span_weight`.
     pub mixture_levels: usize,
     pub mixture_minimum: u32,
     pub mixture_iterations: u32,
-    pub mixture_stories: usize,
-    pub mixture_sharpest: f64,
-    /// The share of the linear blend at `span_weight` kept in every prediction.
-    pub mixture_guard: f64,
 }
 impl Rule {
     pub fn standard(stories: usize) -> Self {
@@ -84,10 +77,7 @@ impl Rule {
             story_shortest: 2,
             mixture_levels: 16,
             mixture_minimum: 30,
-            mixture_iterations: 8,
-            mixture_stories: 2000,
-            mixture_sharpest: 1.5,
-            mixture_guard: 0.1,
+            mixture_iterations: 60,
         }
     }
     /// The same rule after growth. The boundary never moves backwards.
@@ -124,10 +114,6 @@ impl Rule {
             || !(1..=64).contains(&self.mixture_levels)
             || self.mixture_minimum == 0
             || !(1..=1000).contains(&self.mixture_iterations)
-            || self.mixture_stories > super::MAX_STORIES
-            || !unit(self.mixture_guard)
-            || !(self.mixture_sharpest.is_finite()
-                && (1. ..=crate::probability::MAX_EXPONENT).contains(&self.mixture_sharpest))
         {
             return Err(Error::Rejected("invalid predictor rule".into()));
         }

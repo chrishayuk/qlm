@@ -93,12 +93,12 @@ fn standalone_conformance() -> Result<()> {
     assert_eq!(dist.len(), 91 * 257 * 8);
     assert_eq!(
         graph::digest(&dist),
-        "7f154b8e13bdba7c41bd092eeb868c10a5f7eabd31f50d97a0c953f4067ff2b0"
+        "8402b81d2788d1b46a3d5eeaa6f96218d1e11cc3d126eaffb3e1a5237367dd95"
     );
     assert_eq!(count, 36);
     assert_eq!(
         graph::digest(&words),
-        "5365b2f0710d7265edf287553b7ab2db68779bc9739bf4b56625a5548907df54"
+        "d29b99536873eccda1aa3cde8ff30d3c29a583dfc5d5f3c9fc0df677511ee343"
     );
     Ok(())
 }

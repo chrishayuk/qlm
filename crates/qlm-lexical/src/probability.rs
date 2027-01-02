@@ -144,25 +144,21 @@ fn apply_story(d: &mut Distribution, story: &[Counts], totals: &[u32], rule: &Ru
     }
 }
 /// How the word and span halves are blended. Each event falls in a cell by
-/// the largest probability of each half. Each cell has an exponent for each
-/// half, and the blend is the normalised product of the halves raised to
-/// them: log-linear interpolation (Klakow, 1998). The exponents are measured
-/// on the check stories.
+/// the largest probability of each half, and each cell has its own weight of
+/// the span half, measured by deleted interpolation on the check stories.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Mixture {
-    /// The exponent of the word half and of the span half, in each cell.
-    pub(crate) exponents: Vec<[f64; 2]>,
+    pub(crate) weights: Vec<f64>,
     /// Check events measured in each cell. Cells with fewer than the rule's
-    /// minimum keep the supplied exponents.
+    /// minimum keep the supplied weight.
     pub(crate) events: Vec<u64>,
 }
 impl Mixture {
-    /// Every cell at the supplied exponents, as before any measurement: the
-    /// word half at 1 − `span_weight` and the span half at `span_weight`.
+    /// Every cell at the supplied weight, as before any measurement.
     pub(crate) fn supplied(rule: &Rule) -> Self {
         let n = rule.mixture_levels * rule.mixture_levels;
         Self {
-            exponents: vec![[1. - rule.span_weight, rule.span_weight]; n],
+            weights: vec![rule.span_weight; n],
             events: vec![0; n],
         }
     }
@@ -174,80 +170,32 @@ impl Mixture {
         };
         level(words) * l + level(spans)
     }
-    /// The blend of two projected halves. An outcome either half rules out
-    /// stays out, and the floor keeps every legal one positive.
-    fn blend(&self, rule: &Rule, w: &Distribution, s: &Distribution) -> Distribution {
-        let [a, b] = self.exponents[Self::cell(rule, w, s)];
-        let mut d = [0.; 257];
-        let mut z = 0.;
-        let mut top = f64::NEG_INFINITY;
-        for y in 0..257 {
-            if w[y] > 0. && s[y] > 0. {
-                d[y] = a * libm::log(w[y]) + b * libm::log(s[y]);
-                top = top.max(d[y]);
-            }
-        }
-        for y in 0..257 {
-            if w[y] > 0. && s[y] > 0. {
-                d[y] = libm::exp(d[y] - top);
-                z += d[y];
-            }
-        }
-        for x in &mut d {
-            *x /= z;
-        }
-        d
-    }
 }
-/// For each cell, the log-likelihood of its check events under the current
-/// exponents, its gradient, its Hessian and its events, in the order ll, ga,
-/// gb, haa, hbb, hab, n.
-type Sums = Vec<[f64; 7]>;
-fn measure_story(m: &Predictor<'_>, text: &str, mixture: &Mixture) -> Result<Sums> {
-    let rule = m.rule;
-    let mut out = vec![[0.; 7]; mixture.events.len()];
-    let b = text.as_bytes();
-    let mut cursor = Cursor::new(m, &[], &|| false)?;
-    for i in 0..=b.len() {
-        let (keys, prompt) = cursor.parts();
-        let (w, s) = m.halves(&cursor.text, &keys, &prompt, &cursor.story());
-        let y = b.get(i).map_or(EOS, |&c| c as usize);
-        let c = Mixture::cell(rule, &w, &s);
-        let p = mixture.blend(rule, &w, &s);
-        // Moments of the two log-probabilities under the blend.
-        let (mut ew, mut es, mut eww, mut ess, mut ews) = (0., 0., 0., 0., 0.);
-        for x in 0..257 {
-            if p[x] > 0. {
-                let (lw, ls) = (libm::log(w[x]), libm::log(s[x]));
-                ew += p[x] * lw;
-                es += p[x] * ls;
-                eww += p[x] * lw * lw;
-                ess += p[x] * ls * ls;
-                ews += p[x] * lw * ls;
+/// Each check event's cell and the probability each half gave it.
+type Measured = Vec<(u32, f64, f64)>;
+fn measure_halves(m: &Predictor<'_>, stories: &[&str]) -> Result<Measured> {
+    let mut out = vec![];
+    for text in stories {
+        let b = text.as_bytes();
+        let mut cursor = Cursor::new(m, &[], &|| false)?;
+        for i in 0..=b.len() {
+            let (keys, prompt) = cursor.parts();
+            let (w, s) = m.halves(&cursor.text, &keys, &prompt, &cursor.story());
+            let y = b.get(i).map_or(EOS, |&c| c as usize);
+            out.push((Mixture::cell(m.rule, &w, &s) as u32, w[y], s[y]));
+            if i < b.len() {
+                cursor.push(b[i]);
             }
-        }
-        let (lw, ls) = (libm::log(w[y]), libm::log(s[y]));
-        let o = &mut out[c];
-        o[0] += libm::log(p[y]);
-        o[1] += lw - ew;
-        o[2] += ls - es;
-        o[3] -= eww - ew * ew;
-        o[4] -= ess - es * es;
-        o[5] -= ews - ew * es;
-        o[6] += 1.;
-        if i < b.len() {
-            cursor.push(b[i]);
         }
     }
     Ok(out)
 }
-/// Held-out estimation of the blend. A model counted on the fit stories
-/// alone, under the same rule with its own boundary, predicts at most
-/// `mixture_stories` check stories. Newton's method then takes each cell with
-/// enough events `mixture_iterations` steps towards the exponents that
-/// maximise the likelihood of its events, which is concave in them. The
-/// final model counts every story, so the exponents are measured one step
-/// away from where they are used, as in deleted interpolation.
+/// Deleted interpolation (Jelinek and Mercer). A model counted on the fit
+/// stories alone, under the same rule with its own boundary, predicts every
+/// check story. EM then gives each cell the span weight that maximises the
+/// likelihood of the check events in it. The final model counts every story,
+/// so the weights are measured one step away from where they are used, as
+/// deleted interpolation always is.
 pub(super) fn calibrate(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Mixture> {
     let mut mixture = Mixture::supplied(rule);
     let n = rule.fit_stories;
@@ -272,86 +220,48 @@ pub(super) fn calibrate(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<
         sources: &active,
         mixture: &supplied,
     };
-    let held: Vec<&str> = corpus
-        .stories()
-        .skip(n)
-        .take(rule.mixture_stories)
-        .collect();
-    // Stories are independent, so threads score them apart and their sums are
-    // added in story order: the result does not depend on the threads.
+    let held: Vec<&str> = corpus.stories().skip(n).collect();
+    check(cancel)?;
+    // Stories are independent, so threads score them apart and the events
+    // are joined in story order: the result does not depend on the threads.
     let threads = std::thread::available_parallelism().map_or(1, |x| x.get().min(8));
     let chunk = held.len().div_ceil(threads).max(1);
-    let minimum = u64::from(rule.mixture_minimum);
-    for step in 0..=rule.mixture_iterations {
-        check(cancel)?;
-        let current = &mixture;
-        let parts: Vec<Result<Vec<Sums>>> = std::thread::scope(|scope| {
-            let m = &m;
-            let jobs: Vec<_> = held
-                .chunks(chunk)
-                .map(|c| {
-                    scope.spawn(move || {
-                        c.iter()
-                            .map(|text| measure_story(m, text, current))
-                            .collect()
-                    })
-                })
-                .collect();
-            jobs.into_iter()
-                .map(|j| {
-                    j.join()
-                        .unwrap_or(Err(Error::Request("calibration failed")))
-                })
-                .collect()
-        });
-        let mut total = vec![[0.; 7]; mixture.events.len()];
-        for part in parts {
-            for story in part? {
-                for (t, x) in total.iter_mut().zip(story) {
-                    for k in 0..7 {
-                        t[k] += x[k];
-                    }
-                }
-            }
+    let parts: Vec<Result<Measured>> = std::thread::scope(|scope| {
+        let m = &m;
+        let jobs: Vec<_> = held
+            .chunks(chunk)
+            .map(|c| scope.spawn(move || measure_halves(m, c)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| {
+                j.join()
+                    .unwrap_or(Err(Error::Request("calibration failed")))
+            })
+            .collect()
+    });
+    let mut events = vec![];
+    for part in parts {
+        events.extend(part?);
+    }
+    check(cancel)?;
+    for &(c, _, _) in &events {
+        mixture.events[c as usize] += 1;
+    }
+    for _ in 0..rule.mixture_iterations {
+        let mut share = vec![0.; mixture.weights.len()];
+        for &(c, w, s) in &events {
+            let l = mixture.weights[c as usize];
+            let a = l * s;
+            share[c as usize] += a / (a + (1. - l) * w);
         }
-        if step == 0 {
-            // The cell of an event does not depend on the exponents.
-            for (e, t) in mixture.events.iter_mut().zip(&total) {
-                *e = t[6] as u64;
+        for (c, total) in share.into_iter().enumerate() {
+            if mixture.events[c] >= u64::from(rule.mixture_minimum) {
+                mixture.weights[c] = total / mixture.events[c] as f64;
             }
-        }
-        if step == rule.mixture_iterations {
-            break;
-        }
-        for (c, t) in total.iter().enumerate() {
-            if mixture.events[c] < minimum {
-                continue;
-            }
-            // Solve H · step = g, then project on the bounds. A Hessian that
-            // is not negative definite leaves the cell where it is.
-            let (ga, gb, haa, hbb, hab) = (t[1], t[2], t[3], t[4], t[5]);
-            let det = haa * hbb - hab * hab;
-            if !(haa < 0. && det > 0.) {
-                continue;
-            }
-            let da = (hbb * ga - hab * gb) / det;
-            let db = (haa * gb - hab * ga) / det;
-            let [a, b] = mixture.exponents[c];
-            let mut next = [(a - da).max(0.), (b - db).max(0.)];
-            let sum = next[0] + next[1];
-            if !sum.is_finite() {
-                continue;
-            }
-            if sum > rule.mixture_sharpest {
-                next = next.map(|x| x * rule.mixture_sharpest / sum);
-            }
-            mixture.exponents[c] = next;
         }
     }
     Ok(mixture)
 }
-/// No measured exponent may exceed this.
-pub(crate) const MAX_EXPONENT: f64 = 8.;
 // Only earlier observations can contribute. A repeated spelling can have
 // multiple witnesses. A single longest matching key is used for local votes.
 fn local(p: &[u8], keys: &[&[u8]]) -> Counts {
@@ -498,17 +408,15 @@ impl Predictor<'_> {
                     prompt.blend(&mut d, rule.smoothing);
                 }
             }
-            // The blend can be sharper than either half, so the floor is
-            // applied to it too: no legal outcome falls below it.
+            // Both halves are distributions over the legal outcomes with the
+            // floor, so their blend is one too.
             Mode::Joint | Mode::Disabled | Mode::All => {
                 let (w, s) = self.halves(p, keys, prompt, story);
-                d = self.mixture.blend(rule, &w, &s);
-                // A fixed share of the linear blend, which survives one half
-                // being confidently wrong where the product does not.
-                let (g, l) = (rule.mixture_guard, rule.span_weight);
-                for ((x, a), b) in d.iter_mut().zip(w).zip(s) {
-                    *x = (1. - g) * *x + g * (a * (1. - l) + b * l);
+                let l = self.mixture.weights[Mixture::cell(rule, &w, &s)];
+                for (x, (a, b)) in d.iter_mut().zip(w.iter().zip(s)) {
+                    *x = a * (1. - l) + b * l;
                 }
+                return d;
             }
         }
         project(p, &mut d, rule.floor);
