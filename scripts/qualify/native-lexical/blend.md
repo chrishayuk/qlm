@@ -16,7 +16,7 @@ The weights are measured on a model of 4/5 of the stories and used on the model 
 
 ## Calibration split
 
-The blend's weights were fitted on a calibration split inside the 9,000 development training stories. A fit on the first 8,000 was scored on 500 stories after them (561,069 bytes). The options in the tables below were compared on both splits, and the development figures were in view when one was kept, so not every choice was made on the calibration split alone. v7's discounts and story parameters were chosen by hand on the development split. The development figures are therefore mildly optimistic. The unseen stories were not used for any choice, and their figures are not affected.
+The blend's weights were fitted on a calibration split inside the 9,000 development training stories. A fit on the first 8,000 was scored on 500 stories after them (561,069 bytes). The options in the tables below were compared on both splits, and the development figures were in view when one was kept, so not every choice was made on the calibration split alone. v7's discounts and story parameters were chosen by hand on the development split, and v9's sharpness and guard below have no calibration figures. The development figures are therefore mildly optimistic. The unseen stories were not used for any choice, and their figures are not affected.
 
 | Blend, fitted on the calibration split | Calibration | Development |
 |---|---:|---:|
@@ -63,29 +63,87 @@ At 32, one span in ten of the standard rule, the score is within 0.004 of v7 at 
 
 ## Unseen stories
 
-The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a second time after every choice above was made and committed, and no choice followed. The first look scored v6 and v7 together. This look scored v8, fitted on all 10,000 training stories, together with the log-linear blend that is now proposed separately.
+The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a second time after every choice above was made and committed, and no choice followed. The first look scored v6 and v7 together. This look scored v8 and v9 together, each fitted on all 10,000 training stories.
 
 | Fit on 10,000 stories | Bits per byte | Bits per symbol | Fit | Fit peak | Pack |
 |---|---:|---:|---:|---:|---:|
 | v6 | 1.2431 | 1.2415 | 14 s | 5.8 GB | 1,841,144,648 bytes |
 | v7 | 1.2240 | 1.2225 | 16 s | 6.2 GB | 1,956,465,632 bytes |
-| v8 | **1.1934** | **1.1919** | 21 s | 6.2 GB | 1,956,474,688 bytes |
+| v8 | 1.1934 | 1.1919 | 21 s | 6.2 GB | 1,956,474,688 bytes |
+| v9 | **1.1836** | **1.1821** | 48 s | 6.2 GB | 1,956,478,512 bytes |
 
-The byte-level transformers trained on the same 10,000 stories, scored in bits per symbol: the medium model of 0.82 M parameters 1.2305, and the large model 1.0665 in 32-bit floats and 1.0946 at 4 bits (2.45 MB). v8 beats the 0.82 M-parameter model by 0.039 and is 9% above the large model at 4 bits and 12% above it in 32-bit floats: it sits between the two. Both transformers were trained outside this repository on a wall-clock budget, with no early stopping, and neither had converged: the large model went from 1.3426 at 755 steps to 1.0665 at 3,270. So they bound a compute-limited model from two sides, and are not the best a transformer can do on these stories. QLM also knows which next bytes are valid UTF-8 and the transformers do not. Only 1,094 of the 239,553 unseen bytes are not ASCII, so this is worth well under 0.01 bits per byte.
+The byte-level transformers trained on the same 10,000 stories, scored in bits per symbol: the medium model of 0.82 M parameters 1.2305, and the large model 1.0665 in 32-bit floats and 1.0946 at 4 bits (2.45 MB). v9 beats the 0.82 M-parameter model by 0.048 and is 8% above the large model at 4 bits and 11% above it in 32-bit floats: it sits between the two. Both transformers were trained outside this repository on a wall-clock budget, with no early stopping, and neither had converged: the large model went from 1.3426 at 755 steps to 1.0665 at 3,270. So they bound a compute-limited model from two sides, and are not the best a transformer can do on these stories. QLM also knows which next bytes are valid UTF-8 and the transformers do not. Only 1,094 of the 239,553 unseen bytes are not ASCII, so this is worth well under 0.01 bits per byte.
 
-To reproduce the v8 row, with the two files of the v7 measurements:
+To reproduce the v9 row, with the two files of the v7 measurements:
 
 ```bash
 cargo run --release --locked -p qlm-lexical --example heldout -- \
     stories.txt 10000 unseen.txt 300 "$(mktemp -d)/fit"
 ```
 
-It prints the SHA-256 of both files, `c7b31478…52220a` and `3aa9adae…d45879` here, the pin, 239,553 bytes, 1,094 of them not ASCII, and 1.1934 bits per byte and 1.1919 per symbol. The row was reproduced this way twice more after the second look, with the same figures.
+It prints the SHA-256 of both files, `c7b31478…52220a` and `3aa9adae…d45879` here, the pin, 239,553 bytes, 1,094 of them not ASCII, and 1.1836 bits per byte and 1.1821 per symbol. The fit took 55 s on this machine.
 
-The Workbench check of the `history-3` source trial (`In the garden the little`, 100 lesson stories) reads `girl` at 0.7563, and 0.6205 with the source withdrawn. Under v6 its bounds were above 0.76 and below 0.64, and they are now above 0.74 and below 0.64.
+The Workbench check of the `history-3` source trial (`In the garden the little`, 100 lesson stories) reads `girl` at 0.7980, and 0.7106 with the source withdrawn. Under v8 the figures are 0.7563 and 0.6205. The bounds are above 0.78 and below 0.73.
 
 Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
 
-## Also tried
+## A log-linear blend (lexical-native-v9)
+
+A linear blend cannot be sharper than its sharper half. Where both halves favour the same byte, their agreement is evidence in itself. v9 blends the two projected halves log-linearly (Klakow, 1998): the prediction is the normalised product W^a · S^b, with two exponents for each of the same 16 × 16 cells.
+
+1. The same calibration model predicts at most `mixture_stories` (2,000) check stories.
+2. The log-likelihood of a cell's events is concave in its two exponents. Newton's method takes `mixture_iterations` (8) steps from 1 − `span_weight` and `span_weight`, with the exact gradient and Hessian.
+3. Each step is projected on exponents of at least 0 that sum to at most `mixture_sharpest` (1.5).
+4. A fixed share, `mixture_guard` (0.1), of v7's linear blend at `span_weight` is kept in every prediction, and the floor is applied to the result.
+
+The `Blend` node states each cell's events and, for each cell with at least 30 of them, its two exponents. Open refuses an exponent outside 0 to 8.
+
+Each Newton step rescores the check stories, in threads whose sums are added in story order, so nothing is stored per event and the result does not depend on the threads.
+
+### Measured offline, then in QLM
+
+On the calibration split, with the per-event distributions of each half:
+
+| Log-linear blend, fitted on the calibration split | Calibration | Development |
+|---|---:|---:|
+| One cell, fitted exponents 0.44 and 0.71 | 1.1533 | 1.1482 |
+| 4 × 4 cells | 1.1467 | 1.1416 |
+| 8 × 8 cells | 1.1452 | 1.1403 |
+| 16 × 16 cells | 1.1437 | 1.1395 |
+| 16 × 16 cells, exponents summing to at most 1.5, 2 or 3 | | 1.1395 |
+
+On real text the fitted exponents of the 204 cells with 30 events or more sum to between 0.75 and 3.91, with a median of 1.13. Only 0.02% of events fall in cells whose sum exceeds 2.
+
+### Robustness on shifted text
+
+The synthetic ladder's 64 held stories include six endings that training never had. Their check stories repeat the training vocabulary exactly, so when both halves are sure they are nearly always right there, and Newton drives the exponents towards the bound. A product of two confident halves is also not rescued when one of them is wrong, as a linear blend is. Full arm at 10,000 stories, in bits per byte:
+
+| Blend | Full arm at 10,000 | Development |
+|---|---:|---:|
+| v8, linear by cell | 2.0871 | 1.1513 |
+| log-linear, exponents up to 8, no floor on the blend | 2.8302 | 1.1392 |
+| and the floor applied to the blend | 2.4252 | |
+| and exponents summing to at most 1.5 | 2.4276 | |
+| and a share of 0.1 of the linear blend (v9) | 2.2271 | **1.1397** |
+| and a share of 0.3 | 2.1500 | 1.1456 |
+
+v9 keeps the share at 0.1. The share and the sharpness of 1.5 were chosen from the development split and the synthetic ladder, and were not measured on the calibration split. **On the synthetic panel v9 is worse than v8 at 1,000 and 10,000 stories** (2.0014 and 2.2271 against 1.8988 and 2.0871) and slightly better at 100 (1.8377 against 1.8435). On real text it is better by 0.0116 on the development split. The two commits can be taken separately.
+
+| Fit on 9,000 stories | Bits per byte | Fit | Fit peak | Pack |
+|---|---:|---:|---:|---:|
+| v8 | 1.1513 | 20 s | 5.4 GB | 1,773,772,272 bytes |
+| v9 | **1.1397** | 45 s | 5.6 GB | 1,773,776,088 bytes |
+
+The fit is longer because the check stories are scored nine times.
+
+### Also tried
 
 Interpolated absolute discounting of the word contexts, with discounts 0.3, 0.7 and 1.0 chosen on the calibration split, made the word half worse alone (1.3297 against 1.3010 on the development split). Inside v8's blend it gained 0.002, and it was not kept.
+
+Measured offline on the calibration split, then on the development split, with v9's projection on non-negative exponents summing to at most 1.5:
+
+* The span half without the story layer as a third part scored 1.1389 against 1.1395. Without the projection it scored 1.1349, with negative exponents on that part, which divide by it. Not kept.
+* Cells by the entropy of each half in place of its largest probability scored 1.1404 with three parts and 1.1368 unprojected with two. Not kept.
+* A word pseudo-count `smoothing` of 1 or 4 in place of 2 scored 1.1410 and 1.1430. Not kept.
+
+Recording spans seen three times (`minimum_train` 3) under v9 scores 1.1363 on the development split, against 1.1397, with a 2.35 GB pack and a 7.3 GB fit peak against 1.77 and 5.6 GB. It is not the standard.
