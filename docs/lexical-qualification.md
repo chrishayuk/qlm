@@ -2,7 +2,7 @@
 
 **Historical measurements at `5d0161a4`.** Reproduce these repositories with the original engine. See the [native schema experiment](../scripts/qualify/native-lexical/README.md) for current parity, resource costs and remaining verification.
 
-**Current definition `lexical-native-v8`.** It blends the word and span halves by weights measured on the check stories by deleted interpolation, one weight for each cell of the two halves' largest probabilities. The synthetic ladder, conformance reference, control records, public fixture and exchange digest were regenerated under v8. See [the v8 measurements](../scripts/qualify/native-lexical/blend.md).
+**Current definition `lexical-native-v8`.** It blends the word and span halves by weights measured on the check stories by deleted interpolation, one weight for each cell of the two halves' largest probabilities. These are fitted values, at most 256 of them: EM fits one for each cell with at least 30 check events, on the last fifth of the stories a fit is given, and each is stated on the `Blend` node with its events. Stories outside the fit are never read, so a held-out score cannot have informed them. No network is trained. The synthetic ladder, conformance reference, control records, public fixture and exchange digest were regenerated under v8. See [the v8 measurements](../scripts/qualify/native-lexical/blend.md).
 
 **Previous definition `lexical-native-v7`.** Its span half is Kneser-Ney over every permitted span, with continuation counts stated on each span, and a story layer reads the prefix. The screen is still measured and stated, and decides contribution and the proposers, but no longer which spans vote in the joint prediction. See [the v7 measurements](../scripts/qualify/native-lexical/kneser-ney.md).
 
@@ -24,7 +24,7 @@ This review covers the lexical model, which every build includes and which is se
 | --- | --- |
 | What was observed? | The pinned pages preserve the original story bytes and occurrence ranges. |
 | What is retained? | The index reconstructs all suffix keys with at least four fit occurrences, including rejected keys. |
-| What can contribute? | `Evidence.contributes` means the key passed the local screen and has not been withdrawn. It can affect the joint predictor at matching prefixes. The frequency proposer can also consult recorded keys that failed the filter. |
+| What can contribute? | Since v7 every recorded key that has not been withdrawn takes part in the joint predictor at matching prefixes, and its Kneser-Ney weight decides how much it counts. `Evidence.contributes` means the key passed the local screen and has not been withdrawn. It selects the keys behind the utility and longest proposers and the controls. The frequency proposer can also consult recorded keys that failed the filter. |
 | What does `Evidence.passes_screen` mean? | At least two checks and more than one bit saved locally. This field records a screening result. Independent confirmation of a relationship remains open. |
 | What may execute? | The supplied predictors run within the lexical candidate. Withdrawal disables a selected key while retaining its evidence. No span becomes a standalone executable program. |
 | What may guide later discovery? | There is no grant to use these keys as verified computations in subsequent search. |
