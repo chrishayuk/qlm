@@ -16,7 +16,10 @@ pub(super) fn changes(
             edits.push(Edit::PutNode(id, body));
         }
     }
-    edits.push(Edit::PutNode(BASE, projection::base(&span.marginal)?));
+    edits.push(Edit::PutNode(
+        BASE,
+        projection::base(&span.marginal, span.trie.root_left())?,
+    ));
     // Word contexts keep their slots. Only their counts change, and new ones
     // join at the end.
     let words = &fit.words;
@@ -92,7 +95,7 @@ pub(super) fn changes(
             .trie
             .evidence(key)
             .ok_or(Error::Request("unknown span"))?;
-        let proof = projection::measurement(id, &e, span.trie.counts(key)?)?;
+        let proof = projection::measurement(id, &e, span.trie.stated(key)?)?;
         if slot < previous.len() {
             // Only the measurement can change. Whether the span contributes follows from it.
             if Body::from(g.get(id + 1).map_err(storage)?.record) != proof {

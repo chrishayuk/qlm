@@ -93,12 +93,12 @@ fn standalone_conformance() -> Result<()> {
     assert_eq!(dist.len(), 91 * 257 * 8);
     assert_eq!(
         graph::digest(&dist),
-        "dfa58569a842de81e478928be5bebc5dda9bed57b383be95fcbb4982e30b1ae4"
+        "d3ee6163a2d1416367ec7fd39c88fbdafa5038a6853d3c38b9e2820e9d91040e"
     );
     assert_eq!(count, 36);
     assert_eq!(
         graph::digest(&words),
-        "af1c426e65c79dd6010cbe0eb15b26c15283235f8b35c63547000a7de3480006"
+        "cb3a866ea01ef340d3f2e09c70dac4bb9880ab4083e35ba3e8b8380442bc0ba2"
     );
     Ok(())
 }
@@ -920,5 +920,95 @@ fn a_damaged_file_never_opens_to_another_answer() -> Result<()> {
     Model::verify(&path, &pin, &|| false)?;
     assert_eq!(answers(&Model::open(&path, &pin)?)?, expected);
     eprintln!("damage: {refused} refused at open, {opened} opened with the same answers, {unverified} refused by verify");
+    Ok(())
+}
+
+#[test]
+fn continuation_counts_equal_a_naive_count_of_the_stories() -> Result<()> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut docs = fixture();
+    docs.extend(
+        include_str!("../fixtures/authority.txt")
+            .lines()
+            .cycle()
+            .take(40)
+            .map(str::to_owned),
+    );
+    let t = Scratch::new();
+    let path = t.path();
+    let pin = Model::build(&path, &docs)?;
+    let m = Model::open(&path, &pin)?;
+    // For each context, each event after it and the distinct bytes before it.
+    let mut seen: BTreeMap<Vec<u8>, BTreeMap<u16, BTreeSet<u8>>> = BTreeMap::new();
+    for doc in &docs {
+        let b = doc.as_bytes();
+        for i in 0..=b.len() {
+            let y = b.get(i).map_or(256, |&c| u16::from(c));
+            for k in 0..=m.rule().maximum_bytes.min(i) {
+                // A context at a story start has no byte before it.
+                let before = seen
+                    .entry(b[i - k..i].to_vec())
+                    .or_default()
+                    .entry(y)
+                    .or_default();
+                if i > k {
+                    before.insert(b[i - k - 1]);
+                }
+            }
+        }
+    }
+    let naive = |key: &[u8]| -> Vec<(u16, u32)> {
+        seen.get(key).map_or(vec![], |e| {
+            e.iter()
+                .filter(|(_, a)| !a.is_empty())
+                .map(|(&y, a)| (y, a.len() as u32))
+                .collect()
+        })
+    };
+    assert_eq!(m.span.trie.root_left(), naive(b"").as_slice());
+    let mut checked = 0;
+    for key in seen.keys() {
+        if key.is_empty() || m.evidence(key).is_none() {
+            continue;
+        }
+        let (cells, left) = m.span.trie.stated(key)?;
+        assert_eq!(left, naive(key).as_slice(), "{key:?}");
+        // Each continuation names an event the span counts, at most as often.
+        for &(y, n) in left {
+            assert!(cells.iter().any(|&(z, c)| z == y && n <= c));
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, m.inventory().0);
+    // Replay agrees, and every prediction is a distribution.
+    Model::verify(&path, &pin, &|| false)?;
+    for prefix in [&b""[..], b"Ada", b"Ada had 11 red apples. Ada had"] {
+        let d = m.predict(prefix)?;
+        assert!((d.iter().sum::<f64>() - 1.).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn the_story_so_far_raises_what_it_repeated() -> Result<()> {
+    let t = Scratch::new();
+    let path = t.path();
+    let pin = Model::build(&path, &fixture())?;
+    let m = Model::open(&path, &pin)?;
+    // "Qix" never occurs in training. Once the story has said it, its
+    // next byte follows the story.
+    let once = m.predict(b"Qix had tea. Qi")?[b'x' as usize];
+    let never = m.predict(b"Ada had tea. Qi")?[b'x' as usize];
+    assert!(once > 10. * never, "{once} {never}");
+    // The incremental scorer reads the same story counts as the stateless one.
+    for text in ["Qix had tea. Qix had tea.", "Ada Ada Ada had", ""] {
+        let b = text.as_bytes();
+        let mut bits = 0.;
+        for i in 0..=b.len() {
+            let y = b.get(i).map_or(EOS, |&c| c as usize);
+            bits -= libm::log2(m.predict(&b[..i])?[y]);
+        }
+        assert_eq!(m.score(text)?.bits.to_bits(), bits.to_bits(), "{text:?}");
+    }
     Ok(())
 }

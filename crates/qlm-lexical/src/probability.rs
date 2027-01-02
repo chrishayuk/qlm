@@ -1,5 +1,6 @@
 use super::*;
-use compact::{Corpus, Select};
+use compact::{Corpus, Select, Vote};
+use std::collections::HashMap;
 pub const EOS: usize = 256;
 pub type Distribution = [f64; 257];
 
@@ -102,6 +103,46 @@ pub(super) fn word_keys(p: &[u8], contexts: usize) -> impl Iterator<Item = &[u8]
     })
     .take(contexts)
 }
+/// For each length of context up to the rule's longest, what followed the
+/// last that many bytes of the prefix at its earlier occurrences in the prefix,
+/// in the order they occurred. Lengths below `story_shortest` count nothing.
+fn story_counts(p: &[u8], rule: &Rule) -> Vec<Counts> {
+    let n = p.len();
+    let longest = n.min(rule.maximum_bytes);
+    let mut counts: Vec<Counts> = (0..=longest).map(|_| Counts::default()).collect();
+    for j in 1..n {
+        // How many bytes before position j equal the last bytes of the prefix.
+        let same = (0..j.min(longest))
+            .take_while(|&t| p[j - 1 - t] == p[n - 1 - t])
+            .count();
+        for c in counts.iter_mut().take(same + 1).skip(rule.story_shortest) {
+            c.add(p[j] as usize);
+        }
+    }
+    counts
+}
+/// The story so far. For each context, shortest first, that occurred earlier
+/// in the prefix, its counts are a draw around the estimate `d` holds, with
+/// prior weight `story_weight` × (1 + the span's total)^`story_power`. A
+/// context the training text knows well resists what the story repeats, and
+/// a rare one, such as a name, follows it.
+fn apply_story(d: &mut Distribution, story: &[Counts], totals: &[u32], rule: &Rule) {
+    for (o, c) in story.iter().enumerate() {
+        if c.n == 0 {
+            continue;
+        }
+        let total = totals.get(o).copied().unwrap_or(0);
+        let prior = rule.story_weight * libm::pow(1. + f64::from(total), rule.story_power);
+        let n = f64::from(c.n);
+        let escape = (prior + rule.story_discount * c.cells.len() as f64) / (n + prior);
+        for p in d.iter_mut() {
+            *p *= escape;
+        }
+        for &(y, k) in &c.cells {
+            d[y] += (f64::from(k) - rule.story_discount).max(0.) / (n + prior);
+        }
+    }
+}
 // Only earlier observations can contribute. A repeated spelling can have
 // multiple witnesses. A single longest matching key is used for local votes.
 fn local(p: &[u8], keys: &[&[u8]]) -> Counts {
@@ -160,8 +201,16 @@ struct Predictor<'a> {
 impl Predictor<'_> {
     /// Stateless reference. Each call rereads the whole prefix.
     fn predict(&self, p: &[u8]) -> Distribution {
+        let story = if self.mode == Mode::Joint {
+            story_counts(p, self.rule)
+        } else {
+            vec![]
+        };
+        self.combine_with_story(p, &story)
+    }
+    fn combine_with_story(&self, p: &[u8], story: &[Counts]) -> Distribution {
         if !self.mode.reads_words() {
-            return self.combine(p, &[], &Counts::default());
+            return self.combine(p, &[], &Counts::default(), story);
         }
         let keys: Vec<_> = word_keys(p, self.rule.word_contexts).collect();
         let prompt = if self.mode.reads_prompt() {
@@ -169,9 +218,9 @@ impl Predictor<'_> {
         } else {
             Counts::default()
         };
-        self.combine(p, &keys, &prompt)
+        self.combine(p, &keys, &prompt, story)
     }
-    fn combine(&self, p: &[u8], keys: &[&[u8]], prompt: &Counts) -> Distribution {
+    fn combine(&self, p: &[u8], keys: &[&[u8]], prompt: &Counts, story: &[Counts]) -> Distribution {
         let rule = self.rule;
         let trie = &self.span.trie;
         let mut d = self.span.base;
@@ -199,7 +248,24 @@ impl Predictor<'_> {
                     let mut s = self.span.base;
                     match self.mode {
                         Mode::All => trie.apply(p, &mut s, Select::Recorded, None, rule),
-                        Mode::Joint => trie.apply(p, &mut s, Select::Screened, self.mask, rule),
+                        // Without spans the estimate is that of the empty context alone.
+                        Mode::Joint | Mode::Disabled => {
+                            s.fill(1. / 257.);
+                            let marginal: Vec<(u16, u32)> = self
+                                .span
+                                .marginal
+                                .cells
+                                .iter()
+                                .map(|&(y, n)| (y as u16, n))
+                                .collect();
+                            let voting = if self.mode == Mode::Joint {
+                                Vote::Mask(self.mask)
+                            } else {
+                                Vote::None
+                            };
+                            let totals = trie.kneser_ney(p, &mut s, &marginal, voting, rule);
+                            apply_story(&mut s, story, &totals, rule);
+                        }
                         _ => (),
                     }
                     let w = rule.span_weight;
@@ -223,6 +289,8 @@ struct Cursor<'a> {
     /// starts whose following bytes still equal the key.
     keys: Vec<(usize, Vec<u32>)>,
     starts: Vec<u32>,
+    /// What followed each context of the prefix, by context, for the story layer.
+    seen: HashMap<Vec<u8>, Counts>,
 }
 impl<'a> Cursor<'a> {
     fn new(m: &'a Predictor<'a>, prefix: &[u8], cancel: Cancel) -> Result<Self> {
@@ -231,6 +299,7 @@ impl<'a> Cursor<'a> {
             text: Vec::with_capacity(prefix.len()),
             keys: vec![(0, vec![])],
             starts: vec![0],
+            seen: HashMap::new(),
         };
         cursor.keys.truncate(m.rule.word_contexts);
         for &b in prefix {
@@ -241,6 +310,15 @@ impl<'a> Cursor<'a> {
     }
     fn push(&mut self, b: u8) {
         let pos = self.text.len();
+        if self.m.mode == Mode::Joint {
+            let rule = self.m.rule;
+            for o in rule.story_shortest..=pos.min(rule.maximum_bytes) {
+                self.seen
+                    .entry(self.text[pos - o..].to_vec())
+                    .or_default()
+                    .add(b as usize);
+            }
+        }
         if !self.m.mode.reads_words() {
             self.text.push(b);
             return;
@@ -264,7 +342,28 @@ impl<'a> Cursor<'a> {
     }
     fn predict(&self) -> Distribution {
         let (keys, prompt) = self.parts();
-        self.m.combine(&self.text, &keys, &prompt)
+        self.m.combine(&self.text, &keys, &prompt, &self.story())
+    }
+    /// The story layer's counts at this prefix, as [`story_counts`] gives them.
+    fn story(&self) -> Vec<Counts> {
+        let rule = self.m.rule;
+        if self.m.mode != Mode::Joint {
+            return vec![];
+        }
+        let n = self.text.len();
+        (0..=n.min(rule.maximum_bytes))
+            .map(|o| {
+                if o < rule.story_shortest {
+                    return Counts::default();
+                }
+                self.seen
+                    .get(&self.text[n - o..])
+                    .map_or_else(Counts::default, |c| Counts {
+                        cells: c.cells.clone(),
+                        n: c.n,
+                    })
+            })
+            .collect()
     }
     /// The word keys at this prefix, shortest first, and the prompt's own votes.
     fn parts(&self) -> (Vec<&[u8]>, Counts) {

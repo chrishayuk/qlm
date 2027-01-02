@@ -47,7 +47,7 @@ mod publication;
 // predictor node carries every supplied parameter, and each word and prompt
 // source is a definition with its own measured evidence and standing.
 // The version also participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v6/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v7/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -103,6 +103,13 @@ fn predictor(rule: &Rule, version: &str) -> Result<Body> {
                 "minimum_word_count",
                 Value::Uint(rule.minimum_word_count.into()),
             ),
+            ("discount_one", Value::Float(rule.discount_one)),
+            ("discount_two", Value::Float(rule.discount_two)),
+            ("discount_more", Value::Float(rule.discount_more)),
+            ("story_weight", Value::Float(rule.story_weight)),
+            ("story_power", Value::Float(rule.story_power)),
+            ("story_discount", Value::Float(rule.story_discount)),
+            ("story_shortest", Value::Uint(rule.story_shortest as u64)),
         ],
     )
 }
@@ -138,6 +145,13 @@ fn read_rule(g: &Graph) -> Result<Rule> {
         word_lookup_bytes: size("word_lookup_bytes")?,
         source_check_stories: size("source_check_stories")?,
         minimum_word_count: count("minimum_word_count")?,
+        discount_one: float("discount_one")?,
+        discount_two: float("discount_two")?,
+        discount_more: float("discount_more")?,
+        story_weight: float("story_weight")?,
+        story_power: float("story_power")?,
+        story_discount: float("story_discount")?,
+        story_shortest: size("story_shortest")?,
     };
     exact(g, RULE, predictor(&rule, VERSION)?)?;
     Ok(rule)
@@ -629,7 +643,7 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v6/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v7/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [

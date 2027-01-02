@@ -26,7 +26,7 @@ fn external_panel_must_be_pinned_and_separate() -> Fallible<()> {
 fn pinned_smoke_profile_reproduces_before_timing() -> Fallible<()> {
     use qlm_lexical::Model;
     let report: serde_json::Value =
-        serde_json::from_str(include_str!("../evidence/v6/ladder.json"))?;
+        serde_json::from_str(include_str!("../evidence/v7/ladder.json"))?;
     let row = &report["profiles"][0];
     let (panel, sha) = panel::load(100, &[])?;
     assert_eq!(sha, row["fit"]["sha256"]);

@@ -97,11 +97,19 @@ struct Node {
     disabled: bool,
     train: u32,
     gain: f64,
+    /// Where the node's continuation counts lie in [`Trie::left`].
+    left_offset: u32,
+    left_bins: u16,
 }
 #[derive(Default)]
 pub(super) struct Trie {
     nodes: Vec<Node>,
     cells: Vec<(u16, u32)>,
+    /// For each event after a span, how many distinct bytes came just before
+    /// the span on the occasions it was followed by that event.
+    left: Vec<(u16, u32)>,
+    /// The same for the empty context: distinct bytes before each event.
+    root_left: Vec<(u16, u32)>,
     /// The suffix that was added last, and its node.
     last: Option<(u128, usize)>,
 }
@@ -119,7 +127,11 @@ pub(super) struct Stated {
     pub(super) train: u32,
     pub(super) total: u32,
     pub(super) gain: f64,
+    pub(super) left_offset: u32,
+    pub(super) left_bins: u16,
 }
+/// A span's counts and its continuation counts.
+pub(super) type Counted<'a> = (&'a [(u16, u32)], &'a [(u16, u32)]);
 /// A span of one byte extends the marginal, and no span.
 pub(super) const ROOT: u32 = u32::MAX;
 // A suffix takes 15 bytes of its word, and the last one has its length.
@@ -143,6 +155,8 @@ impl Stated {
             train: 0,
             total: 0,
             gain: 0.,
+            left_offset: 0,
+            left_bins: 0,
         }
     }
     /// A span of one byte. [`Self::below`] extends it to its parent's key.
@@ -219,6 +233,91 @@ impl Trie {
             self.blend(v, d, rule.smoothing);
         }
     }
+}
+/// The discount of a count under the rule: one, two, or three and more.
+fn discount(rule: &Rule, c: u32) -> f64 {
+    match c {
+        0 => 0.,
+        1 => rule.discount_one,
+        2 => rule.discount_two,
+        _ => rule.discount_more,
+    }
+}
+/// `d` becomes the interpolated Kneser-Ney estimate of one context from the
+/// estimate of the context one byte shorter, which `d` holds.
+fn interpolate(d: &mut Distribution, cells: &[(u16, u32)], rule: &Rule) {
+    let (mut n, mut kept) = (0., 0.);
+    for &(_, c) in cells {
+        n += f64::from(c);
+        kept += discount(rule, c);
+    }
+    if n == 0. {
+        return;
+    }
+    let escape = kept / n;
+    for p in d.iter_mut() {
+        *p *= escape;
+    }
+    for &(y, c) in cells {
+        d[y as usize] += (f64::from(c) - discount(rule, c)) / n;
+    }
+}
+impl Trie {
+    /// Interpolated modified Kneser-Ney along the path of `p`, from the empty
+    /// context up. The longest context the prefix and rule allow uses its
+    /// counts. Every shorter one uses its continuation counts, which say in
+    /// how many contexts one byte longer an event was seen. A withdrawn span,
+    /// or one the mask leaves out, does not vote. Returns, for each length
+    /// of context, the total count of the span that voted there, or 0.
+    pub(super) fn kneser_ney(
+        &self,
+        p: &[u8],
+        d: &mut Distribution,
+        marginal: &[(u16, u32)],
+        voting: Vote<'_>,
+        rule: &Rule,
+    ) -> Vec<u32> {
+        let top = p.len().min(rule.maximum_bytes);
+        let mut totals = vec![0; top + 1];
+        let root = if top == 0 {
+            marginal
+        } else {
+            &self.root_left[..]
+        };
+        interpolate(d, root, rule);
+        let mask = match voting {
+            Vote::None => return totals,
+            Vote::Mask(mask) => mask,
+        };
+        let mut node = &self.nodes[0];
+        for (depth, &b) in (1..).zip(p.iter().rev().take(top)) {
+            let start = node.first as usize;
+            let children = &self.nodes[start..start + node.children as usize];
+            let Ok(i) = children.binary_search_by_key(&b, |x| x.byte) else {
+                break;
+            };
+            node = &children[i];
+            if node.disabled || mask.is_some_and(|v| !v[start + i]) {
+                continue;
+            }
+            totals[depth] = node.total;
+            let cells = if depth == top {
+                &self.cells[node.offset as usize..node.offset as usize + node.bins as usize]
+            } else {
+                let o = node.left_offset as usize;
+                &self.left[o..o + node.left_bins as usize]
+            };
+            interpolate(d, cells, rule);
+        }
+        totals
+    }
+}
+/// Which spans vote in the Kneser-Ney estimate: every permitted one, or those
+/// a mask keeps, or none, which leaves the empty context alone.
+#[derive(Clone, Copy)]
+pub(super) enum Vote<'a> {
+    Mask(Option<&'a [bool]>),
+    None,
 }
 /// Which permitted suffixes vote along one path.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -315,6 +414,17 @@ impl Build<'_> {
             self.trie
                 .cells
                 .extend(counts.cells.iter().map(|&(y, c)| (y as u16, c)));
+            let left = continuations(
+                events.iter().map(|&p| {
+                    let before = (p as usize > k).then(|| self.text[p as usize - k - 1]);
+                    (symbol(self.text[p as usize]), before)
+                }),
+                self.cancel,
+            )?;
+            let node = &mut self.trie.nodes[id];
+            node.left_offset = self.trie.left.len().try_into().map_err(storage)?;
+            node.left_bins = left.len() as u16;
+            self.trie.left.extend(left);
         }
         if k == self.rule.maximum_bytes {
             return Ok(());
@@ -391,6 +501,34 @@ impl Build<'_> {
         Ok(())
     }
 }
+/// For each event, the number of distinct bytes that preceded the context
+/// when it was followed by that event. A story start or separator before the
+/// context counts as no byte. Sorted by event.
+pub(super) fn continuations(
+    events: impl Iterator<Item = (usize, Option<u8>)>,
+    cancel: Cancel,
+) -> Result<Vec<(u16, u32)>> {
+    let mut pairs = vec![];
+    for (i, (y, before)) in events.enumerate() {
+        if i > 0 && i.is_multiple_of(65536) {
+            check(cancel)?;
+        }
+        if let Some(a) = before.filter(|&a| a != STOP) {
+            pairs.push(y as u32 * 256 + u32::from(a));
+        }
+    }
+    pairs.sort_unstable();
+    pairs.dedup();
+    let mut out: Vec<(u16, u32)> = vec![];
+    for q in pairs {
+        let y = (q / 256) as u16;
+        match out.last_mut() {
+            Some(last) if last.0 == y => last.1 += 1,
+            _ => out.push((y, 1)),
+        }
+    }
+    Ok(out)
+}
 /// A fit's disposable index and its keys in inventory order.
 pub(super) struct Fit {
     pub(super) span: Span,
@@ -424,6 +562,10 @@ pub(super) fn build(corpus: &Corpus, rule: &Rule, cancel: Cancel) -> Result<Fit>
         records: vec![],
     };
     builder.trie.nodes.push(Node::default());
+    builder.trie.root_left = continuations(
+        (0..text.len()).map(|i| (symbol(text[i]), i.checked_sub(1).map(|j| text[j]))),
+        cancel,
+    )?;
     {
         let mut events: Vec<u32> = (0..text.len() as u32).collect();
         let mut scratch = vec![0; events.len()];
@@ -477,10 +619,6 @@ impl Trie {
         }
         Some(current)
     }
-    pub(super) fn counts(&self, key: &[u8]) -> Result<&[(u16, u32)]> {
-        let n = &self.nodes[self.find(key).ok_or(Error::Request("unknown span"))?];
-        Ok(&self.cells[n.offset as usize..n.offset as usize + n.bins as usize])
-    }
 
     /// Rebuild the disposable suffix index from ordered, typed graph data only.
     /// Sibling byte labels are contiguous and sorted, as required by find().
@@ -490,11 +628,34 @@ impl Trie {
         Self {
             nodes,
             cells: Vec::with_capacity(cells),
+            left: Vec::with_capacity(cells),
+            root_left: vec![],
             last: None,
         }
     }
-    /// Spans come in the order of [`Stated::order`], with their counts in `cells`.
-    pub(super) fn add(&mut self, e: &Stated, cells: &[(u16, u32)]) -> Result<()> {
+    /// The continuation counts of the empty context, as the marginal states them.
+    pub(super) fn set_root_left(&mut self, left: Vec<(u16, u32)>) {
+        self.root_left = left;
+    }
+    pub(super) fn root_left(&self) -> &[(u16, u32)] {
+        &self.root_left
+    }
+    /// A span's counts and its continuation counts.
+    pub(super) fn stated(&self, key: &[u8]) -> Result<Counted<'_>> {
+        let n = &self.nodes[self.find(key).ok_or(Error::Request("unknown span"))?];
+        Ok((
+            &self.cells[n.offset as usize..n.offset as usize + n.bins as usize],
+            &self.left[n.left_offset as usize..n.left_offset as usize + n.left_bins as usize],
+        ))
+    }
+    /// Spans come in the order of [`Stated::order`], with their counts in
+    /// `cells` and their continuation counts in `left`.
+    pub(super) fn add(
+        &mut self,
+        e: &Stated,
+        cells: &[(u16, u32)],
+        left: &[(u16, u32)],
+    ) -> Result<()> {
         let pos = self.nodes.len() as u32;
         // Siblings follow each other, so only the first of them looks for the parent.
         let parent = match self.last {
@@ -521,11 +682,16 @@ impl Trie {
             total: e.total,
             bins: e.bins,
             offset: self.cells.len().try_into().map_err(storage)?,
+            left_offset: self.left.len().try_into().map_err(storage)?,
+            left_bins: e.left_bins,
             ..Node::default()
         });
         let from = e.offset as usize;
         self.cells
             .extend_from_slice(&cells[from..from + usize::from(e.bins)]);
+        let from = e.left_offset as usize;
+        self.left
+            .extend_from_slice(&left[from..from + usize::from(e.left_bins)]);
         Ok(())
     }
     pub(super) fn evidence(&self, key: &[u8]) -> Option<Evidence> {
