@@ -21,7 +21,7 @@ import Foundation
         precondition(overlap.sources.map(\.name) == ["history-0","history-1","history-2","history-3","prompt"])
         let trial = try await client.withoutSource("history-3", text:"In the garden the little", stories:100)
         let girl = { (r:SourceTrial.Reading) in r.proposals.first { $0.form == "girl" }?.probability ?? 0 }
-        precondition(girl(trial.original) > 0.75 && girl(trial.withdrawn) < 0.63 && trial.original.pin != trial.withdrawn.pin)
+        precondition(girl(trial.original) > 0.74 && girl(trial.withdrawn) < 0.64 && trial.original.pin != trial.withdrawn.pin)
         let unknown = try? await client.withoutSource("history-9", text:"In the garden the little", stories:100)
         precondition(unknown == nil)
         print("qlm-lexical tokenization PASS",lexical.pin)

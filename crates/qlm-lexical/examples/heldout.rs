@@ -1,5 +1,5 @@
 //! Fit the standard rule on stories from one file and score held-out stories
-//! from another, as the pull request's unseen figures were measured.
+//! from another, as the unseen figures of the v7 and v8 measurements were.
 //!
 //! ```text
 //! cargo run --release --locked -p qlm-lexical --example heldout -- \
@@ -63,6 +63,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .filter(|s| !seen.contains(s))
         .take(scored.parse()?)
         .collect();
+    if held.len() != scored.parse::<usize>()? || held.is_empty() {
+        return Err("fewer held stories than asked, or none".into());
+    }
     let path = Path::new(dir).join("model.db");
     if Path::new(dir).exists() {
         return Err("supply a new directory".into());
