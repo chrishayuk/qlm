@@ -61,9 +61,20 @@ Keeping only spans seen more often is the subset the rule already offers, `minim
 
 At 32, one span in ten of the standard rule, the score is within 0.004 of v7 at the standard rule, with a third of its pack. The word contexts and their cells are the same at every row, and the pack keeps every story.
 
-## Not measured
+## Unseen stories
 
-The unseen stories are in the pull request, scored once at the end. Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
+The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a second time, once, after every choice above was made and committed. The first look scored v6 and v7 together. This look scored v8 and v9 together, each fitted on all 10,000 training stories.
+
+| Fit on 10,000 stories | Bits per byte | Bits per symbol | Fit | Fit peak | Pack |
+|---|---:|---:|---:|---:|---:|
+| v6 | 1.2431 | 1.2415 | 14 s | 5.8 GB | 1,841,144,648 bytes |
+| v7 | 1.2240 | 1.2225 | 16 s | 6.2 GB | 1,956,465,632 bytes |
+| v8 | 1.1934 | 1.1919 | 21 s | 6.2 GB | 1,956,474,688 bytes |
+| v9 | **1.1836** | **1.1821** | 48 s | 6.2 GB | 1,956,478,512 bytes |
+
+The byte-level transformers trained on the same 10,000 stories, scored in bits per symbol: the medium model 1.2305, and the large model 1.0665 in 32-bit floats and 1.0946 at 4 bits (2.45 MB). v9 is 0.048 below the medium model, and 8% above the large model at 4 bits and 11% above it in 32-bit floats.
+
+Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
 
 ## A log-linear blend (lexical-native-v9)
 
