@@ -117,3 +117,11 @@ The fit is longer because the check stories are scored nine times.
 ### Also tried
 
 Interpolated absolute discounting of the word contexts, with discounts 0.3, 0.7 and 1.0 chosen on the calibration split, made the word half worse alone (1.3297 against 1.3010 on the development split). Inside v8's blend it gained 0.002, and it was not kept.
+
+Measured offline on the calibration split, then on the development split, with v9's projection on non-negative exponents summing to at most 1.5:
+
+* The span half without the story layer as a third part scored 1.1389 against 1.1395. Without the projection it scored 1.1349, with negative exponents on that part, which divide by it. Not kept.
+* Cells by the entropy of each half in place of its largest probability scored 1.1404 with three parts and 1.1368 unprojected with two. Not kept.
+* A word pseudo-count `smoothing` of 1 or 4 in place of 2 scored 1.1410 and 1.1430. Not kept.
+
+Recording spans seen three times (`minimum_train` 3) under v9 scores 1.1363 on the development split, against 1.1397, with a 2.35 GB pack and a 7.3 GB fit peak against 1.77 and 5.6 GB. It is not the standard.
