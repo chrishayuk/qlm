@@ -49,7 +49,7 @@ mod publication;
 // predictor node carries every supplied parameter, and each word and prompt
 // source is a definition with its own measured evidence and standing.
 // The version also participates in the parentless Core import's source digest.
-const VERSION: &str = "lexical-native-v8/log2-libm-0.2.16";
+const VERSION: &str = "lexical-native-v9/log2-libm-0.2.16";
 
 fn hex(pin: [u8; 32]) -> String {
     pin.iter().map(|b| format!("{b:02x}")).collect()
@@ -118,6 +118,9 @@ fn predictor(rule: &Rule, version: &str) -> Result<Body> {
                 "mixture_iterations",
                 Value::Uint(rule.mixture_iterations.into()),
             ),
+            ("mixture_stories", Value::Uint(rule.mixture_stories as u64)),
+            ("mixture_sharpest", Value::Float(rule.mixture_sharpest)),
+            ("mixture_guard", Value::Float(rule.mixture_guard)),
         ],
     )
 }
@@ -163,6 +166,9 @@ fn read_rule(g: &Graph) -> Result<Rule> {
         mixture_levels: size("mixture_levels")?,
         mixture_minimum: count("mixture_minimum")?,
         mixture_iterations: count("mixture_iterations")?,
+        mixture_stories: size("mixture_stories")?,
+        mixture_sharpest: float("mixture_sharpest")?,
+        mixture_guard: float("mixture_guard")?,
     };
     exact(g, RULE, predictor(&rule, VERSION)?)?;
     Ok(rule)
@@ -658,7 +664,7 @@ mod tests {
         let expected = Error::Unsupported { expected: VERSION };
         assert_eq!(
             expected.to_string(),
-            "unsupported lexical format, expected lexical-native-v8/log2-libm-0.2.16"
+            "unsupported lexical format, expected lexical-native-v9/log2-libm-0.2.16"
         );
         let rule = Rule::standard(docs.len());
         for version in [

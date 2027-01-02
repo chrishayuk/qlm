@@ -64,3 +64,56 @@ At 32, one span in ten of the standard rule, the score is within 0.004 of v7 at 
 ## Not measured
 
 The unseen stories are in the pull request, scored once at the end. Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
+
+## A log-linear blend (lexical-native-v9)
+
+A linear blend cannot be sharper than its sharper half. Where both halves favour the same byte, their agreement is evidence in itself. v9 blends the two projected halves log-linearly (Klakow, 1998): the prediction is the normalised product W^a · S^b, with two exponents for each of the same 16 × 16 cells.
+
+1. The same calibration model predicts at most `mixture_stories` (2,000) check stories.
+2. The log-likelihood of a cell's events is concave in its two exponents. Newton's method takes `mixture_iterations` (8) steps from 1 − `span_weight` and `span_weight`, with the exact gradient and Hessian.
+3. Each step is projected on exponents of at least 0 that sum to at most `mixture_sharpest` (1.5).
+4. A fixed share, `mixture_guard` (0.1), of v7's linear blend at `span_weight` is kept in every prediction, and the floor is applied to the result.
+
+The `Blend` node states each cell's events and, for each cell with at least 30 of them, its two exponents. Open refuses an exponent outside 0 to 8.
+
+Each Newton step rescores the check stories, in threads whose sums are added in story order, so nothing is stored per event and the result does not depend on the threads.
+
+### Measured offline, then in QLM
+
+On the calibration split, with the per-event distributions of each half:
+
+| Log-linear blend, fitted on the calibration split | Calibration | Development |
+|---|---:|---:|
+| One cell, fitted exponents 0.44 and 0.71 | 1.1533 | 1.1482 |
+| 4 × 4 cells | 1.1467 | 1.1416 |
+| 8 × 8 cells | 1.1452 | 1.1403 |
+| 16 × 16 cells | 1.1437 | 1.1395 |
+| 16 × 16 cells, exponents summing to at most 1.5, 2 or 3 | | 1.1395 |
+
+On real text the fitted exponents of the 204 cells with 30 events or more sum to between 0.75 and 3.91, with a median of 1.13. Only 0.02% of events fall in cells whose sum exceeds 2.
+
+### Robustness on shifted text
+
+The synthetic ladder's 64 held stories include six endings that training never had. Their check stories repeat the training vocabulary exactly, so when both halves are sure they are nearly always right there, and Newton drives the exponents towards the bound. A product of two confident halves is also not rescued when one of them is wrong, as a linear blend is. Full arm at 10,000 stories, in bits per byte:
+
+| Blend | Full arm at 10,000 | Development |
+|---|---:|---:|
+| v8, linear by cell | 2.0871 | 1.1513 |
+| log-linear, exponents up to 8, no floor on the blend | 2.8302 | 1.1392 |
+| and the floor applied to the blend | 2.4252 | |
+| and exponents summing to at most 1.5 | 2.4276 | |
+| and a share of 0.1 of the linear blend (v9) | 2.2271 | **1.1397** |
+| and a share of 0.3 | 2.1500 | 1.1456 |
+
+v9 keeps the share at 0.1. **On the synthetic panel v9 is worse than v8 at 1,000 and 10,000 stories** (2.0014 and 2.2271 against 1.8988 and 2.0871) and slightly better at 100 (1.8377 against 1.8435). On real text it is better by 0.0116 on the development split. The two commits can be taken separately.
+
+| Fit on 9,000 stories | Bits per byte | Fit | Fit peak | Pack |
+|---|---:|---:|---:|---:|
+| v8 | 1.1513 | 20 s | 5.4 GB | 1,773,772,272 bytes |
+| v9 | **1.1397** | 45 s | 5.6 GB | 1,773,776,088 bytes |
+
+The fit is longer because the check stories are scored nine times.
+
+### Also tried
+
+Interpolated absolute discounting of the word contexts, with discounts 0.3, 0.7 and 1.0 chosen on the calibration split, made the word half worse alone (1.3297 against 1.3010 on the development split). Inside v8's blend it gained 0.002, and it was not kept.
