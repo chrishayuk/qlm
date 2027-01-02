@@ -63,7 +63,7 @@ At 32, one span in ten of the standard rule, the score is within 0.004 of v7 at 
 
 ## Unseen stories
 
-The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a second time, once, after every choice above was made and committed. The first look scored v6 and v7 together. This look scored v8 and v9 together, each fitted on all 10,000 training stories.
+The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a second time after every choice above was made and committed, and no choice followed. The first look scored v6 and v7 together. This look scored v8 and v9 together, each fitted on all 10,000 training stories.
 
 | Fit on 10,000 stories | Bits per byte | Bits per symbol | Fit | Fit peak | Pack |
 |---|---:|---:|---:|---:|---:|
@@ -82,6 +82,8 @@ cargo run --release --locked -p qlm-lexical --example heldout -- \
 ```
 
 It prints the SHA-256 of both files, `c7b31478…52220a` and `3aa9adae…d45879` here, the pin, 239,553 bytes, 1,094 of them not ASCII, and 1.1836 bits per byte and 1.1821 per symbol. The fit took 55 s on this machine.
+
+The Workbench check of the `history-3` source trial (`In the garden the little`, 100 lesson stories) reads `girl` at 0.7980, and 0.7106 with the source withdrawn. Under v8 the figures are 0.7563 and 0.6205. The bounds are above 0.78 and below 0.73.
 
 Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
 

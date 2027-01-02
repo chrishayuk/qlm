@@ -47,7 +47,7 @@ Measured on the development split, with the same counts:
 * Recording spans seen twice in the fit (`minimum_train` 2) scored 1.1681 in a prototype blend with span weight 0.7, and three times 1.1769, against 1.1844 for four in the same blend. Twice needs a 3.4 GB pack and 11 GB to fit, against 1.6 GB and 5 GB. It is not the standard.
 * A Bayesian mixture of the two halves within each story, with fixed share, did not beat the fixed blend.
 
-The discounts and the four story parameters were chosen by hand on the development split and are supplied rule parameters, like the smoothing and the floor. The development figures of v7 and of later definitions are therefore mildly optimistic. The unseen figures are not affected. They are declared on the predictor node and bounded on open.
+The discounts and the four story parameters were chosen by hand on the development split and are supplied rule parameters, like the smoothing and the floor. The development figures of v7 and of later definitions are therefore mildly optimistic. The unseen figures are not affected. The discounts and story parameters are declared on the predictor node and bounded on open.
 
 ## Synthetic ladder
 
