@@ -36,7 +36,7 @@ Bits per UTF-8 byte, with one stop per story in the numerator. The transformer's
 
 The gain is 1.2% on the development split and 1.5% on the unseen stories. The pack grows by the continuation counts, about 6%.
 
-**Against byte-level transformers trained on the same 10,000 stories** and scored on the same 300 unseen stories with the same stop: a medium model (width 128, 4 layers, 256 bytes of context) scores 1.2305 bits per symbol, 0.84 MB at 8 bits. v7 scores 1.2225, below it. A large model (width 256, 6 layers) scores 1.0665, 4.84 MB at 8 bits and 1.0946 at 4 bits, 2.45 MB. v7 is 15% above it. The transformers were trained outside this repository, for comparison only. The graph holds the observations, every count and their evidence, so its storage is not comparable with a model's weights.
+**Against byte-level transformers trained on the same 10,000 stories** and scored on the same 300 unseen stories with the same stop: a medium model of 0.82 M parameters (width 128, 4 layers, 256 bytes of context) scores 1.2305 bits per symbol, 0.84 MB at 8 bits. v7 scores 1.2225, below it. A large model (width 256, 6 layers) scores 1.0665, 4.84 MB at 8 bits and 1.0946 at 4 bits, 2.45 MB. v7 is 15% above it. Both transformers were trained outside this repository on a wall-clock budget, with no early stopping, and neither had converged: the large model went from 1.3426 at 755 steps to 1.0665 at 3,270. So they bound a compute-limited model from two sides, and are not the best a transformer can do on these stories. QLM also knows which next bytes are valid UTF-8 and the transformers do not. Only 1,094 of the 239,553 unseen bytes are not ASCII, so this is worth well under 0.01 bits per byte. The graph holds the observations, every count and their evidence, so its storage is not comparable with a model's weights.
 
 ## What was tried and not kept
 
@@ -47,7 +47,7 @@ Measured on the development split, with the same counts:
 * Recording spans seen twice in the fit (`minimum_train` 2) scored 1.1681 in a prototype blend with span weight 0.7, and three times 1.1769, against 1.1844 for four in the same blend. Twice needs a 3.4 GB pack and 11 GB to fit, against 1.6 GB and 5 GB. It is not the standard.
 * A Bayesian mixture of the two halves within each story, with fixed share, did not beat the fixed blend.
 
-The discounts and the four story parameters were chosen by hand on the development split and are supplied rule parameters, like the smoothing and the floor. They are declared on the predictor node and bounded on open.
+The discounts and the four story parameters were chosen by hand on the development split and are supplied rule parameters, like the smoothing and the floor. The development figures of v7 and of later definitions are therefore mildly optimistic. The unseen figures are not affected. They are declared on the predictor node and bounded on open.
 
 ## Synthetic ladder
 

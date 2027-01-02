@@ -16,7 +16,7 @@ The weights are measured on a model of 4/5 of the stories and used on the model 
 
 ## Calibration split
 
-Every choice in this section was made on a calibration split inside the 9,000 development training stories. A fit on the first 8,000 was scored on 500 stories after them (561,069 bytes). The development split was scored only to measure each choice made. The unseen stories were not used.
+The blend's weights were fitted on a calibration split inside the 9,000 development training stories. A fit on the first 8,000 was scored on 500 stories after them (561,069 bytes). The options in the tables below were compared on both splits, and the development figures were in view when one was kept, so not every choice was made on the calibration split alone. v7's discounts and story parameters were chosen by hand on the development split, and v9's sharpness and guard below have no calibration figures. The development figures are therefore mildly optimistic. The unseen stories were not used for any choice, and their figures are not affected.
 
 | Blend, fitted on the calibration split | Calibration | Development |
 |---|---:|---:|
@@ -72,7 +72,16 @@ The 300 unseen stories of [the v7 measurements](kneser-ney.md) were scored a sec
 | v8 | 1.1934 | 1.1919 | 21 s | 6.2 GB | 1,956,474,688 bytes |
 | v9 | **1.1836** | **1.1821** | 48 s | 6.2 GB | 1,956,478,512 bytes |
 
-The byte-level transformers trained on the same 10,000 stories, scored in bits per symbol: the medium model 1.2305, and the large model 1.0665 in 32-bit floats and 1.0946 at 4 bits (2.45 MB). v9 is 0.048 below the medium model, and 8% above the large model at 4 bits and 11% above it in 32-bit floats.
+The byte-level transformers trained on the same 10,000 stories, scored in bits per symbol: the medium model of 0.82 M parameters 1.2305, and the large model 1.0665 in 32-bit floats and 1.0946 at 4 bits (2.45 MB). v9 beats the 0.82 M-parameter model by 0.048 and is 8% above the large model at 4 bits and 11% above it in 32-bit floats: it sits between the two. Both transformers were trained outside this repository on a wall-clock budget, with no early stopping, and neither had converged: the large model went from 1.3426 at 755 steps to 1.0665 at 3,270. So they bound a compute-limited model from two sides, and are not the best a transformer can do on these stories. QLM also knows which next bytes are valid UTF-8 and the transformers do not. Only 1,094 of the 239,553 unseen bytes are not ASCII, so this is worth well under 0.01 bits per byte.
+
+To reproduce the v9 row, with the two files of the v7 measurements:
+
+```bash
+cargo run --release --locked -p qlm-lexical --example heldout -- \
+    stories.txt 10000 unseen.txt 300 "$(mktemp -d)/fit"
+```
+
+It prints the SHA-256 of both files, `c7b31478…52220a` and `3aa9adae…d45879` here, the pin, 239,553 bytes, 1,094 of them not ASCII, and 1.1836 bits per byte and 1.1821 per symbol. The fit took 55 s on this machine.
 
 Not measured: 100,000 stories, the ladder at 100,000, other machines and systems, and the blend on other text.
 
@@ -116,7 +125,7 @@ The synthetic ladder's 64 held stories include six endings that training never h
 | and a share of 0.1 of the linear blend (v9) | 2.2271 | **1.1397** |
 | and a share of 0.3 | 2.1500 | 1.1456 |
 
-v9 keeps the share at 0.1. **On the synthetic panel v9 is worse than v8 at 1,000 and 10,000 stories** (2.0014 and 2.2271 against 1.8988 and 2.0871) and slightly better at 100 (1.8377 against 1.8435). On real text it is better by 0.0116 on the development split. The two commits can be taken separately.
+v9 keeps the share at 0.1. The share and the sharpness of 1.5 were chosen from the development split and the synthetic ladder, and were not measured on the calibration split. **On the synthetic panel v9 is worse than v8 at 1,000 and 10,000 stories** (2.0014 and 2.2271 against 1.8988 and 2.0871) and slightly better at 100 (1.8377 against 1.8435). On real text it is better by 0.0116 on the development split. The two commits can be taken separately.
 
 | Fit on 9,000 stories | Bits per byte | Fit | Fit peak | Pack |
 |---|---:|---:|---:|---:|
